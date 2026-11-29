@@ -85,7 +85,7 @@
 
 /* 학교·마트 점 */
 .im-pin { width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #fff; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.4); cursor: pointer; }
-.im-pin.elem { background: #f59e0b; } .im-pin.mid { background: #2563eb; } .im-pin.mart { background: #9333ea; font-size: 12px; }
+.im-pin.elem { background: #f59e0b; } .im-pin.mid { background: #2563eb; position: relative; } .im-pin.mart { background: #9333ea; font-size: 12px; }
 
 /* 말풍선 (이름만) */
 .im-bubw { pointer-events: auto; }
@@ -121,3 +121,14 @@
   .im-msg { max-width: calc(100% - 140px); bottom: 82px; }
   .im-wrap.drawing .im-chips { display: none; }     /* 그리는 중에는 위쪽을 비워서 지도를 넓게 */
 }
+
+/* 중학교 핀: 학업성취도 구간 색 + 옆 글자 (js/schoolkit.js) */
+.im-pin.mid.b-hi { background: #15803d; } .im-pin.mid.b-md { background: #84cc16; color: #1a2e05; } .im-pin.mid.b-lo { background: #f97316; } .im-pin.mid.b-no { background: #9ca3af; }
+.im-pl { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 4px; padding: 1px 5px; border-radius: 6px; background: rgba(255,255,255,.95); color: #111827; font-size: 11px; font-weight: 700; line-height: 1.35; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35); border-left: 3px solid #2563eb; pointer-events: none; }
+.im-pin.b-hi .im-pl { border-left-color: #15803d; } .im-pin.b-md .im-pl { border-left-color: #84cc16; } .im-pin.b-lo .im-pl { border-left-color: #f97316; } .im-pin.b-no .im-pl { border-left-color: #9ca3af; }
+.im-leg { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 5px 9px; border-radius: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,.28); font-size: 12px; max-width: 100%; }
+.im-leg[hidden] { display: none !important; }
+.im-leg i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 3px; vertical-align: -1px; }
+.im-leg i.b-hi { background: #15803d; } .im-leg i.b-md { background: #84cc16; } .im-leg i.b-lo { background: #f97316; } .im-leg i.b-no { background: #9ca3af; }
+.im-leg small { color: var(--sub); font-size: 11px; flex-basis: 100%; }
+.im-wrap.drawing .im-leg { display: none; }
