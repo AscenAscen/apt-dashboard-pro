@@ -228,7 +228,7 @@ const Land = (() => {
     inited = true;
   }
   const open = () => { if (inited) render(); };
-  const reload = () => { map = Store.get(KEY, {}); months = Store.get(MKEY, []); };
+  const reload = () => { map = Store.get(KEY, {}); months = (Store.get(MKEY, []) || []).slice().sort((a, b) => b - a); const t = document.getElementById('tab-land'); if (inited && t && !t.hidden) render().catch(console.error); };   // 자동 동기화에서 받은 뒤에도 달 순서 유지 · 열려 있으면 다시 그림
   const has = (id) => !!map[id];
   /** 다른 탭(앞마당)에서 호가 넣기: patch = { s, r } (만원, null 이면 지움). 입력일(qt)도 함께 기록 */
   function setQuote(id, ym, patch) {
