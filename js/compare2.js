@@ -109,10 +109,10 @@ const Cmp2 = (() => {
       { id: 'j_pref', label: '생활권 내 선호도', type: 'choice', opts: DEF_OPTS.slice() }] },
     { id: 'f_cases', name: '투자사례 (지도+순위)', layout: 'cases', title: '아파트 투자의 기준 : 수도권 투자 사례', rows: [
       { id: 'k_time', label: '물리적거리(강남역)', type: 'auto', src: 'dist' },
-      { id: 'k_loc', label: '교통', sub: '(강남&한강에 얼마나 가깝나)', type: 'rank', transit: 1 },
-      { id: 'k_env', label: '환경', sub: '(있을 것 있고 없을 것 없나)', type: 'rank' },
-      { id: 'k_job', label: '직장 / 학군', type: 'rank' },
-      { id: 'k_etc', label: '+@ 기타', sub: '급지 및 개발호재', type: 'rank', gray: 1 }] },
+      { id: 'k_loc', label: '교통', sub: '(강남&한강에 얼마나 가깝나)', type: 'trn', rk: 1 },
+      { id: 'k_env', label: '환경', sub: '(있을 것 있고 없을 것 없나)', type: 'input', rk: 1, callout: 1 },
+      { id: 'k_job', label: '직장 / 학군', type: 'input', rk: 1, callout: 1 },
+      { id: 'k_etc', label: '+@ 기타', sub: '급지 및 개발호재', type: 'input', rk: 1, callout: 1, gray: 1 }] },
     { id: 'f_front', name: '앞마당 비교평가', layout: 'front', title: '수도권 앞마당 비교평가', rows: [
       { id: 'fr_price', label: '가격', type: 'text' },
       { id: 'fr_dist', label: '물리적거리(강남역)', type: 'auto', src: 'dist2' },
@@ -180,6 +180,52 @@ const Cmp2 = (() => {
         });
       });
       S.mig.push('transit2'); added = true;
+    }
+    if (!S.mig.includes('transit3')) {                                // 투자사례: 순위 칩 → 부호·✔ / 교통 직접 입력: 글 한 칸 → 분·환승 두 칸
+      S.forms.forEach((f) => {
+        if (f.id !== 'f_cases') return;
+        f.rows.forEach((r) => {
+          if (r.id === 'k_loc' && r.type === 'rank') { r.type = 'trn'; r.rk = 1; delete r.transit; }
+          if (['k_env', 'k_job', 'k_etc'].includes(r.id) && r.type === 'rank') { r.type = 'input'; r.rk = 1; r.callout = 1; }
+        });
+      });
+      Object.keys(S.longs).forEach((lk) => {                          // 저장해 둔 순위 → 2개: 가운데 부호 / 3개 이상: 1위에 ✔
+        if (!lk.startsWith('f_cases|')) return;
+        const o = S.longs[lk], ids = lk.slice(8).split(',');
+        ['k_loc', 'k_env', 'k_job', 'k_etc'].forEach((rid) => {
+          const raw = o['rk_' + rid]; if (!raw) return;
+          let v = null; try { v = JSON.parse(raw); } catch (e) { v = null; }
+          if (v && Array.isArray(v.o) && Array.isArray(v.r)) {
+            if (ids.length === 2 && v.o.length === 2 && v.r[0]) o['sym_' + rid] = v.o[0] === ids[0] ? v.r[0] : (INV[v.r[0]] || '');
+            if (ids.length >= 3 && v.o[0]) { const vo = (S.vals[v.o[0]] = S.vals[v.o[0]] || {}); vo['ck_' + rid] = '1'; }
+          }
+          delete o['rk_' + rid];
+        });
+        if (!Object.keys(o).length) delete S.longs[lk];
+      });
+      const parseTr = (txt) => {                                      // "40분 환승1" · "1시간 10분" · "환승 1회" → { min, tf }. 다 읽지 못하면 null
+        const t = String(txt || '').trim(); if (!t) return null;
+        let min = null, tf = null;
+        const h = t.match(/(\d+)\s*시간/), m = t.match(/(\d+)\s*분/);
+        if (h || m) min = (h ? +h[1] * 60 : 0) + (m ? +m[1] : 0);
+        const f = t.match(/환승\s*(\d+)/);
+        if (f) tf = +f[1]; else if (/환승\s*(없|x|X)/.test(t) || /직통/.test(t)) tf = 0;
+        if (min == null && tf == null && /^\d+$/.test(t)) min = +t;
+        if (min == null && tf == null) return null;
+        const rest = t.replace(/(\d+)\s*시간/, '').replace(/(\d+)\s*분/, '').replace(/환승\s*(\d+|없음|없이|없|x|X)\s*회?/, '').replace(/직통/, '').replace(/^\d+$/, '').replace(/[\s()\[\]\/,·~약]/g, '');
+        return rest ? null : { min, tf };
+      };
+      Object.keys(S.vals).forEach((id) => {
+        const o = S.vals[id]; if (!o) return;
+        Object.keys(o).forEach((k) => {
+          const mm = k.match(/^tr_manual_(\w+)$/); if (!mm) return;
+          const r = parseTr(o[k]); if (!r) return;                    // 읽지 못한 글은 그대로 두고 "이전 메모"로 보여 줌
+          if (r.min != null && !o['tr_min_' + mm[1]]) o['tr_min_' + mm[1]] = String(r.min);
+          if (r.tf != null && o['tr_tf_' + mm[1]] == null) o['tr_tf_' + mm[1]] = String(r.tf);
+          delete o[k];
+        });
+      });
+      S.mig.push('transit3'); added = true;
     }
     if (added) Store.set(KEY, S);
   };
@@ -333,7 +379,13 @@ const Cmp2 = (() => {
   const trSt = new Set();                                             // 지도 아래에서 체크한 다른 역
   const trPending = new Set();
   let trPeeked = false;
-  const trLines = (c) => { const id = cid(c), out = []; [GN, ...STN].forEach((st) => { const v = valOf(id, 'tr_manual_' + st.id); if (v) out.push(`${st.nm} ${v}`); }); return out; };
+  const trText = (id, st) => {                                        // "40분(환승 1회)" · "40분" · "환승 1회" · (읽지 못한 예전 글)
+    const mn = valOf(id, 'tr_min_' + st.id), tf = valOf(id, 'tr_tf_' + st.id), old = valOf(id, 'tr_manual_' + st.id);
+    const hasMn = mn != null && mn !== '', hasTf = tf != null && tf !== '';
+    if (hasMn || hasTf) return (hasMn ? `${mn}분` : '') + (hasTf ? (hasMn ? `(환승 ${tf}회)` : `환승 ${tf}회`) : '');
+    return old || '';
+  };
+  const trLines = (c) => { const id = cid(c), out = []; [GN, ...STN].forEach((st) => { const v = trText(id, st); if (v) out.push(`${st.nm} ${v}`); }); return out; };
   const needTr = () => needTransit().then(() => { Transit.setOnChange(() => { try { redraw(); } catch (e) { /* 화면 갱신 실패는 무시 */ } }); });
   const stPoint = (id) => { const r = REFS.find(v => v.id === id); return r && r.lat != null ? { lat: r.lat, lng: r.lng } : (refMemo.get(id) || null); };
   async function runTransit(list) {
@@ -352,25 +404,32 @@ const Cmp2 = (() => {
     try { await needTr(); } catch (e) { return U.toast(e.message); }
     for (const c of need) { if (trSupported(c)) await Transit.calc(c, x.pos[cid(c)], x.rp); }
   }
-  /** 직접 입력 한 줄 (역 이름 + 입력칸 + 길찾기) */
+  const narrow = () => ui.items.length >= 3;                          // 3~4개: 칸이 좁아서 글자·입력칸을 줄임
+  const trn = () => `display:flex;align-items:center;gap:${narrow() ? 2 : 4}px;flex-wrap:nowrap;margin:2px 0;font-weight:700;white-space:nowrap;font-size:${narrow() ? 12 : 14}px`;
+  const trname = () => `display:inline-block;min-width:${narrow() ? 3.7 : 4.4}em;text-align:left`;
+  const fmtT = (sm) => `${sm.min}분(환승 ${sm.tr == null ? '?' : sm.tr}회)`;
+  const numIn = (key, id, w, ph) => `<input class="c2-in" inputmode="numeric" maxlength="3" style="width:${w};min-width:0;padding:2px 1px;text-align:center;font:inherit;font-weight:700" data-v="${key}" data-cid="${esc(id)}" value="${esc(valOf(id, key) || '')}" placeholder="${ph}">`;
+  /** 직접 입력 한 줄: 역이름 [분]분(환승 [ ]회) 🔗 */
   function manLine(c, x, st) {
-    const id = cid(c), pt = st.id === 'gangnam' ? null : stPoint(st.id);
+    const id = cid(c), pt = st.id === 'gangnam' ? null : stPoint(st.id), icon = ui.items.length >= 3;
     const url = st.id === 'gangnam' || pt ? routeUrl(c, x, pt ? { name: st.nm, lat: pt.lat, lng: pt.lng } : null) : null;
-    return `<div style="margin:2px 0"><small>${esc(st.nm)}</small><br><input class="c2-in" style="width:min(100%,240px)" data-v="tr_manual_${st.id}" data-cid="${esc(id)}" value="${esc(valOf(id, 'tr_manual_' + st.id) || '')}" placeholder="직접 입력 (예: 40분 환승1)"> ${url ? `<a class="btn mini" target="_blank" rel="noopener" href="${url}">🔗 길찾기</a>` : '<small>(위치 확인 중)</small>'}</div>`;
+    const btn = url ? `<a class="btn mini" style="padding:1px ${icon ? 3 : 6}px;margin-left:auto" target="_blank" rel="noopener" href="${url}" title="카카오맵 길찾기">${icon ? '🔗' : '🔗 길찾기'}</a>` : '<small>(위치 확인 중)</small>';
+    const old = valOf(id, 'tr_manual_' + st.id);
+    return `<div style="${trn()}"><span style="${trname()}">${esc(st.nm)}</span>${numIn('tr_min_' + st.id, id, narrow() ? '2.3em' : '2.9em', '00')}<span>분(환승</span>${numIn('tr_tf_' + st.id, id, narrow() ? '1.6em' : '1.9em', '0')}<span>회)</span>${btn}</div>${old ? `<div style="margin:0 0 2px;white-space:normal"><small>이전 메모: ${esc(old)} <button class="mini" data-trold="${st.id}" data-cid="${esc(id)}" title="이전 메모 지우기">✕</button></small></div>` : ''}`;
   }
   /** 단지 하나의 교통 칸: 강남역 자동 값 + (필요하면) 직접 입력 + 체크한 다른 역 */
   function trCell(c, x) {
     const id = cid(c), ready = typeof Transit !== 'undefined', res = ready ? Transit.get(c) : null, ok = !!res && res.st === 'ok', k = esc(trKey(c));
-    const redo = `<button class="mini" data-trcalc="${k}" title="다시 계산">🔄</button>`, sm = (t) => `<small>${t}</small>`;
+    const redo = `<button class="mini" style="padding:1px 3px;margin-left:auto" data-trcalc="${k}" title="다시 계산">🔄</button>`, nm = `<span style="${trname()}">강남역</span>`;
     const out = []; let forceManual = false;
-    if (!trSupported(c)) { out.push(`<div>${sm('서울·경기·인천 밖 단지 — 직접 입력')}</div>`); forceManual = true; }
-    else if (!res) out.push(`<div>강남역 — <button class="mini" data-trcalc="${k}" title="카카오 대중교통 길찾기로 계산합니다">🔄 계산</button></div>`);
-    else if (res.st === 'loading') out.push('<div>강남역 계산 중…</div>');
-    else if (ok) out.push(`<div><b>강남역 ${esc(Transit.fmt(res.best))}</b> ${redo}</div>`);
-    else if (res.st === 'none') { out.push(`<div>${sm('강남역 경로를 찾지 못했습니다.')} ${redo}</div>`); forceManual = true; }
-    else { out.push(`<div><small class="red">${esc(res.msg || '계산하지 못했습니다.')}</small> ${redo}</div>`); forceManual = true; }
-    if (trUi.env && ok) out.push(`<div>${sm(`환승 수단: ${esc(res.best.parts.join(' → ') || '-')}`)}</div>`);
-    if (trUi.sub && ok) out.push(`<div>${sm(res.sub ? `지하철만 이용 시: ${esc(Transit.fmt(res.sub))}` : '지하철만 이용하는 경로는 없습니다.')}</div>`);
+    if (!trSupported(c)) forceManual = true;
+    else if (!res) out.push(`<div style="${trn()}">${nm}<button class="mini" data-trcalc="${k}" title="카카오 대중교통 길찾기로 계산합니다">🔄 계산</button></div>`);
+    else if (res.st === 'loading') out.push(`<div style="${trn()}">${nm}<span>계산 중…</span></div>`);
+    else if (ok) out.push(`<div style="${trn()}">${nm}<span>${esc(fmtT(res.best))}</span>${redo}</div>`);
+    else if (res.st === 'none') { out.push(`<div style="${trn()}">${nm}<small>경로를 찾지 못했습니다.</small>${redo}</div>`); forceManual = true; }
+    else { out.push(`<div style="${trn()}">${nm}<small class="red" style="white-space:normal">${esc(res.msg || '계산하지 못했습니다.')}</small>${redo}</div>`); forceManual = true; }
+    if (trUi.env && ok) out.push(`<div style="margin:2px 0"><small>환승 수단: ${esc(res.best.parts.join(' → ') || '-')}</small></div>`);
+    if (trUi.sub && ok) out.push(`<div style="margin:2px 0"><small>${res.sub ? `지하철만 이용 시: ${esc(fmtT(res.sub))}` : '지하철만 이용하는 경로는 없습니다.'}</small></div>`);
     if (trUi.manual || forceManual) out.push(manLine(c, x, GN));
     STN.forEach((st) => { if (trSt.has(st.id)) out.push(manLine(c, x, st)); });
     if (trUi.memo) out.push(`<div><input class="c2-in" style="width:min(100%,240px)" data-v="tr_memo" data-cid="${esc(id)}" value="${esc(valOf(id, 'tr_memo') || '')}" placeholder="내 메모"></div>`);
@@ -420,7 +479,7 @@ const Cmp2 = (() => {
         <div id="c2Tr"></div>
         <div id="c2Cap"></div></section>
       <section class="panel c2-tbox"><div id="c2Title"></div><div class="tablewrap"><table id="c2Table" class="cmp c2-table"></table></div><div id="c2Extra"></div>
-        <p class="hint">✎ 자동 값을 고치면 📌 이 붙고, 📌 을 누르면 자동 값으로 돌아갑니다. 칸 오른쪽 ✔ 는 PPT 에 노란 체크로 들어갑니다. 거리는 강남역까지 직선거리입니다. 서울·경기·인천 단지는 대중교통 시간을 자동 계산한 임시값으로 보여 주며(새로고침하면 사라지고 PPT 에 들어가지 않음), 그 밖의 단지와 다른 역은 [🔗 길찾기]로 확인해 직접 적으세요. 가운데 부호(&lt; = &gt;)는 단지가 2개일 때, 3개 이상이면 순위 줄로 정합니다.</p></section>
+        <p class="hint">✎ 자동 값을 고치면 📌 이 붙고, 📌 을 누르면 자동 값으로 돌아갑니다. 칸 오른쪽 ✔ 는 PPT 에 노란 체크로 들어갑니다. 거리는 강남역까지 직선거리입니다. 서울·경기·인천 단지는 대중교통 시간을 자동 계산한 임시값으로 보여 주며(새로고침하면 사라지고 PPT 에 들어가지 않음), 그 밖의 단지와 다른 역은 [🔗 길찾기]로 확인해 직접 적으세요. 투자사례는 단지가 2개면 가운데 큰 부호로, 3개 이상이면 칸 오른쪽 ✔ 로 더 나은 단지를 표시합니다.</p></section>
     </div>`;
     drawForms(); drawRefSelect(); drawSets(); drawCap();
     Finder.attach($('c2Nat'), (x) => { addItem(x); $('c2Nat').value = ''; });
@@ -452,8 +511,8 @@ const Cmp2 = (() => {
   };
   function cellHtml(row, c, x) {
     const id = cid(c), ov = valOf(id, row.id), ck = valOf(id, 'ck_' + row.id);
-    const ckb = `<button class="c2-ck${ck ? ' on' : ''}" data-ck="${esc(row.id)}" data-cid="${esc(id)}" title="체크(✔) — PPT 에 노란 체크로 들어갑니다">✔</button>`;
-    if (row.type === 'trn') return `${trCell(c, x)}${ckb}`;
+    const ckb = (form().layout === 'cases' && ui.items.length < 3) ? '' : `<button class="c2-ck${ck ? ' on' : ''}" data-ck="${esc(row.id)}" data-cid="${esc(id)}" title="체크(✔) — PPT 에 노란 체크로 들어갑니다">✔</button>`;
+    if (row.type === 'trn') return `<div${ckb ? ' style="padding-right:18px"' : ''}>${trCell(c, x)}</div>${ckb}`;
     if (row.type === 'input' || row.type === 'choice' || row.type === 'text') {
       const url = row.route ? routeUrl(c, x) : null;
       const kt = row.km && x.km[id] != null ? ` <span class="c2-kmtag">/ ${x.km[id].toFixed(1)}km</span>` : '';
@@ -463,7 +522,7 @@ const Cmp2 = (() => {
     }
     if (row.type === 'auto' && (row.src === 'dist' || row.src === 'dist2') && !trSupported(c)) {          // 서울·경기·인천 밖 단지: 직접 입력 + 길찾기
       const url = routeUrl(c, x);
-      return `<div><small>서울·경기·인천 밖 단지 — 직접 입력</small></div><input class="c2-in" style="width:min(100%,240px)" data-v="${esc(row.id)}" data-cid="${esc(id)}" value="${esc(ov || '')}" placeholder="직접 입력 (예: 동대구역 2km)">${url ? ` <a class="btn mini" target="_blank" rel="noopener" href="${url}">🔗 길찾기</a>` : ' <small>(위치 확인 중)</small>'}${ckb}`;
+      return `<input class="c2-in" style="width:min(100%,${ui.items.length >= 3 ? 120 : 200}px)" data-v="${esc(row.id)}" data-cid="${esc(id)}" value="${esc(ov || '')}" placeholder="직접 입력">${url ? ` <a class="btn mini" target="_blank" rel="noopener" href="${url}" title="카카오맵 길찾기">${ui.items.length >= 3 ? '🔗' : '🔗 길찾기'}</a>` : ' <small>(위치 확인 중)</small>'}${ckb}`;
     }
     const src = AUTO[row.src], auto = src ? src.get(x.a[id], c, x) : null, autoTxt = auto == null ? '' : auto;
     if (ov) return `<div class="c2-ov"><input class="c2-in" data-v="${esc(row.id)}" data-cid="${esc(id)}" value="${esc(ov)}"><button class="c2-pin" data-unpin="${esc(row.id)}" data-cid="${esc(id)}" title="📌 직접 고친 값입니다. 누르면 자동 값으로 되돌립니다">📌</button></div><small class="c2-auto">자동: ${esc(autoTxt || '-')}</small>${ckb}`;
@@ -503,7 +562,7 @@ const Cmp2 = (() => {
   function tableHtml(x, areas) {
     const f = form(), items = ui.items, n = items.length;
     if (!n) return '<tbody><tr><td class="c2-empty">위 검색창에서 단지를 고르면 칸이 추가됩니다. (1~4개)</td></tr></tbody>';
-    const judge = f.layout === 'judge', sym = judge && n === 2, hasGrp = judge && f.rows.some(r => r.group), cs = hasGrp ? 2 : 1;
+    const judge = f.layout === 'judge', cases = f.layout === 'cases', sym = (judge || cases) && n === 2, hasGrp = judge && f.rows.some(r => r.group), cs = hasGrp ? 2 : 1;
     const ths = items.map((c, i) => `<th class="c2-h" style="background:${col(i)};color:#fff"><div class="c2-hn">${i + 1}. ${esc(c.name)}</div>
       <div class="c2-hs">${esc(specOf(c, x))}</div><div class="evhead"><select data-area="${i}">${((areas[i] && areas[i].list) || []).map(a => `<option value="${a.g}" ${a.g === c.g ? 'selected' : ''}>${a.g}㎡ (${CONFIG.toPyeong(a.g)}평)</option>`).join('') || `<option value="${c.g}">${c.g}㎡</option>`}</select>
       <button class="mini danger" data-rm="${i}" title="이 단지 빼기">✕</button></div><small>${esc(c.sgg)} ${esc(c.dong)}</small></th>`);
@@ -521,9 +580,14 @@ const Cmp2 = (() => {
           if (!(f.rows[ri - 1] && f.rows[ri - 1].group === r.group)) { let sp = 1; while (f.rows[ri + sp] && f.rows[ri + sp].group === r.group) sp++; lead = `<td class="c2-grp" rowspan="${sp}"><span>${esc(r.group)}</span></td>`; }
           lead += `<td class="l">${lab(r)}</td>`;
         }
-      } else lead = `<td class="l">${lab(r)}</td>`;
-      const cells = items.map(c => `<td class="c2-c">${cellHtml(r, c, x)}</td>`);
-      return `<tr>${lead}${cells.map((t, i) => (i === 1 && sym ? `<td class="c2-sym"><button data-sym="${esc(r.id)}" title="누를 때마다 > ≥ = ≤ < 로 바뀝니다 (왼쪽 단지 기준)">${esc(symGet(r.id) || '·')}</button></td>` : '') + t).join('')}</tr>`;
+      } else lead = `<td class="l">${lab(r)}${r.sub ? `<small class="c2-sub">${esc(r.sub)}</small>` : ''}</td>`;
+      const winOf = (i) => {                                          // 투자사례: 2개 → 부호가 가리키는 쪽 / 3개 이상 → ✔ 한 단지에 초록 테두리
+        if (!cases || n < 2 || r.type === 'long' || r.type === 'rank') return '';
+        if (n === 2) { const sg = symGet(r.id); if (sg === '=') return 'eq'; const w = sg === '>' || sg === '≥' ? 0 : sg === '<' || sg === '≤' ? 1 : -1; return w === i ? 'win' : ''; }
+        return valOf(cid(items[i]), 'ck_' + r.id) ? 'win' : '';
+      };
+      const cells = items.map((c, i) => { const w = winOf(i); return `<td class="c2-c"${w ? ` style="outline:3px solid ${w === 'win' ? '#12a150' : '#999'};outline-offset:-3px"` : ''}>${cellHtml(r, c, x)}</td>`; });
+      return `<tr>${lead}${cells.map((t, i) => (i === 1 && sym ? `<td class="c2-sym"${cases ? ' style="min-width:96px;text-align:center"' : ''}><button data-sym="${esc(r.id)}"${cases ? ' style="font-size:44px;font-weight:800;line-height:1;padding:2px 14px"' : ''} title="누를 때마다 > ≥ = ≤ < 로 바뀝니다 (왼쪽 단지 기준)">${esc(symGet(r.id) || '·')}</button></td>` : '') + t).join('')}</tr>`;
     }).join('');
     return head + `<tbody>${body}</tbody>`;
   }
@@ -941,7 +1005,8 @@ const Cmp2 = (() => {
     const drow = f.rows.find(r => r.src === 'dist' || r.src === 'dist2'), dm = (c) => (drow && !trSupported(c) ? valOf(cid(c), drow.id) || '' : '');
     const cards = items.map((c, i) => {
       const a = x.a[cid(c)], km = x.km[cid(c)];
-      const ln = [{ t: c.name, fs: sz.nm, b: 1 }, { t: yyLabel(a), fs: sz.yy, b: 0 }, { t: km != null ? `${x.refName}까지 ${km.toFixed(1)}km` : (dm(c) ? `${x.refName}까지 ${dm(c)}` : ''), fs: sz.ln, b: 1 }, ...trLines(c).map(t => ({ t, fs: sz.ln, b: 1 })), ...co.map(r => ({ t: cellText(r, c, x) || '', fs: sz.ln, b: 1 }))].filter(l => l.t);
+      const hasCk = n >= 3 && f.rows.some(r => valOf(cid(c), 'ck_' + r.id));
+      const ln = [{ t: c.name, fs: sz.nm, b: 1, ck: hasCk }, { t: yyLabel(a), fs: sz.yy, b: 0 }, { t: km != null ? `${x.refName}까지 ${km.toFixed(1)}km` : (dm(c) ? `${x.refName}까지 ${dm(c)}` : ''), fs: sz.ln, b: 1 }, ...trLines(c).map(t => ({ t, fs: sz.ln, b: 1 })), ...co.map(r => ({ t: cellText(r, c, x) || '', fs: sz.ln, b: 1 }))].filter(l => l.t);
       return { i, ln, w: Math.min(MW * 0.62, Math.max(2.0, ...ln.map(l => pWIn(l.t, l.fs) + 0.35))), h: ln.reduce((a2, l) => a2 + l.fs * 1.3 / 72, 0) + 0.22 };
     });
     const placed = [], ref = m.pts.find(q => q.ref);
@@ -954,12 +1019,18 @@ const Cmp2 = (() => {
       clamp();
       for (let t = 0; t < 10 && placed.some(p => X0 < p.x + p.w && p.x < X0 + cd.w && Y0 < p.y + p.h && p.y < Y0 + cd.h); t++) { Y0 += 0.3; if (Y0 > MY + MH - cd.h - 0.05) { Y0 = MY + 0.05; X0 += 0.9; } clamp(); }
       placed.push({ x: X0, y: Y0, w: cd.w, h: cd.h });
-      const runs = cd.ln.map((l, li) => ({ text: l.t, options: { fontSize: l.fs, bold: !!l.b, color: '000000', breakLine: li < cd.ln.length - 1 } }));
+      const runs = cd.ln.flatMap((l, li) => [...(l.ck ? [{ text: '✔ ', options: { fontSize: l.fs, bold: true, color: 'FFC000', fontFace: 'Segoe UI Symbol' } }] : []), { text: l.t, options: { fontSize: l.fs, bold: !!l.b, color: '000000', breakLine: li < cd.ln.length - 1 } }]);
       pbox(pptx, s, { x: X0, y: Y0, w: cd.w, h: cd.h, fill: 'FFFFFF', line: '000000', lw: 3, text: runs, fs: sz.ln });
     });
-    const rk = f.rows.filter(r => r.type === 'rank'), RX = 8.15, RW = 4.95, gap = 0.1, bh = (MH - gap * Math.max(rk.length - 1, 0)) / Math.max(rk.length, 1);
+    const boxText = (r) => {                                          // 2개 → "A ＞ B" / 3개 이상 → "✔ 이름 · 이름"
+      if (n < 2) return '';
+      if (n === 2) { const sg = symGet(r.id); return sg ? `${items[0].name} ${sg} ${items[1].name}` : ''; }
+      const nm = items.filter(c => valOf(cid(c), 'ck_' + r.id)).map(c => c.name);
+      return nm.length ? `✔ ${nm.join(' · ')}` : '';
+    };
+    const rk = f.rows.filter(r => r.type === 'rank' || r.rk), RX = 8.15, RW = 4.95, gap = 0.1, bh = (MH - gap * Math.max(rk.length - 1, 0)) / Math.max(rk.length, 1);
     rk.forEach((r, i) => {
-      const y = MY + i * (bh + gap), hh = bh * 0.5, txt = rankText('rk_' + r.id);
+      const y = MY + i * (bh + gap), hh = bh * 0.5, txt = r.type === 'rank' ? rankText('rk_' + r.id) : boxText(r);
       const hfs = r.sub ? Math.min(22, (hh * 72 / 1.2 + 8) / 2) : Math.min(24, hh * 72 / 1.25);
       pbox(pptx, s, { x: RX, y, w: RW, h: hh, fill: r.gray ? 'D9D9D9' : 'D4E6B5', line: '000000', text: [{ text: r.label, options: { fontSize: hfs, bold: true, breakLine: !!r.sub } }, ...(r.sub ? [{ text: r.sub, options: { fontSize: Math.max(8, hfs - 8) } }] : [])], fs: hfs });
       let rf = 26; while (pWIn(txt, rf) > RW - 0.3 && rf > 10) rf -= 1;
@@ -1181,12 +1252,15 @@ const Cmp2 = (() => {
       }
       if (t.dataset.v != null && t.dataset.cid) {
         if (locked()) return paint();
-        const empty = !t.value.trim(); setVal(t.dataset.cid, t.dataset.v, empty ? '' : t.value.trim());
+        let val = t.value.trim();
+        if (/^tr_(min|tf)_/.test(t.dataset.v)) { val = val.replace(/\D/g, ''); if (val !== '') val = String(Math.min(+val, t.dataset.v.startsWith('tr_min_') ? 999 : 9)); t.value = val; }   // 숫자만 (분 0~999, 환승 0~9)
+        const empty = !val; setVal(t.dataset.cid, t.dataset.v, empty ? '' : val);
         if (empty && t.closest('.c2-ov')) paint();
       }
     });
     root.addEventListener('input', (e) => {
       const t = e.target;
+      if (t.dataset.v && /^tr_(min|tf)_/.test(t.dataset.v)) { const d = t.value.replace(/\D/g, ''); if (d !== t.value) t.value = d; return; }
       if (t.dataset.long != null) {
         if (locked()) return;
         const lk = longKey(), key = t.dataset.long;                       // 칸마다 따로 저장 (다른 칸으로 옮겨도 앞 칸 저장이 취소되지 않게)
@@ -1216,6 +1290,7 @@ const Cmp2 = (() => {
       if (t.closest('#c2Measure')) { if (!kmap) return U.toast('지도가 아직 준비되지 않았습니다. 단지를 먼저 고르세요.'); measuring = !measuring; pickRef = false; $('c2PickRef').classList.remove('on'); mA = null; $('c2Measure').classList.toggle('on', measuring); if (!measuring) clearMeasure(); hint(); return; }
       if (t.closest('#c2PickRef')) { if (!kmap) return U.toast('지도가 아직 준비되지 않았습니다. 단지를 먼저 고르세요.'); pickRef = !pickRef; measuring = false; mA = null; $('c2Measure').classList.remove('on'); hint(); $('c2PickRef').classList.toggle('on', pickRef); U.toast(pickRef ? '지도에서 기준점으로 삼을 곳을 한 번 누르세요.' : '기준점 지정을 취소했습니다.'); return; }
       if (t.closest('[data-tropt]')) { trUi.opt = !trUi.opt; if (trUi.opt) needTr().then(() => Transit.peek()).then(() => redraw()).catch(() => {}); return redraw(); }
+      const old = t.closest('[data-trold]'); if (old) { if (locked()) return; setVal(old.dataset.cid, 'tr_manual_' + old.dataset.trold, ''); return redraw(); }
       const trc = t.closest('[data-trcalc]');
       if (trc) return runTransit(ui.items.filter(c => trKey(c) === trc.dataset.trcalc));
       if (t.closest('[data-trall]')) return runTransit(ui.items.slice());
@@ -1237,7 +1312,7 @@ const Cmp2 = (() => {
       const pk = t.closest('[data-pick]');
       if (pk) { if (locked()) return; const cur = valOf(pk.dataset.cid, pk.dataset.pick); setVal(pk.dataset.cid, pk.dataset.pick, cur === pk.dataset.val ? '' : pk.dataset.val); return redraw(); }
       const rm = t.closest('[data-rm]'); if (rm) { if (locked()) return; ui.items.splice(+rm.dataset.rm, 1); return changeItems(); }
-      const ck = t.closest('[data-ck]'); if (ck) { if (locked()) return; const on = !valOf(ck.dataset.cid, 'ck_' + ck.dataset.ck); setVal(ck.dataset.cid, 'ck_' + ck.dataset.ck, on ? '1' : ''); ck.classList.toggle('on', on); return; }
+      const ck = t.closest('[data-ck]'); if (ck) { if (locked()) return; const on = !valOf(ck.dataset.cid, 'ck_' + ck.dataset.ck); setVal(ck.dataset.cid, 'ck_' + ck.dataset.ck, on ? '1' : ''); ck.classList.toggle('on', on); if (form().layout === 'cases') redraw(); return; }
       const ed = t.closest('[data-edit]');
       if (ed) { if (locked()) return; setVal(ed.dataset.cid, ed.dataset.edit, ed.dataset.auto || '-'); paint().then(() => { const el = root.querySelector(`[data-v="${CSS.escape(ed.dataset.edit)}"][data-cid="${CSS.escape(ed.dataset.cid)}"]`); if (el) { el.focus(); el.select(); } }); return; }
       const up = t.closest('[data-unpin]'); if (up) { if (locked()) return; setVal(up.dataset.cid, up.dataset.unpin, ''); return paint(); }
