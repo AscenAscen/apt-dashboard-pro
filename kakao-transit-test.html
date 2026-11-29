@@ -43,10 +43,11 @@
   <div class="sub">단지 아틀라스에 넣기 전에, 카카오 대중교통 API가 우리 쓰임새에 맞는지 확인하는 임시 페이지입니다.</div>
 
   <div class="box">
-    <h2>1. REST API 키 입력</h2>
-    <label for="key">카카오디벨로퍼스 &gt; 앱 &gt; 플랫폼 키 &gt; REST API 키 값을 붙여넣으세요</label>
-    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="여기에 REST API 키 붙여넣기">
-    <div class="note">이 페이지는 키를 저장하지 않습니다. 창을 닫거나 새로고침하면 사라집니다. 채팅창에는 키를 보내지 마세요.</div>
+    <h2>1. 중계 서버 주소 입력</h2>
+    <label for="base">Cloudflare에서 만든 중계 서버 주소 (예: https://kakao-route.내이름.workers.dev)</label>
+    <input id="base" type="text" autocomplete="off" spellcheck="false" placeholder="https://....workers.dev">
+    <button id="pingBtn" class="sec">연결 확인 (카카오 호출 안 함)</button> <span id="pingMsg" class="note"></span>
+    <div class="note">REST API 키는 이 페이지에 넣지 않습니다. 중계 서버 안에 숨겨져 있습니다. 이 페이지는 반드시 GitHub 주소(https://ascenascen.github.io/...)로 열어야 합니다.</div>
   </div>
 
   <div class="box">
@@ -80,7 +81,7 @@
 (function () {
   'use strict';
 
-  var ENDPOINT = 'https://dapi.kakao.com/v2/routing/publictraffic';
+  // 호출 주소 = 중계 서버 주소 + /route
   var CAP = 20;
   var used = 0;
   var DEST = { name: '강남역', x: 127.0276, y: 37.4979 };
@@ -97,7 +98,7 @@
   ];
 
   var $ = function (id) { return document.getElementById(id); };
-  var keyEl = $('key'), presetEl = $('preset');
+  var baseEl = $('base'), presetEl = $('preset');
   var onameEl = $('oname'), oxEl = $('ox'), oyEl = $('oy');
   var resultsEl = $('results'), summaryEl = $('summary');
   var usedEl = $('used'), capEl = $('cap'), nowEl = $('now');
@@ -150,9 +151,9 @@
   fillFromPreset();
 
   // 카카오 호출
-  async function callRoute(key, o, d) {
-    var url = ENDPOINT + '?start_x=' + o.x + '&start_y=' + o.y + '&end_x=' + d.x + '&end_y=' + d.y;
-    var res = await fetch(url, { headers: { Authorization: 'KakaoAK ' + key } });
+  async function callRoute(base, o, d) {
+    var url = base + '/route?start_x=' + o.x + '&start_y=' + o.y + '&end_x=' + d.x + '&end_y=' + d.y;
+    var res = await fetch(url);
     var text = await res.text();
     var json = null;
     try { json = JSON.parse(text); } catch (e) { json = null; }
@@ -181,7 +182,7 @@
   }
   function uniq(arr) { return arr.filter(function (v, i) { return arr.indexOf(v) === i; }); }
 
-  async function runOne(key, o, d) {
+  async function runOne(base, o, d) {
     if (used >= CAP) {
       var c0 = el('div', 'card');
       c0.appendChild(el('div', 'bad', '이 페이지의 호출 상한(' + CAP + '건)에 도달해서 멈췄습니다. 더 하려면 새로고침 하세요.'));
@@ -199,10 +200,10 @@
     var stamp = nowText();
     var r;
     try {
-      r = await callRoute(key, o, d);
+      r = await callRoute(base, o, d);
     } catch (err) {
       meta.className = 'meta bad';
-      meta.textContent = '❌ 호출 자체가 막혔습니다 (브라우저 보안(CORS) 또는 네트워크 문제 가능성): ' + (err && err.message ? err.message : err);
+      meta.textContent = '❌ 중계 서버에 연결하지 못했습니다 (주소 오타, 중계 서버 미배포, 허용 주소 설정 문제 가능성): ' + (err && err.message ? err.message : err);
       pushSummary('[' + stamp + '] ' + o.name + ' → 강남역 | 호출 실패(브라우저/CORS/네트워크) | ' + (err && err.message ? err.message : ''));
       return false;
     }
@@ -270,36 +271,51 @@
     if (o.x < 100 && o.y > 100) { var t = o.x; o.x = o.y; o.y = t; }
     return o;
   }
-  function readKey() {
-    var k = (keyEl.value || '').trim();
-    if (!k) { alert('위의 1번 칸에 REST API 키를 붙여넣어 주세요.'); return null; }
-    return k;
+  function readBase() {
+    var b = (baseEl.value || '').trim().replace(/\/+$/, '');
+    if (!/^https:\/\/[^\s]+$/.test(b)) { alert('위의 1번 칸에 중계 서버 주소(https:// 로 시작)를 붙여넣어 주세요.'); return null; }
+    return b;
   }
   function setBusy(b) { busy = b; runOneBtn.disabled = b; runAllBtn.disabled = b; }
   function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
 
   runOneBtn.addEventListener('click', async function () {
     if (busy) return;
-    var key = readKey(); if (!key) return;
+    var base = readBase(); if (!base) return;
     var o = readOrigin(); if (!o) return;
     setBusy(true);
-    try { await runOne(key, o, DEST); } finally { setBusy(false); }
+    try { await runOne(base, o, DEST); } finally { setBusy(false); }
   });
 
   runAllBtn.addEventListener('click', async function () {
     if (busy) return;
-    var key = readKey(); if (!key) return;
+    var base = readBase(); if (!base) return;
     var need = PRESETS.length;
     if (used + need > CAP) { alert('남은 호출 수가 부족합니다. 새로고침 후 다시 해 주세요.'); return; }
     if (!confirm('목록 ' + need + '곳을 한꺼번에 시험합니다. ' + need + '건을 호출합니다. 진행할까요?')) return;
     setBusy(true);
     try {
       for (var i = 0; i < PRESETS.length; i++) {
-        var ok = await runOne(key, PRESETS[i], DEST);
+        var ok = await runOne(base, PRESETS[i], DEST);
         if (ok === false && used >= CAP) break;
         await sleep(500);
       }
     } finally { setBusy(false); }
+  });
+
+  $('pingBtn').addEventListener('click', async function () {
+    var base = readBase(); if (!base) return;
+    var msg = $('pingMsg');
+    msg.textContent = '확인 중…';
+    try {
+      var res = await fetch(base + '/ping');
+      var j = await res.json();
+      msg.textContent = res.ok
+        ? ('연결됨 · 카카오 키 설정: ' + (j.keySet ? '됨' : '안 됨') + ' · 허용 주소: ' + (j.allowedOrigins || []).join(', '))
+        : ('응답 ' + res.status);
+    } catch (e) {
+      msg.textContent = '연결 실패: ' + (e && e.message ? e.message : e);
+    }
   });
 
   $('copyBtn').addEventListener('click', function () {
