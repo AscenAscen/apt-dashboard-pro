@@ -1,5 +1,5 @@
 /* ─────────────────────────────────────────────────────────
-   autosync.js — 자동 동기화 (PC ↔ 휴대폰): 시세트래킹 + 1등뽑기 기록 + 앞마당 지역 판 + 지도 라벨(설정·짧은 이름·숨김·강조) + 원페이지 글 + 비교 탭
+   autosync.js — 자동 동기화 (PC ↔ 휴대폰): 시세트래킹 + 1등뽑기 기록 + 앞마당 지역 판 + 지도 라벨(설정·짧은 이름·숨김·강조) + 원페이지 글 + 비교 탭 + 랜드마크 탭 + 임장지도(그린 선)
    · 저장소·토큰은 기존 [올리기/내려받기] 동기화(js/sync.js)와 같은 값을 씀 (나만 보는 비공개 GitHub 저장소)
    · 파일: 그 저장소의 sync/apt-autosync.json  (기존 전체 백업 파일 sync/apt-backup.json 과 따로)
    · 열 때 · 다른 앱 보다가 돌아올 때 · 5분마다 → 받아서 합침 / 고치면 30초 뒤 → 받아서 합친 뒤 올림
@@ -19,7 +19,9 @@ const AutoSync = (() => {
   const YM = ['apt.yardmap.v1'];                                                                 // 앞마당 지역 판 (켜짐 상태·급지 색·추가한 지역)
   const LBL = ['apt.labels.v1', 'apt.labelEdits.v1', 'apt.labelPresets.v1', 'apt.olFix.v1'];   // + 홈 단지 경계에서 손으로 고친 필지                  // 지도 라벨 설정·짧은 이름·숨김·강조 (js/labelkit.js)
   const OPC = ['apt.onepage.v1', 'apt.cmp2.v1'];                                                // 원페이지 글 · 비교 탭(양식·적은 값·저장한 세트). 화면 설정(apt.onepageUi.v1·apt.cmp2Ui.v1)은 이 기기만
-  const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC];
+  const LAND = ['apt.land.v1', 'apt.landMonths.v1', 'apt.landboard.v1'];                       // 랜드마크 탭: 단지·시세 기록 · 판 가격 구간 (js/land.js · js/landboard.js)
+  const IMM = 'apt.imjangMap.v1';                                                               // 임장지도: 그린 선(line)만 맞춤 — 지도 위치·지역·필터는 기기마다 따로 (js/imjangmap.js)
+  const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM];
   const DELAY = 30000, POLL = 10000, REMOTE_EVERY = 5 * 60000, MIN_GAP = 15000;
   let cfg = { on: 1, last: 0 }, needLogin = false, busy = false, again = false, lastTry = 0, err = '', dirtyTimer = null, retryTimer = null, localHash = '', inited = false;
 
@@ -85,10 +87,18 @@ const AutoSync = (() => {
   }
 
   /* ── 이 기기 기록 읽기 · 바꾸기 ── */
-  function readLocal() { const o = {}; KEYS.forEach(k => { const v = Store.get(k, undefined); if (v !== undefined && v !== null) o[k] = v; }); return o; }
+  function readLocal() {
+    const o = {};
+    KEYS.forEach(k => {
+      let v = Store.get(k, undefined);
+      if (k === IMM) v = v && isObj(v) && v.line ? { line: v.line } : undefined;     // 임장지도는 그린 선만
+      if (v !== undefined && v !== null) o[k] = v;
+    });
+    return o;
+  }
   function editing() {
     const a = document.activeElement;
-    return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.closest('#tab-tracking, #tab-yard, #tab-survey, #tab-onepage, #tab-cmp2');
+    return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.closest('#tab-tracking, #tab-yard, #tab-survey, #tab-onepage, #tab-cmp2, #tab-land');
   }
   function applyLocal(m) {
     const cur = readLocal(), chg = (keys) => keys.some(k => !same(m[k], cur[k]));
@@ -108,7 +118,20 @@ const AutoSync = (() => {
       if (typeof Cmp2 !== 'undefined' && Cmp2.reload) Cmp2.reload();
       n++;
     }
-    if (n) U.toast('☁ 다른 기기에서 고친 시세트래킹·1등뽑기·앞마당·지도 라벨·원페이지·비교 기록을 받아 왔습니다.');
+    if (chg(LAND)) {                                // 랜드마크 탭 (단지·시세 기록 · 판 가격 구간)
+      LAND.forEach(put);
+      if (typeof Land !== 'undefined' && Land.reload) Land.reload();
+      if (typeof LandBoard !== 'undefined' && LandBoard.reload) LandBoard.reload();
+      n++;
+    }
+    if (!same(m[IMM], cur[IMM])) {                  // 임장지도: 그린 선만 바꾸고 지도 위치·필터는 이 기기 것을 그대로 둠
+      const keep = Store.get(IMM, {}) || {}, next = Object.assign({}, keep);
+      if (m[IMM] && m[IMM].line) next.line = m[IMM].line; else delete next.line;
+      Store.set(IMM, next);
+      if (typeof ImjangMap !== 'undefined' && ImjangMap.reload) ImjangMap.reload();
+      n++;
+    }
+    if (n) U.toast('☁ 다른 기기에서 고친 시세트래킹·1등뽑기·앞마당·지도 라벨·원페이지·비교·랜드마크·임장지도 기록을 받아 왔습니다.');
   }
 
   /* ── GitHub ── */
@@ -203,7 +226,7 @@ const AutoSync = (() => {
     else if (dirtyTimer) t = '☁ 고친 내용 곧 올림';
     else t = `☁ 동기화됨 · ${ago(cfg.last) || '아직'}`;
     b.textContent = t; b.className = 'hbtn' + (cls ? ' ' + cls : '');
-    b.title = err ? `실패 이유: ${err} (눌러서 확인)` : `시세트래킹·1등뽑기·앞마당 자동 동기화${mode() === 'google' ? ' · Google' : mode() === 'github' ? ' · GitHub' : ''} (눌러서 설정)`;
+    b.title = err ? `실패 이유: ${err} (눌러서 확인)` : `시세트래킹·1등뽑기·앞마당·랜드마크·임장지도 자동 동기화${mode() === 'google' ? ' · Google' : mode() === 'github' ? ' · GitHub' : ''} (눌러서 설정)`;
     if ($('asModal') && !$('asModal').hidden) renderModal();
   }
 
@@ -213,7 +236,7 @@ const AutoSync = (() => {
     if (m) return m;
     m = document.createElement('div'); m.className = 'modal'; m.id = 'asModal'; m.hidden = true;
     m.innerHTML = `<div class="modalbox" style="width:min(560px,100%);max-height:90vh;overflow:auto">
-      <div class="bar"><strong>☁ 자동 동기화 · 시세트래킹 + 1등뽑기 + 앞마당</strong><span class="grow"></span><button id="asClose">닫기</button></div>
+      <div class="bar"><strong>☁ 자동 동기화 · 시세트래킹 + 1등뽑기 + 앞마당 + 랜드마크 + 임장지도</strong><span class="grow"></span><button id="asClose">닫기</button></div>
       <p id="asState" class="hint" style="margin:6px 0"></p>
       <div style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
         <div class="bar"><strong>Google 계정으로 동기화</strong><span class="hint" style="margin:0 0 0 6px">추천 · QR·토큰 필요 없음</span></div>
