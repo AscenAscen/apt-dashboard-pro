@@ -84,6 +84,17 @@ const Cmp2 = (() => {
     const o = midFind(p);
     return o ? `${p.name}(${pc(o[3])},${pc(o[4])})` : `${p.name}(자료없음)`;
   };
+  /* 환경: 반경 1km 안 백화점 · 대형마트 · 종합병원 (카카오맵, js/locinfo.js 의 env1).  이름은 가까운 순 2곳까지, 더 있으면 "외 N곳" */
+  const envText = (e) => {
+    if (!e) return null;
+    const one = (nm, g, always) => {
+      const n = Math.max(g.count || 0, g.list.length);
+      if (!n) return always ? `${nm}(0개) 1km 안에 없음` : null;            // 백화점은 없으면 줄 자체를 만들지 않음
+      const shown = g.list.slice(0, 2), more = n - shown.length;
+      return `${nm}(${n}개) ${shown.map(o => `${o.name} ${Loc.meters(o.m)}`).join(' · ')}${more > 0 ? ` 외 ${more}곳` : ''}`;
+    };
+    return [one('백화점', e.dept, false), one('대형마트', e.mart, true), one('종합병원', e.hosp, true)].filter(Boolean).join('\n');
+  };
   const MID_NOTE = '중학교(학업성취도, 특목고 진학률): 2016년 기준(아실) · 특목고 = 과학고·외고·국제고 · 2016년 이후 신설교는 자료없음';
   const hasMid = () => form().rows.some(r => r.type === 'auto' && r.src === 'mid2');
   const AUTO = {
@@ -94,7 +105,8 @@ const Cmp2 = (() => {
     mid: { name: '가까운 중학교', get: (a) => L(a, l => near(l.mid) || '2km 안에서 찾지 못함') },
     mid2: { name: '가까운 중학교 (성취도·특목고)', get: (a) => L(a, l => midText(l.mid)) },
     academy: { name: '학원 수 (1km 안)', get: (a) => L(a, l => `${l.counts.AC5}곳`) },
-    fac: { name: '주변 시설 (1km 안 마트·병원·공원)', get: (a) => L(a, l => `마트 ${l.counts.MT1} · 병원 ${l.counts.HP8} · 공원 ${l.counts.park}`) },
+    env1: { name: '환경 (1km 안 백화점·대형마트·종합병원)', get: (a) => L(a, l => envText(l.env1)) },
+    fac: { name: '주변 시설 (1km 안 마트·병원·공원 개수)', get: (a) => L(a, l => `마트 ${l.counts.MT1} · 병원 ${l.counts.HP8} · 공원 ${l.counts.park}`) },
     mart: { name: '가까운 대형마트', get: (a) => L(a, l => near(l.mart) || '3km 안에서 찾지 못함') },
     dept: { name: '가까운 백화점', get: (a) => L(a, l => near(l.dept) || '5km 안에서 찾지 못함') },
     hosp: { name: '가까운 종합병원', get: (a) => L(a, l => near(l.hosp) || '5km 안에서 찾지 못함') },
@@ -111,7 +123,7 @@ const Cmp2 = (() => {
       { id: 'r_dist', label: '물리적거리(강남역)', type: 'auto', src: 'dist' },
       { id: 'r_tr', label: '교통', type: 'trn' },
       { id: 'r_mi', label: '학군 · 중학교', sub: '(학업성취도, 특목고 진학률)', type: 'auto', src: 'mid2' },
-      { id: 'r_fac', label: '환경 · 주변 시설', type: 'auto', src: 'fac' },
+      { id: 'r_fac', label: '환경 · 백화점·대형마트·종합병원', sub: '(1km 안)', type: 'auto', src: 'env1' },
       { id: 'r_env', label: '환경 · 메모', type: 'input' },
       { id: 'r_think', label: '생각', type: 'long' }] },
     { id: 'f_blank', name: '빈 양식', rows: [
@@ -274,6 +286,15 @@ const Cmp2 = (() => {
         }
       });
       S.mig.push('school1'); added = true;
+    }
+    if (!S.mig.includes('env1')) {                                    // 환경: 주변 시설(개수) → 1km 안 백화점·대형마트·종합병원 (이름·거리). 직접 고쳐 둔 값(📌)은 그대로
+      S.forms.forEach((f) => {
+        if (f.id !== 'f_loc') return;
+        f.rows.forEach((r) => {
+          if (r.id === 'r_fac' && r.type === 'auto' && r.src === 'fac') { r.src = 'env1'; if (r.label === '환경 · 주변 시설') { r.label = '환경 · 백화점·대형마트·종합병원'; r.sub = '(1km 안)'; } }
+        });
+      });
+      S.mig.push('env1'); added = true;
     }
     if (added) Store.set(KEY, S);
   };

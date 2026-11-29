@@ -140,8 +140,23 @@ const Loc = (() => {
     ]);
     const dist = (p) => +p.distance || KMap.km(pos, { lat: +p.y, lng: +p.x }) * 1000;
     const pick = (list, ok) => { const p = list.find(x => ok(x)); return p ? { name: p.place_name, m: dist(p), lat: +p.y, lng: +p.x, addr: p.address_name || '' } : null; };
+    const isDept = (p) => /백화점/.test(p.category_name || '') && !/주차|입구|정류장|셔틀|택시/.test(p.place_name);
+    const isHosp = (p) => /종합병원/.test(p.category_name || '') || (/(병원|의료원)$/.test(p.place_name) && !/의원|치과|한의원|요양|동물|정신/.test(p.place_name));
+    /** 반경 1km 안 목록 (가까운 순): 이름·거리·좌표.  count = 개수 (카카오가 알려 준 전체 수, 없으면 목록 길이) */
+    const within = (list, ok, count) => {
+      const seen = new Set(), items = [];
+      for (const p of list) {
+        if (!ok(p)) continue;
+        const m = dist(p), k = p.id || p.place_name;
+        if (m > 1000 || seen.has(k)) continue;
+        seen.add(k); items.push({ name: p.place_name, m, lat: +p.y, lng: +p.x });
+      }
+      items.sort((a, b) => a.m - b.m);
+      return { count: count != null ? Math.max(count, items.length) : items.length, list: items };
+    };
     const out = {
       pos,
+      env1: { dept: within(dept, isDept), mart: within(mt.list, () => true, mt.count), hosp: within(gen, isHosp) },     // 환경(1km 안): 백화점 · 대형마트 · 종합병원
       subway: sw.list.map(p => ({ name: p.place_name, m: +p.distance, lat: +p.y, lng: +p.x })),
       elem: pick(el, p => /초등학교$/.test(p.place_name)), mid: pick(mi, p => /중학교$/.test(p.place_name)),
       mart: pick(mart.list, () => true),
