@@ -476,6 +476,15 @@ table.ev tr.group td { background: var(--line); font-weight: 700; font-size: 13p
 table.ev .autoval { display: block; color: var(--sub); margin-top: 3px; }
 table.ev .ovbox { display: flex; gap: 4px; align-items: center; }
 table.ev .ovbox input { flex: 1; min-width: 0; }
+.ev-env { display: flex; gap: 4px; align-items: flex-start; margin: 3px 0; }
+.ev-env textarea.locin { flex: 1 1 auto; min-width: 0; resize: vertical; font: inherit; }
+.ev-env-h { display: flex; align-items: center; gap: 6px; margin: 3px 0; text-align: left; }
+.ev-env-h .tg { cursor: pointer; user-select: none; font-weight: 700; }
+.ev-env-h.zero { color: var(--sub); }
+.ev-env-h .pin { margin-left: auto; }
+.ev-env-l { margin: 1px 0 5px 8px; text-align: left; font-size: .94em; line-height: 1.5; }
+#evStn { padding: 8px 12px; }
+#evStn .chks { margin: 4px 0 0; }
 
 /* ───────── 공통 기능 (js/common.js): 저장함 · 엑셀 · 크기 조절 · 역 관리 ───────── */
 .tabtools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
