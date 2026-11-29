@@ -1067,7 +1067,7 @@ const Start = (() => {
   function fitHeight() {
     const w = $('stWrap'); if (!w || !visible()) return;
     const top = w.getBoundingClientRect().top + window.scrollY;
-    w.style.height = Math.max(420, window.innerHeight - top - 6) + 'px';
+    w.style.height = Math.max(420, window.innerHeight - top - 6 - (document.body.classList.contains('mnav-on') ? 70 : 0)) + 'px';
     if (map) map.relayout();
   }
 
