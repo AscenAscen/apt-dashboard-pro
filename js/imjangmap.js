@@ -463,7 +463,7 @@ const ImjangMap = (() => {
   function setLock(on) {
     st.lock = on ? 1 : 0; save();
     if (on && drawing) setDrawing(false);
-    const b = $('imBtnLock'); b.classList.toggle('on', !!on); b.textContent = on ? '🔒 잠김' : '🔓 편집 가능';
+    const b = $('imBtnLock'); b.classList.toggle('on', !!on); b.textContent = on ? '🔒' : '🔓'; b.title = on ? '잠김 — 누르면 편집 가능' : '편집 가능 — 누르면 잠금';
     $('imWrap').classList.toggle('locked', !!on);
   }
 
@@ -586,29 +586,26 @@ const ImjangMap = (() => {
     <div class="im-row1">
       <div class="im-chips" id="imChips">${CHIPS.map(c => `<button type="button" class="im-chip" data-k="${c[0]}"><span class="bx"></span>${c[1]}<em></em></button>`).join('')}</div>
       <div class="im-btns">
-        <span class="im-seg im-mt" id="imMt"><button type="button" data-mt="road">일반</button><button type="button" data-mt="sky">위성</button><button type="button" data-mt="hybrid">혼합</button></span>
-        <button type="button" id="imBtnFilter">⚙ 단지 필터</button>
-        <button type="button" id="imBtnLoc">📍 내 위치</button>
+        <button type="button" id="imBtnLoc" title="내 위치">📍</button>
+        <button type="button" id="imBtnMenu">☰ 도구</button>
       </div>
     </div>
-    <div class="im-tools">
-      <div class="im-trow">
-        <button type="button" id="imBtnLock">🔓 편집 가능</button>
-        <button type="button" id="imBtnDraw">✏️ 선 그리기</button>
-        <button type="button" id="imBtnUndo" title="되돌리기 (Ctrl+Z)">↩</button>
-        <button type="button" id="imBtnRedo" title="다시 실행 (Ctrl+Y)">↪</button>
-        <button type="button" id="imBtnClear" title="선 지우기">🗑</button>
-        <span class="im-tot" id="imTot">선 없음</span>
+    <div class="im-menu" id="imMenu" hidden>
+      <div class="im-mrow"><span class="t">지도 종류</span>
+        <span class="im-seg im-mt" id="imMt"><button type="button" data-mt="road">일반</button><button type="button" data-mt="sky">위성</button><button type="button" data-mt="hybrid">혼합</button></span>
       </div>
-      <div class="im-trow">
+      <div class="im-mrow"><button type="button" id="imBtnFilter">⚙ 단지 필터 열기</button></div>
+      <div class="im-mrow"><span class="t">선 설정</span>
         <label class="im-ck">거리 표시
           <select id="imKm"><option value="0">끄기</option><option value="0.5">0.5km</option><option value="1">1km</option><option value="2">2km</option><option value="5">5km</option><option value="c">직접 입력</option></select>
         </label>
         <span id="imKmCW" hidden><input type="number" id="imKmC" min="0.1" step="0.1" inputmode="decimal"> km</span>
         <label class="im-ck"><input type="checkbox" id="imSeg"> 구간 거리</label>
         <label class="im-ck"><input type="checkbox" id="imArrow"> 방향 화살표</label>
-        <button type="button" id="imBtnExp">⬇ GPX 내보내기</button>
-        <button type="button" id="imBtnImp">⬆ GPX 불러오기</button>
+      </div>
+      <div class="im-mrow"><span class="t">GPX</span>
+        <button type="button" id="imBtnExp">⬇ 내보내기</button>
+        <button type="button" id="imBtnImp">⬆ 불러오기</button>
         <input type="file" id="imFile" hidden>
       </div>
     </div>
@@ -635,6 +632,14 @@ const ImjangMap = (() => {
     </div>
     <div class="im-fs im-ff"><span id="imCount"></span><button type="button" id="imReset">필터 초기화</button></div>
   </div>
+  </div>
+  <div class="im-bar" id="imBar">
+    <button type="button" id="imBtnLock" title="편집 잠금 (실수로 점이 찍히는 것 방지)">🔓</button>
+    <button type="button" id="imBtnDraw">✏️ 선 그리기</button>
+    <button type="button" id="imBtnUndo" title="되돌리기 (Ctrl+Z)">↩</button>
+    <button type="button" id="imBtnRedo" title="다시 실행 (Ctrl+Y)">↪</button>
+    <button type="button" id="imBtnClear" title="선 지우기">🗑</button>
+    <span class="im-tot" id="imTot">선 없음</span>
   </div>
   <div class="im-msg" id="imMsg" hidden></div>
 </div>`;
@@ -682,7 +687,8 @@ const ImjangMap = (() => {
       if (k === 'cx') { redraw(); if (st.layers.cx) onIdle(); } else refreshFac();
       return;
     }
-    if (t.closest('#imBtnFilter')) { const f = $('imFilter'); f.hidden = !f.hidden; return; }
+    if (t.closest('#imBtnMenu')) { const m = $('imMenu'); m.hidden = !m.hidden; $('imFilter').hidden = true; $('imBtnMenu').classList.toggle('on', !m.hidden); return; }
+    if (t.closest('#imBtnFilter')) { $('imMenu').hidden = true; $('imBtnMenu').classList.remove('on'); const f = $('imFilter'); f.hidden = !f.hidden; return; }
     if (t.closest('#imFilter [data-act="close"]')) { $('imFilter').hidden = true; return; }
     if (t.closest('#imBtnLoc')) return myLocation();
     if (t.closest('#imBtnDraw')) return setDrawing(!drawing);
@@ -726,7 +732,9 @@ const ImjangMap = (() => {
     const w = $('imWrap'); if (!w) return;
     const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
     w.style.zoom = z !== 1 ? String(1 / z) : '';
-    w.querySelectorAll('.im-top, .im-msg').forEach(e => { e.style.zoom = z !== 1 ? String(z) : ''; });
+    const phone = window.matchMedia && window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
+    const c = phone ? 1 : z;                                  // 휴대폰에서는 도구 상자 글자를 100%로 (지도를 덜 가리게)
+    w.querySelectorAll('.im-top, .im-msg, .im-bar').forEach(e => { e.style.zoom = c !== 1 ? String(c) : ''; });
   }
   function fitHeight() {
     zoomFix();
@@ -773,6 +781,7 @@ const ImjangMap = (() => {
       if (drawing && ev && ev.latLng) return addPoint(ev.latLng.getLat(), ev.latLng.getLng());
       hideBubble();
       const f = $('imFilter'); if (f && !f.hidden) f.hidden = true;
+      const mn = $('imMenu'); if (mn && !mn.hidden) { mn.hidden = true; $('imBtnMenu').classList.remove('on'); }
     });
     applyMt();
     fitHeight(); map.relayout();

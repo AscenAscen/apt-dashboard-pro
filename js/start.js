@@ -912,6 +912,7 @@ const Start = (() => {
     side.querySelector('[data-p="trk"]').classList.toggle('on', !!st.trk);
     side.querySelector('[data-p="cmp"] small').textContent = basket.length ? `${basket.length}/4` : '단지비교';
     side.querySelector('[data-p="filter"]').classList.toggle('on', !!(st.hh !== 300 || st.age || st.pys.length));
+    side.querySelector('[data-p="filter"] small').textContent = [st.hh ? `${st.hh}↑` : '전체', st.age ? `${st.age}년↓` : ''].filter(Boolean).join(' ');   // 지금 적용 중인 값 요약
     ['region', 'cmp', 'filter'].forEach(k => side.querySelector(`[data-p="${k}"]`).classList.toggle('open', pop === k));
     side.querySelectorAll('[data-py]').forEach(c => { c.checked = st.pys.includes(c.dataset.py); });
   }
@@ -954,6 +955,8 @@ const Start = (() => {
     }
     p.innerHTML = h;
   }
+  /** 필터를 눌렀을 때: 바뀐 결과를 짧게 알려 줌 (창이 지도를 가려서 변화가 안 보이므로) */
+  function applied(what) { try { U.toast(`${what} · 단지 ${shown().length.toLocaleString()}곳 표시`); } catch (e) { /* 무시 */ } }
   function onPopClick(e) {
     const t = e.target.closest('button'); if (!t) return;
     const d = t.dataset;
@@ -968,16 +971,17 @@ const Start = (() => {
     if (d.py) {
       st.pys = PY_PICK.filter(x => (x === d.py ? !st.pys.includes(x) : st.pys.includes(x))); save(); redraw();
       if (tip) { tip.pc = focusPc(tip.cx); renderTip(); }
+      applied(st.pys.length ? `평형 ${st.pys.join('·')} 적용` : '평형 필터 해제');
       return renderPop();
     }
-    if (d.hh != null) { st.hh = +d.hh; save(); redraw(); return renderPop(); }
-    if (d.age != null) { st.age = +d.age; save(); redraw(); return renderPop(); }
+    if (d.hh != null) { st.hh = +d.hh; save(); redraw(); applied(st.hh ? `세대수 ${st.hh.toLocaleString()}↑ 적용` : '세대수 필터 해제'); return renderPop(); }
+    if (d.age != null) { st.age = +d.age; save(); redraw(); applied(st.age ? `연식 ${st.age}년↓ 적용` : '연식 필터 해제'); return renderPop(); }
     if (d.tip) { st.tip = d.tip; save(); if (tip) renderTip(); return renderPop(); }
     if (d.aol != null) { st.autoLv = +d.aol; save(); autoClear(); autoRefreshSoon(); if (st.autoLv && map && map.getLevel() > st.autoLv) U.toast('지도를 더 확대하면 단지 경계가 저절로 나옵니다.'); return renderPop(); }
   }
   function onPopChange(e) {
     if (e.target.id === 'stSido') { $('stPop').dataset.sido = e.target.value; return renderPop(); }
-    if (e.target.id === 'stUnk') { st.unk = e.target.checked ? 1 : 0; save(); redraw(); return; }
+    if (e.target.id === 'stUnk') { st.unk = e.target.checked ? 1 : 0; save(); redraw(); applied(st.unk ? '세대수 모르는 단지 포함' : '세대수 모르는 단지 숨김'); return; }
     if (e.target.id === 'stOther2') { st.other = e.target.checked ? 1 : 0; save(); olBox(); olRestyle(); }
   }
 
@@ -995,7 +999,7 @@ const Start = (() => {
         <button data-p="trk" title="시세트래킹·랜드마크 단지만 보기"><span>⭐</span>트래킹</button>
         <button data-p="region" title="권역·시군구로 이동"><span>🗺️</span>지역</button>
         <button data-p="cmp" title="담은 단지를 단지 비교 탭으로"><span>📊</span><small>단지비교</small></button>
-        <button data-p="filter" title="세대수·연식·창 모양"><span>🔧</span>필터</button>
+        <button data-p="filter" title="세대수·연식·창 모양"><span>🔧</span>필터<small></small></button>
         <div class="st-py"><b>평형</b>${PY_PICK.map(p => `<label><input type="checkbox" data-py="${p}"> ${p}</label>`).join('')}</div>
       </div>
       <div class="st-pop" id="stPop" hidden></div>
