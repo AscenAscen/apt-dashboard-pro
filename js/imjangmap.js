@@ -758,7 +758,7 @@ const ImjangMap = (() => {
     zoomFix();
     const w = $('imWrap'); if (!w) return;
     const top = w.getBoundingClientRect().top;
-    w.style.height = Math.max(420, window.innerHeight - top - 12) + 'px';
+    w.style.height = Math.max(420, window.innerHeight - top - 12 - (document.body.classList.contains('mnav-on') ? 70 : 0)) + 'px';      // 폰 하단 탭바가 켜져 있으면 그만큼 뺌
   }
 
   /* ═════════ 시작·열기 ═════════ */
