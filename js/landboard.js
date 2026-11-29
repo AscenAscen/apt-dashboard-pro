@@ -213,5 +213,12 @@ const LandBoard = (() => {
     drawBoard(); drawCell();
   }
 
-  return { draw };
+  /** 다른 기기에서 받아 온 판 가격 구간을 다시 읽어 그림 (자동 동기화에서 부름) */
+  function reload() {
+    const saved = Store.get(BKEY, null);
+    if (saved) for (const k of ['metro', 'local']) if (Array.isArray(saved[k]) && saved[k].length === 7) BOARDS[k].bounds = saved[k];
+    if (codeReady) { try { drawBoard(); } catch (e) { console.error(e); } }
+  }
+
+  return { draw, reload };
 })();
