@@ -2,7 +2,8 @@
    eval.js — [비교 평가] 탭 (수도권 · 지방 이원화)
    · 단지 4개까지 열로 놓고, 항목을 행으로 비교합니다.
    · 기준 자동 선택: 모두 수도권(서울·경기·인천)이면 수도권 비교, 모두 지방이면 지방 비교. (섞이면 버튼으로 고름)
-     - 수도권: 3대 업무지구 직선거리, 강남역 대중교통(카카오 길찾기 자동 + 직접 입력), 학군(중학교 1곳 · 학업성취도·특목고), 환경(백화점·마트·병원·스타벅스)
+     - 수도권: 강남역까지 직선거리, 강남역 대중교통(카카오 길찾기 자동 + 직접 입력) + 체크한 다른 역(직접 입력), 학군(중학교 1곳 · 학업성취도·특목고)
+     - 공통 환경: 반경 1km 백화점·대형마트·종합병원 (단지 비교 탭과 같은 표시 · ▸ 펼침 · 줄마다 ✎/📌)
      - 지방: 강남역 대신 도심 기준점(검색어) 거리, 인구·생활권 순위·단지 순위, 연식·세대수·구/군 입주 물량, 전고점·현재가
    · 자동 값은 ✎ 로 고치면 📌 고정됩니다. 직접 입력 칸은 바로 고칠 수 있고, 항목 이름 변경·항목 추가·단지 빼기 가능.
    · 저장: 입지 값은 [apt.loc.v1](단지 비교·입지 분석과 공유), 현재가는 [apt.cmpPrice.v1](단지 비교와 공유), 표 구성은 [apt.eval.v1].
@@ -11,8 +12,7 @@ const Eval = (() => {
   const $ = (id) => document.getElementById(id);
   const KEY = 'apt.eval.v1', LOC = 'apt.loc.v1', PKEY = 'apt.cmpPrice.v1';
   const MAX = 4, NAMES = ['A', 'B', 'C', 'D'], CLS = ['sale', 'rent', 'c3', 'c4'];
-  const RULE = { dept: 5000, mart: 3000, hosp: 5000, star: 2000 };      // "주변에 있음"으로 보는 거리(m)
-  const CAP = /^(서울|경기|인천)/;
+    const CAP = /^(서울|경기|인천)/;
   const idOf = (c) => `${c.code}|${c.key}`;                              // 입지 메모 번호 (단지 비교와 같음)
   const cid = (c) => `${c.code}|${c.key}#${c.g}`;                        // 가격 번호 (단지 비교와 같음)
   const state = () => Store.get(KEY, { list: [], mode: 'auto', custom: [], labels: {} });
@@ -26,12 +26,11 @@ const Eval = (() => {
   };
   const esc = U.esc;
   const plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/\s+/g, ' ').trim(); };
-  const near = (p) => (p ? `<b>${esc(p.name)}</b> ${Loc.meters(p.m)} <small>도보 약 ${Loc.walk(p.m)}분</small>` : null);
   /* ── 항목 정의 ──
      scope: 'metro' | 'local' | 'both'.  kind: auto(자동·✎ 고치기) | check(자동 + 있음/없음) | input(직접) | est(직접 입력, 비면 추정 표시) | links | price(현재가) */
   const ROWS = [
     { group: '📍 위치' },
-    { k: 'hub', kind: 'auto', scope: 'metro', label: '역 직선거리', auto: (a) => a.loc.hubs.map(h => `${esc(h.name.split(' ')[0])} <b>${h.km.toFixed(1)}km</b>`).join(' · ') },
+    { k: 'gnkm', kind: 'auto', scope: 'metro', label: '강남역까지 직선거리', auto: (a) => (a.loc.pos ? `<b>${KMap.km(a.loc.pos, Loc.GN).toFixed(1)}km</b>` : '-') },
     { k: 'anchor', kind: 'input', scope: 'local', label: '도심 기준점 (검색어)', ph: '예: 부산 서면역, 천안 터미널' },
     { k: 'anchorKm', kind: 'auto', scope: 'local', label: '기준점까지 직선거리', auto: (a) => (a.anchorKm == null ? '<small>기준점 검색어를 적으면 계산</small>' : `<b>${a.anchorKm.toFixed(1)}km</b> <small>${esc(a.anchorName)}</small>`) },
     { group: '🚇 교통' },
@@ -41,10 +40,11 @@ const Eval = (() => {
     { k: 'mid2', kind: 'auto', scope: 'both', label: '학군 · 중학교 (학업성취도, 특목고 진학률)', auto: (a) => esc(SchoolKit.text(a.loc.mid)) },
     { k: 'achv', kind: 'input', scope: 'both', label: '중학교 학업성취도 (%) (예전에 적은 값)', ph: '예: 95', legacy: true },
     { group: '🌳 환경' },
-    { k: 'dept', kind: 'check', scope: 'both', label: '백화점', auto: (a) => near(a.loc.dept) || '5km 안에 없음' },
-    { k: 'mart', kind: 'check', scope: 'both', label: '대형마트', auto: (a) => near(a.loc.mart) || '3km 안에 없음' },
-    { k: 'hosp', kind: 'check', scope: 'both', label: '병원 (종합병원)', auto: (a) => near(a.loc.hosp) || '5km 안에 없음' },
-    { k: 'star', kind: 'check', scope: 'both', label: '스타벅스', auto: (a) => near(a.loc.star) || '2km 안에 없음' },
+    { k: 'env', kind: 'env', scope: 'both', label: '환경 (반경 1km)' },
+    { k: 'ov_dept', kind: 'input', scope: 'both', label: '백화점 (예전에 고친 값)', ph: '', legacy: true },
+    { k: 'ov_mart', kind: 'input', scope: 'both', label: '대형마트 (예전에 고친 값)', ph: '', legacy: true },
+    { k: 'ov_hosp', kind: 'input', scope: 'both', label: '종합병원 (예전에 고친 값)', ph: '', legacy: true },
+    { k: 'ov_star', kind: 'input', scope: 'both', label: '스타벅스 (예전에 고친 값)', ph: '', legacy: true },
     { group: '🏘 단지 · 인구 · 물량', scope: 'local' },
     { k: 'pop', kind: 'input', scope: 'local', label: '인구 (시·광역시 규모, 명)', ph: '예: 1050000' },
     { k: 'rankArea', kind: 'input', scope: 'local', label: '해당 생활권 순위', ph: '직접 입력' },
@@ -58,6 +58,60 @@ const Eval = (() => {
     { k: 'drop', kind: 'auto', scope: 'local', label: '현재가 기준 전고점 대비', auto: (a, _t, cur) => (a.peak && cur ? `<b class="${U.cls(((cur / a.peak.price) - 1) * 100)}">${U.pct((cur / a.peak.price - 1) * 100)}</b>` : '<small>현재가를 적으면 계산</small>') },
   ];
   const LABEL = { tr: { metro: '대중교통 (강남역)', local: '대중교통 (도심 기준점)' } };
+
+  /* ── 교통: 체크해서 더하는 다른 역 (수도권 기준만 · 직접 입력 + 길찾기 링크, 카카오 계산 호출 없음) ──
+     체크 상태는 이 화면에서만 기억합니다 (저장 안 함).  입력한 분·환승은 단지별 apt.loc.v1 (tr_min_st_역이름) 에 저장됩니다. */
+  const EXTRA_ST = [
+    { name: '시청역', lat: 37.565715, lng: 126.977088 }, { name: '여의도역', lat: 37.521624, lng: 126.924191 },
+    { name: '가디역', q: '가산디지털단지역' }, { name: '구디역', q: '구로디지털단지역' },
+    { name: 'DMC역', lat: 37.577475, lng: 126.900187 }, { name: '판교역', lat: 37.394761, lng: 127.111217 },
+    { name: '마곡나루역', q: '마곡나루역' },
+  ];
+  const stSel = new Set(), stMemo = new Map();
+  let curSt = [];                                                        // 지금 그리는 표에 넣을 다른 역 [{ name, lat, lng }]
+  async function stPoint(st) {                                           // 좌표가 없는 역은 카카오 검색으로 한 번만 찾음 (이번 접속 동안만 기억)
+    if (st.lat != null) return { lat: st.lat, lng: st.lng };
+    if (stMemo.has(st.q)) return stMemo.get(st.q);
+    if (!KMap.ready()) return null;
+    try {
+      await KMap.load();
+      const S = kakao.maps.services;
+      const p = await new Promise(res => new S.Places().keywordSearch(st.q, (r, t) => res(t === S.Status.OK && r.length ? { lat: +r[0].y, lng: +r[0].x } : null)));
+      if (p) stMemo.set(st.q, p);
+      return p;
+    } catch (e) { return null; }
+  }
+  function stBox(mode, n) {
+    let b = $('evStn');
+    if (!b) { b = document.createElement('section'); b.id = 'evStn'; b.className = 'panel'; const w = $('evTable').closest('.panel'); w.parentNode.insertBefore(b, w);
+      b.onchange = (e) => { const t = e.target; if (!t.dataset.st) return; if (t.checked) stSel.add(t.dataset.st); else stSel.delete(t.dataset.st); draw(); }; }
+    b.hidden = !(mode === 'metro' && n > 0);
+    if (!b.hidden) b.innerHTML = `<b>🚇 교통에 더할 역</b> <span class="hint" style="margin:0">체크한 역만 줄이 생깁니다. 분·환승은 직접 적고 🔗로 카카오맵 길찾기를 엽니다.</span><div class="chks">` +
+      EXTRA_ST.map(st => `<label class="chk"><input type="checkbox" data-st="${esc(st.name)}" ${stSel.has(st.name) ? 'checked' : ''}> ${esc(st.name)}</label>`).join('') + '</div>';
+    return b;
+  }
+
+  /* ── 환경: 반경 1km 백화점 · 대형마트 · 종합병원 (단지 비교 탭과 같은 표시) ──
+     종류마다 한 줄 (개수) + ▸ 로 이름·거리 전부 펼침 · 0개는 회색 · 줄마다 ✎ 로 고치면 📌 (저장 이름 = ov_env_dept|mart|hosp) */
+  const ENV_KINDS = [['dept', '백화점'], ['mart', '대형마트'], ['hosp', '종합병원']];
+  const envOpen = new Set();                                             // 펼친 줄 (이번 화면에서만, 저장 안 함)
+  const envBlock = (nm, g) => {
+    const n = g.list.length;
+    if (!n) return `${nm}(0개) 1km 안에 없음`;
+    return `${nm}(${n}개)\n${g.list.map(o => `· ${o.name} ${Loc.meters(o.m)}`).join('\n')}${g.capped ? '\n(카카오가 보여주는 최대 45곳까지)' : ''}`;
+  };
+  function envCell(c, a, n) {
+    const id = idOf(c), e = a.loc.env1;
+    if (!e) return '<small>환경 자료를 불러오지 못했습니다</small>';
+    return ENV_KINDS.map(([k, nm]) => {
+      const g = e[k], f = 'ov_env_' + k, pin = n[f], cnt = g.list.length, tk = `${id}|${k}`, open = envOpen.has(tk);
+      if (pin) return `<div class="ev-env"><textarea class="locin" rows="${Math.min(8, Math.max(2, String(pin).split('\n').length))}" data-loc="${esc(id)}" data-f="${f}">${esc(pin)}</textarea><button class="pin" data-unpin="env_${k}" data-loc="${esc(id)}" title="📌 직접 고친 값입니다. 누르면 자동 값으로 되돌립니다">📌</button></div>`;
+      const edit = `<button class="pin off" data-edit="env_${k}" data-loc="${esc(id)}" data-auto="${esc(envBlock(nm, g))}" title="이 줄을 직접 고치고 📌 고정합니다">✎</button>`;
+      if (!cnt) return `<div class="ev-env-h zero"><span>${esc(nm)}(0개) 1km 안에 없음</span>${edit}</div>`;
+      return `<div class="ev-env-h"><span class="tg" data-envtog="${esc(tk)}" title="눌러서 이름·거리 ${open ? '접기' : '보기'}">${esc(nm)}(${cnt}개) ${open ? '▾' : '▸'}</span>${edit}</div>` +
+        (open ? `<div class="ev-env-l">${g.list.map(o => `· ${esc(o.name)} ${esc(Loc.meters(o.m))}`).join('<br>')}${g.capped ? '<br><small>(카카오가 보여주는 최대 45곳까지)</small>' : ''}</div>` : '');
+    }).join('');
+  }
 
   /* ── 단지 한 칸의 자동 값 (카카오맵·실거래) ── */
   const cache = new Map();
@@ -103,14 +157,16 @@ const Eval = (() => {
     const flags = cols.map(c => CAP.test(c.sido));
     $('evModeNote').textContent = !cols.length ? '' : (s.mode === 'auto' && flags.length > 1 && flags.some(x => x) && flags.some(x => !x))
       ? '수도권과 지방이 섞였습니다. 기준을 버튼으로 골라 보세요. (지금은 수도권 기준)'
-      : mode === 'metro' ? '수도권 비교 기준 (강남역·3대 업무지구 거리 중심)' : '지방 비교 기준 (도심 기준점·인구·순위·입주 물량 중심)';
+      : mode === 'metro' ? '수도권 비교 기준 (강남역 거리·교통 중심)' : '지방 비교 기준 (도심 기준점·인구·순위·입주 물량 중심)';
     $('evEmpty').hidden = cols.length > 0;
+    stBox(mode, cols.length);
     $('evTable').hidden = !cols.length;
     if (!cols.length) { $('evTable').innerHTML = ''; return; }
 
     const ready = KMap.ready();
     const autos = await Promise.all(cols.map(c => (ready ? autoOf(c).catch(() => null) : Promise.resolve(null))));
     const areas = await Promise.all(cols.map(c => Finder.areas(c.code, c.key).catch(() => ({ html: '' }))));
+    curSt = mode === 'metro' ? await Promise.all(EXTRA_ST.filter(st => stSel.has(st.name)).map(async st => ({ name: st.name, ...(await stPoint(st) || {}) }))) : [];
     if (my !== seq) return;
 
     const rows = [...ROWS, ...s.custom.map(c => ({ k: c.k, kind: 'input', scope: c.scope, label: c.label, ph: '' }))]
@@ -149,11 +205,12 @@ const Eval = (() => {
     if (!a) return '<small>카카오 연결 후 표시</small>';
     if (r.kind === 'trn') {                                   // 대중교통: 수도권은 강남역 자동 계산 + 직접 입력, 지방은 도심 기준점까지 직접 입력 + 길찾기
       const col = { r: c, auto: a.loc };
-      return mode === 'metro' ? Loc.trCell(col, {}) : Loc.trCell(col, { dest: { id: 'anchor', name: '기준점', lat: a.anchorPos ? a.anchorPos.lat : null, lng: a.anchorPos ? a.anchorPos.lng : null } });
+      return mode === 'metro' ? Loc.trCell(col, { stations: curSt }) : Loc.trCell(col, { dest: { id: 'anchor', name: '기준점', lat: a.anchorPos ? a.anchorPos.lat : null, lng: a.anchorPos ? a.anchorPos.lng : null } });
     }
+    if (r.kind === 'env') return envCell(c, a, n);
     const ov = n['ov_' + r.k];
     const cur = Store.get(PKEY, {})[cid(c)]?.p;          // 만원
-    const auto =r.kind === 'check' ? ((a.loc[r.k] && a.loc[r.k].m <= RULE[r.k]) ? '<span class="up">✓ 있음</span> ' : '<span class="down">✗ 반경 밖</span> ') + r.auto(a) : r.auto(a, c, cur ?? null);
+    const auto = r.auto(a, c, cur ?? null);
     const autoText = plain(auto);
     if (ov) return `<div class="ovbox"><input class="locin" data-loc="${esc(id)}" data-f="ov_${r.k}" value="${esc(ov)}"><button class="pin" data-unpin="${r.k}" data-loc="${esc(id)}" title="📌 직접 고친 값입니다. 누르면 자동 값으로 되돌립니다">📌</button></div><small class="autoval">자동: ${auto}</small>`;
     return `${auto} <button class="pin off" data-edit="${r.k}" data-loc="${esc(id)}" data-auto="${esc(autoText)}" title="값을 직접 고치고 📌 고정합니다">✎</button>`;
@@ -213,8 +270,9 @@ const Eval = (() => {
     };
     // 자동 값 고치기 · 📌 · 이름 바꾸기 · 단지 빼기
     $('evTable').onclick = (e) => {
-      const t = e.target.closest('[data-edit],[data-unpin],[data-lab],[data-rm],[data-custom-rm],[data-trcalc],[data-trman]');
+      const t = e.target.closest('[data-edit],[data-unpin],[data-lab],[data-rm],[data-custom-rm],[data-trcalc],[data-trman],[data-envtog]');
       if (!t) return;
+      if (t.dataset.envtog) { const k = t.dataset.envtog; if (envOpen.has(k)) envOpen.delete(k); else envOpen.add(k); return draw(); }
       const s = state();
       if (t.dataset.trcalc || t.dataset.trman) {                                  // 🔄 다시 계산 · ✎ 직접 입력
         const id = t.dataset.trcalc || t.dataset.trman, c = s.list.find(x => idOf(x) === id);
@@ -236,9 +294,10 @@ const Eval = (() => {
       if (t.dataset.unpin) { setNote(t.dataset.loc, 'ov_' + t.dataset.unpin, null); return draw(); }
       if (t.dataset.edit) {
         setNote(t.dataset.loc, 'ov_' + t.dataset.edit, t.dataset.auto || '-');
-        draw();
-        const inp = $('evTable').querySelector(`input[data-loc="${CSS.escape(t.dataset.loc)}"][data-f="ov_${t.dataset.edit}"]`);
+        draw().then(() => {
+        const inp = $('evTable').querySelector(`input[data-loc="${CSS.escape(t.dataset.loc)}"][data-f="ov_${t.dataset.edit}"], textarea[data-loc="${CSS.escape(t.dataset.loc)}"][data-f="ov_${t.dataset.edit}"]`);
         if (inp) { inp.focus(); inp.select(); }
+        });
       }
     };
   }

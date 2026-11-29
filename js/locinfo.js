@@ -45,7 +45,7 @@ const Loc = (() => {
     const url = pos && to && to.lat != null ? `https://map.kakao.com/link/from/${encodeURIComponent(col.r.name)},${pos.lat},${pos.lng}/to/${encodeURIComponent(nm)},${to.lat},${to.lng}` : '';
     const inp = (f, w, ph) => `<input class="locin" inputmode="numeric" maxlength="3" style="width:${w};min-width:0;text-align:center;padding:2px 3px" data-loc="${U.esc(id)}" data-f="${f}_${U.esc(sid)}" value="${U.esc(mine[f + '_' + sid] || '')}" placeholder="${ph}">`;
     return `<div class="trl" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:3px 0"><b style="min-width:3.4em">${U.esc(nm)}</b>${inp('tr_min', '3em', '00')}<span>분(환승</span>${inp('tr_tf', '2.2em', '0')}<span>회)</span>` +
-      (url ? `<a class="btn mini" target="_blank" rel="noopener" href="${url}" title="카카오맵 길찾기 (새 창)">🔗 길찾기</a>` : `<small>${to && to.lat == null ? '(기준점을 먼저 적으면 길찾기가 연결됩니다)' : '(위치 확인 중)'}</small>`) + '</div>';
+      (url ? `<a class="btn mini" target="_blank" rel="noopener" href="${url}" title="카카오맵 길찾기 (새 창)">🔗 길찾기</a>` : `<small>${to && to.id === 'anchor' && to.lat == null ? '(기준점을 먼저 적으면 길찾기가 연결됩니다)' : '(위치 확인 중)'}</small>`) + '</div>';
   }
   /** 단지 하나의 교통 칸.  col = { r, auto },  opts.stations = [{ name, lat, lng }] 직접 입력만 되는 다른 역 */
   function trCell(col, opts) {
