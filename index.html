@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="css/yardmap.css">
 <link rel="stylesheet" href="css/onepage.css">
 <link rel="stylesheet" href="css/compare2.css">
+<link rel="stylesheet" href="css/imjangmap.css">
 </head>
 <body>
 
@@ -43,6 +44,7 @@
     <button data-tab="sat" data-more>위성지도</button>
     <button data-tab="count" data-more>단지 수</button>
     <button data-tab="imjang" data-more>임장</button>
+    <button data-tab="imjangmap" data-more>임장지도</button>
     <button data-tab="home" data-more>최근 거래</button>
     <button data-tab="search" data-more>실거래 조회</button>
     <button data-tab="compare" data-more>단지 비교</button>
@@ -437,6 +439,8 @@
 <!-- ═══════════════ 시세트래킹 ═══════════════ -->
 <!-- ═══════════════ 앞마당 (지역 박스 판) — 화면은 js/yardmap.js 가 만듭니다 ═══════════════ -->
 <main id="tab-yardmap" class="tab" hidden></main>
+<!-- ═══════════════ 임장지도 (현장용 지도: 단지·학교·마트 표시, 선 그리기, GPX) — 화면은 js/imjangmap.js 가 만듭니다 ═══════════════ -->
+<main id="tab-imjangmap" class="tab" hidden></main>
 <main id="tab-onepage" class="tab" hidden></main>
 <main id="tab-cmp2" class="tab" hidden></main>
 
@@ -1498,7 +1502,7 @@
    · 지금: 모든 파일을 "동시에" 받기 시작하고, 실행은 목록 순서대로 (async=false)
    · 엑셀 라이브러리(lib/xlsx.full.min.js)는 엑셀 버튼을 누를 때 needXLSX() 로 불러옵니다 */
 (function () {
-  var FILES = ['lib/chart.umd.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landboard.js', 'js/land.js', 'js/imjang.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/alerts.js', 'js/compact.js', 'js/onepage.js', 'js/compare2.js', 'js/app.js'];
+  var FILES = ['lib/chart.umd.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landboard.js', 'js/land.js', 'js/imjang.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/alerts.js', 'js/compact.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/app.js'];
   /* 1) 저장소가 준비되는 동안 미리 받아 두기 */
   FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = f; document.head.appendChild(l); });
   /* 2) 저장소(Store)가 준비되면 목록 순서대로 실행 */
