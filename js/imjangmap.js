@@ -2,10 +2,13 @@
    imjangmap.js — [임장지도] 탭 : 현장에서 쓰는 카카오 지도
    · 표시 (체크): 단지 · 초등학교 · 중학교 · 대형마트  — 점을 누르면 이름만 말풍선으로 보여 줍니다 (거리는 안 보여 줌)
    · 단지 = 고른 지역(시군구)의 단지 전부.  [⚙ 단지 필터] 에서 세대수(기본 200 이상)·평형·연식·세대수 모름 포함·★만 보기를 고름
-   · 선 그리기: [✏️ 선 그리기] → 지도를 누르면 점이 찍히고 앞 점과 직선으로 이어짐. 총거리(직선 거리의 합)를 보여 줌
+   · 선 그리기: [✏️ 선 그리기] → 지도를 누르면 점이 찍히고 앞 점과 직선으로 이어짐. 그리는 동안 점을 끌면 위치가 옮겨짐
+   · 총거리(직선 거리의 합)는 위쪽 도구 줄에 늘 보임. [거리 표시]로 0.5·1·2·5km 또는 원하는 km 마다 번호 원을 선 위에 찍음
+   · 방향 화살표, 구간 거리 라벨(켜고 끄기), 되돌리기·다시 실행(Ctrl+Z / Ctrl+Y), 🔒 편집 잠금(실수로 점이 찍히는 것 방지)
    · GPX: [⬇ 내보내기] 위도·경도만 담은 파일 (고도·시간 없음) / [⬆ 불러오기] 불러오면 지금 선이 "교체"됨. 선은 항상 하나만
-   · 📍 내 위치: 지금 위치로 이동하고 파란 점을 찍음 (경로 자동 기록은 하지 않음)
-   저장: apt.imjangMap.v1 (지도 위치·지역·필터·체크 상태·그린 선) — 이 기기에만 저장, 백업 파일에는 들어감
+   · 지도 종류 전환(일반·위성·혼합), 📍 내 위치 (경로 자동 기록은 하지 않음)
+   · 글자 크기 배율(body zoom)이 100% 가 아니면 카카오 지도의 클릭 위치가 어긋나므로, 지도 칸만 배율을 되돌려 줌(zoomFix)
+   저장: apt.imjangMap.v1 (지도 위치·지역·필터·체크 상태·그린 선·거리 표시 설정) — 이 기기에만 저장, 백업 파일에는 들어감
    좌표 원칙: 카카오 검색으로 찾은 단지·학교·마트 좌표는 저장하지 않고 화면에만 보여 줍니다. GPX 에도 직접 그린 선만 담습니다.
    다른 탭의 코드·저장값은 고치지 않고 읽기만 합니다.
    ───────────────────────────────────────────────────────── */
@@ -21,7 +24,7 @@ const ImjangMap = (() => {
   const PYC = [['s', '소형'], ['59', '59'], ['74', '74'], ['84', '84'], ['L', '대형']];
   const AGES = [[0, '전체'], [5, '5년 이내'], [10, '10년 이내'], [15, '15년 이내'], [20, '20년 이내'], [30, '30년 이내']];
   const HHS = [[0, '전체'], [200, '200'], [300, '300'], [500, '500'], [1000, '1000']];
-  const DEF = { view: null, codes: [], auto: 1, layers: { cx: 1, elem: 0, mid: 0, mart: 0 }, f: { hh: 200, pys: [], age: 0, unk: 1, trk: 0 }, line: null, seg: 0 };
+  const DEF = { view: null, codes: [], auto: 1, layers: { cx: 1, elem: 0, mid: 0, mart: 0 }, f: { hh: 200, pys: [], age: 0, unk: 1, trk: 0 }, line: null, seg: 0, km: '1', kmc: 3, arrow: 0, lock: 0, mt: 'road' };
   const FAC = [
     { k: 'elem', name: '초등학교', ico: '초', kind: 'kw', q: '초등학교', re: /초등학교$/, maxLv: 5 },
     { k: 'mid', name: '중학교', ico: '중', kind: 'kw', q: '중학교', re: /중학교$/, maxLv: 5 },
@@ -38,7 +41,8 @@ const ImjangMap = (() => {
   const fac = new Map(FAC.map(L => [L.k, new Map()]));   // 시설 종류 → (시설 id → 지도 위 점)
   let queue = [], working = 0, tracked = new Set(), lands = new Set(), centerDong = '';
   let facSeq = 0, idleTimer = null, bubble = null, myDot = null, drawing = false;
-  let ln = { pl: null, dots: [], segs: [] };
+  let ln = { pl: null, dots: [], segs: [], kms: [], ars: [] };
+  const hist = { u: [], r: [] };            // 되돌리기·다시 실행 (이번 접속 동안만)
 
   const save = () => Store.set(SK, st);
   const visible = () => !root.hidden;
@@ -297,6 +301,19 @@ const ImjangMap = (() => {
 
   /* ═════════ 선 그리기 ═════════ */
   const pts = () => (st.line && st.line.pts) || [];
+  const locked = () => { if (st.lock) { U.toast('🔒 잠금 상태입니다. 🔒 버튼을 눌러 풀어 주세요.'); return true; } return false; };
+  const snap = () => JSON.stringify(st.line);
+  function pushHist() { hist.u.push(snap()); if (hist.u.length > 100) hist.u.shift(); hist.r = []; }
+  function undo() {
+    if (locked()) return;
+    if (!hist.u.length) return U.toast('되돌릴 작업이 없습니다.');
+    hist.r.push(snap()); st.line = JSON.parse(hist.u.pop()); save(); lineRender();
+  }
+  function redo() {
+    if (locked()) return;
+    if (!hist.r.length) return U.toast('다시 실행할 작업이 없습니다.');
+    hist.u.push(snap()); st.line = JSON.parse(hist.r.pop()); save(); lineRender();
+  }
   /** 총거리(m): 직선 거리의 합. 불러온 GPX 는 줄이기 전 원본 거리를 기본으로 하고, 그 뒤에 직접 이은 구간만 더함 */
   function totalM() {
     const P = pts(); if (P.length < 2) return 0;
@@ -306,8 +323,53 @@ const ImjangMap = (() => {
   }
   function lineClear() {
     if (ln.pl) ln.pl.setMap(null);
-    ln.dots.forEach(o => o.setMap(null)); ln.segs.forEach(o => o.setMap(null));
-    ln = { pl: null, dots: [], segs: [] };
+    [...ln.dots, ...ln.segs, ...ln.kms, ...ln.ars].forEach(o => o.setMap(null));
+    ln = { pl: null, dots: [], segs: [], kms: [], ars: [] };
+  }
+  /** 선 위의 거리 지점 계산 도구: 점 사이 누적거리를 만들고, 보이는 거리(총거리)에 맞춰 늘려서(sc) 위치를 찾음 */
+  function pathInfo() {
+    const P = pts(), cum = [0];
+    for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + KMap.km({ lat: P[i - 1][0], lng: P[i - 1][1] }, { lat: P[i][0], lng: P[i][1] }) * 1000);
+    const raw = cum[cum.length - 1], tot = totalM();
+    return { P, cum, tot, sc: raw > 0 ? tot / raw : 1 };
+  }
+  /** 거리를 작은 것부터 차례로 물어볼 때 쓰는 찾기 함수: d(m) 지점의 좌표와 진행 방향(북쪽 기준 시계방향 도) */
+  function walker(info) {
+    let i = 1;
+    const my = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+    return (d) => {
+      const t = d / info.sc;
+      while (i < info.P.length - 1 && info.cum[i] < t) i++;
+      const a = info.P[i - 1], b = info.P[i], len = info.cum[i] - info.cum[i - 1] || 1, f = Math.max(0, Math.min(1, (t - info.cum[i - 1]) / len));
+      return { lat: a[0] + (b[0] - a[0]) * f, lng: a[1] + (b[1] - a[1]) * f, ang: Math.atan2((b[1] - a[1]) * Math.PI / 180, my(b[0]) - my(a[0])) * 180 / Math.PI };
+    };
+  }
+  const stepM = () => { const v = st.km === 'c' ? +st.kmc : +st.km; return isFinite(v) && v > 0 ? v * 1000 : 0; };
+  const kmText = (d) => String(+(d / 1000).toFixed(2));
+  function kmMarks(info) {
+    const step = stepM(); if (!step || info.tot < step) return;
+    const n = Math.floor(info.tot / step + 1e-9);
+    if (n > 400) return U.toast('거리 표시가 너무 많아 일부 생략했습니다. 간격을 늘려 주세요.');
+    const w = walker(info);
+    for (let k = 1; k <= n; k++) {
+      const d = k * step, p = w(d), el = document.createElement('div');
+      el.className = 'im-km'; el.textContent = kmText(d);
+      const ov = new kakao.maps.CustomOverlay({ position: LL(p), content: el, yAnchor: 0.5, xAnchor: 0.5, zIndex: 11 });
+      ov.setMap(map); ln.kms.push(ov);
+    }
+  }
+  function arrows(info) {
+    if (!st.arrow || info.tot < 30) return;
+    const step = stepM(), ds = [];
+    if (step) { for (let k = 1; (k - 0.5) * step < info.tot && ds.length < 400; k++) ds.push((k - 0.5) * step); }   // km 표시 사이사이
+    else for (let i = 0; i < 6; i++) ds.push((i + 0.5) * info.tot / 6);
+    const w = walker(info);
+    for (const d of ds) {
+      const p = w(d), el = document.createElement('div');
+      el.className = 'im-ar'; el.innerHTML = `<i style="transform:rotate(${p.ang.toFixed(1)}deg)">▲</i>`;
+      const ov = new kakao.maps.CustomOverlay({ position: LL(p), content: el, yAnchor: 0.5, xAnchor: 0.5, zIndex: 10 });
+      ov.setMap(map); ln.ars.push(ov);
+    }
   }
   function lineRender() {
     lineClear();
@@ -317,13 +379,16 @@ const ImjangMap = (() => {
         ln.pl = new kakao.maps.Polyline({ path: P.map(LL), strokeWeight: 5, strokeColor: '#ff3b30', strokeOpacity: 0.9, strokeStyle: 'solid', zIndex: 8 });
         ln.pl.setMap(map);
       }
-      const many = P.length > 300;
-      P.forEach((p, i) => {
-        const end = i === 0 || i === P.length - 1;
-        if (many && !end) return;
-        const el = document.createElement('div'); el.className = 'im-vd' + (i === 0 ? ' s' : i === P.length - 1 ? ' e' : '');
-        if (i === 0) el.textContent = '시작'; else if (i === P.length - 1) el.textContent = '끝';
-        const ov = new kakao.maps.CustomOverlay({ position: LL(p), content: el, yAnchor: 0.5, xAnchor: 0.5, zIndex: 9 });
+      if (P.length <= 300) P.forEach((p, i) => {                      // 점마다 작은 원 (그리는 중에는 끌어서 옮길 수 있음)
+        const last = i === P.length - 1, el = document.createElement('div');
+        el.className = 'im-vd' + (i === 0 ? ' s' : last ? ' e' : '');
+        if (i === 0) el.innerHTML = '<span class="tx">시작</span>'; else if (last) el.innerHTML = '<span class="tx">끝</span>';
+        const ov = new kakao.maps.CustomOverlay({ position: LL(p), content: el, yAnchor: 0.5, xAnchor: 0.5, zIndex: 12, clickable: true });
+        ov.setMap(map); ln.dots.push(ov); bindDrag(el, i, ov);
+      });
+      else [0, P.length - 1].forEach((i) => {                         // 점이 아주 많으면 시작·끝만
+        const el = document.createElement('div'); el.className = 'im-vd ' + (i ? 'e' : 's'); el.innerHTML = `<span class="tx">${i ? '끝' : '시작'}</span>`;
+        const ov = new kakao.maps.CustomOverlay({ position: LL(P[i]), content: el, yAnchor: 0.5, xAnchor: 0.5, zIndex: 12 });
         ov.setMap(map); ln.dots.push(ov);
       });
       if (st.seg && P.length <= 300) {
@@ -334,40 +399,72 @@ const ImjangMap = (() => {
           ov.setMap(map); ln.segs.push(ov);
         }
       }
+      if (P.length >= 2) { const info = pathInfo(); kmMarks(info); arrows(info); }
     }
-    distBox();
+    totBox();
   }
-  function distBox() {
-    const el = $('imDist'); if (!el) return;
+  function totBox() {
+    const el = $('imTot'); if (!el) return;
     const P = pts();
-    if (!P.length) { el.hidden = !drawing; el.innerHTML = drawing ? '지도를 눌러 점을 찍으세요' : ''; return; }
-    el.hidden = false;
-    el.innerHTML = `<small>총거리 (직선 합)</small><b>${fmtDist(totalM())}</b><small>점 ${P.length.toLocaleString()}개${st.seg && P.length > 300 ? ' · 점이 많아 구간 거리는 생략' : ''}</small>`;
+    el.innerHTML = P.length >= 2 ? `총 <b>${fmtDist(totalM())}</b><small>점 ${P.length.toLocaleString()}개</small>` : P.length ? '점 1개 <small>— 하나 더 찍으면 거리가 나옵니다</small>' : '선 없음';
+  }
+  /** 화면 위치(clientX·Y) → 지도 좌표. 글자 배율 보정(zoomFix) 뒤에는 지도 칸의 화면 좌표와 칸 안 좌표가 같음 */
+  function clientToLatLng(cx, cy) {
+    const r = $('imMap').getBoundingClientRect();
+    const c = map.getProjection().coordsFromContainerPoint(new kakao.maps.Point(cx - r.left, cy - r.top));
+    return { lat: c.getLat(), lng: c.getLng() };
+  }
+  /** 점을 끌어서 옮기기 (그리는 중일 때만) — 끝나면 되돌리기 목록에 한 번으로 기록 */
+  function bindDrag(el, i, ov) {
+    el.addEventListener('pointerdown', (e) => {
+      if (!drawing || st.lock) return;
+      e.preventDefault(); e.stopPropagation();
+      const before = snap(); let moved = false;
+      try { map.setDraggable(false); } catch (x) { /* 무시 */ }
+      try { el.setPointerCapture(e.pointerId); } catch (x) { /* 무시 */ }
+      const mv = (ev) => {
+        const ll = clientToLatLng(ev.clientX, ev.clientY);
+        moved = true; st.line.pts[i] = [+ll.lat.toFixed(6), +ll.lng.toFixed(6)];
+        ov.setPosition(LL(ll)); if (ln.pl) ln.pl.setPath(pts().map(LL)); totBox();
+      };
+      const up = () => {
+        el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+        try { map.setDraggable(true); } catch (x) { /* 무시 */ }
+        if (moved) {
+          hist.u.push(before); hist.r = [];
+          if (st.line.base && i < st.line.base.n) st.line.base = null;      // 원본 점을 옮기면 원본 거리 기준은 버림
+          save(); lineRender();
+        }
+      };
+      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    });
   }
   function addPoint(lat, lng) {
+    if (st.lock) return;
+    pushHist();
     if (!st.line) st.line = { pts: [], base: null };
     st.line.pts.push([+lat.toFixed(6), +lng.toFixed(6)]);
     save(); lineRender();
   }
-  function undo() {
-    const P = pts(); if (!P.length) return U.toast('되돌릴 점이 없습니다.');
-    P.pop();
-    if (st.line.base && P.length < st.line.base.n) st.line.base = null;
-    if (!P.length) st.line = null;
-    save(); lineRender();
-  }
   function clearLine() {
+    if (locked()) return;
     if (!pts().length) return U.toast('지울 선이 없습니다.');
-    if (!confirm('그린 선을 모두 지울까요? (되돌릴 수 없습니다)')) return;
-    st.line = null; save(); lineRender();
+    if (!confirm('그린 선을 모두 지울까요? (되돌리기로 다시 살릴 수 있습니다)')) return;
+    pushHist(); st.line = null; save(); lineRender();
   }
   function setDrawing(on) {
+    if (on && locked()) return;
     drawing = on;
     $('imWrap').classList.toggle('drawing', on);
     const b = $('imBtnDraw'); b.classList.toggle('on', on); b.textContent = on ? '✅ 그리기 끝내기' : '✏️ 선 그리기';
     try { map.setCursor(on ? 'crosshair' : ''); } catch (e) { /* 무시 */ }
-    if (on) hideBubble();
-    distBox();
+    if (on) { hideBubble(); if (!pts().length) U.toast('지도를 눌러 점을 찍으세요. 점은 끌어서 옮길 수 있습니다.'); }
+  }
+  function setLock(on) {
+    st.lock = on ? 1 : 0; save();
+    if (on && drawing) setDrawing(false);
+    const b = $('imBtnLock'); b.classList.toggle('on', !!on); b.textContent = on ? '🔒 잠김' : '🔓 편집 가능';
+    $('imWrap').classList.toggle('locked', !!on);
   }
 
   /* ═════════ GPX ═════════ */
@@ -417,6 +514,7 @@ const ImjangMap = (() => {
   }
   function importGpx(file) {
     if (!file) return;
+    if (locked()) return;
     if (!/\.gpx$/i.test(file.name) && !confirm('확장자가 .gpx 가 아닙니다. 그래도 읽어 볼까요?')) return;
     const fr = new FileReader();
     fr.onerror = () => U.toast('파일을 읽지 못했습니다.');
@@ -427,6 +525,7 @@ const ImjangMap = (() => {
         let km = 0;
         for (let i = 1; i < g.pts.length; i++) km += KMap.km({ lat: g.pts[i - 1][0], lng: g.pts[i - 1][1] }, { lat: g.pts[i][0], lng: g.pts[i][1] });
         const s = simplify(g.pts).map(p => [+p[0].toFixed(6), +p[1].toFixed(6)]);
+        pushHist();
         st.line = { pts: s, base: { n: s.length, km } };
         save(); lineRender();
         if (map) KMap.fit(map, s.map(p => ({ lat: p[0], lng: p[1] })));
@@ -487,18 +586,31 @@ const ImjangMap = (() => {
     <div class="im-row1">
       <div class="im-chips" id="imChips">${CHIPS.map(c => `<button type="button" class="im-chip" data-k="${c[0]}"><span class="bx"></span>${c[1]}<em></em></button>`).join('')}</div>
       <div class="im-btns">
+        <span class="im-seg im-mt" id="imMt"><button type="button" data-mt="road">일반</button><button type="button" data-mt="sky">위성</button><button type="button" data-mt="hybrid">혼합</button></span>
         <button type="button" id="imBtnFilter">⚙ 단지 필터</button>
         <button type="button" id="imBtnLoc">📍 내 위치</button>
       </div>
     </div>
     <div class="im-tools">
-      <button type="button" id="imBtnDraw">✏️ 선 그리기</button>
-      <button type="button" id="imBtnUndo">↩ 되돌리기</button>
-      <button type="button" id="imBtnClear">🗑 지우기</button>
-      <label class="im-ck"><input type="checkbox" id="imSeg"> 구간 거리</label>
-      <button type="button" id="imBtnExp">⬇ GPX 내보내기</button>
-      <button type="button" id="imBtnImp">⬆ GPX 불러오기</button>
-      <input type="file" id="imFile" hidden>
+      <div class="im-trow">
+        <button type="button" id="imBtnLock">🔓 편집 가능</button>
+        <button type="button" id="imBtnDraw">✏️ 선 그리기</button>
+        <button type="button" id="imBtnUndo" title="되돌리기 (Ctrl+Z)">↩</button>
+        <button type="button" id="imBtnRedo" title="다시 실행 (Ctrl+Y)">↪</button>
+        <button type="button" id="imBtnClear" title="선 지우기">🗑</button>
+        <span class="im-tot" id="imTot">선 없음</span>
+      </div>
+      <div class="im-trow">
+        <label class="im-ck">거리 표시
+          <select id="imKm"><option value="0">끄기</option><option value="0.5">0.5km</option><option value="1">1km</option><option value="2">2km</option><option value="5">5km</option><option value="c">직접 입력</option></select>
+        </label>
+        <span id="imKmCW" hidden><input type="number" id="imKmC" min="0.1" step="0.1" inputmode="decimal"> km</span>
+        <label class="im-ck"><input type="checkbox" id="imSeg"> 구간 거리</label>
+        <label class="im-ck"><input type="checkbox" id="imArrow"> 방향 화살표</label>
+        <button type="button" id="imBtnExp">⬇ GPX 내보내기</button>
+        <button type="button" id="imBtnImp">⬆ GPX 불러오기</button>
+        <input type="file" id="imFile" hidden>
+      </div>
     </div>
   <div class="im-filter" id="imFilter" hidden>
     <div class="im-fh"><b>단지 필터</b><button type="button" data-act="close" aria-label="닫기">✕</button></div>
@@ -524,7 +636,6 @@ const ImjangMap = (() => {
     <div class="im-fs im-ff"><span id="imCount"></span><button type="button" id="imReset">필터 초기화</button></div>
   </div>
   </div>
-  <div class="im-dist" id="imDist" hidden></div>
   <div class="im-msg" id="imMsg" hidden></div>
 </div>`;
     const sidos = [...new Set(regList.map(r => r[1]))];
@@ -552,7 +663,10 @@ const ImjangMap = (() => {
     document.querySelectorAll('#imHhQ button').forEach(b => b.classList.toggle('on', +b.dataset.hh === +st.f.hh));
     document.querySelectorAll('#imPys button').forEach(b => b.classList.toggle('on', st.f.pys.includes(b.dataset.py)));
     $('imAge').value = String(st.f.age); $('imUnk').checked = !!st.f.unk; $('imTrk').checked = !!st.f.trk;
-    $('imAuto').checked = !!st.auto; $('imSeg').checked = !!st.seg;
+    $('imAuto').checked = !!st.auto; $('imSeg').checked = !!st.seg; $('imArrow').checked = !!st.arrow;
+    $('imKm').value = String(st.km); $('imKmC').value = st.kmc; $('imKmCW').hidden = st.km !== 'c';
+    document.querySelectorAll('#imMt button').forEach(b => b.classList.toggle('on', b.dataset.mt === st.mt));
+    setLock(!!st.lock);
     regChips();
   }
   async function filterChanged() {
@@ -572,7 +686,11 @@ const ImjangMap = (() => {
     if (t.closest('#imFilter [data-act="close"]')) { $('imFilter').hidden = true; return; }
     if (t.closest('#imBtnLoc')) return myLocation();
     if (t.closest('#imBtnDraw')) return setDrawing(!drawing);
+    if (t.closest('#imBtnLock')) return setLock(!st.lock);
     if (t.closest('#imBtnUndo')) return undo();
+    if (t.closest('#imBtnRedo')) return redo();
+    const mt = t.closest('#imMt [data-mt]');
+    if (mt) { st.mt = mt.dataset.mt; save(); applyMt(); syncUi(); return; }
     if (t.closest('#imBtnClear')) return clearLine();
     if (t.closest('#imBtnExp')) return exportGpx();
     if (t.closest('#imBtnImp')) { $('imFile').click(); return; }
@@ -593,9 +711,25 @@ const ImjangMap = (() => {
     if (t.id === 'imUnk') { st.f.unk = t.checked ? 1 : 0; return filterChanged(); }
     if (t.id === 'imTrk') { st.f.trk = t.checked ? 1 : 0; return filterChanged(); }
     if (t.id === 'imAuto') { st.auto = t.checked ? 1 : 0; save(); if (st.auto) onIdle(); return; }
+    if (t.id === 'imKm') { st.km = t.value; save(); syncUi(); lineRender(); return; }
+    if (t.id === 'imKmC') { const v = parseFloat(t.value); st.kmc = isFinite(v) && v > 0 ? Math.max(0.05, v) : 1; save(); syncUi(); lineRender(); return; }
+    if (t.id === 'imArrow') { st.arrow = t.checked ? 1 : 0; save(); lineRender(); return; }
     if (t.id === 'imSeg') { st.seg = t.checked ? 1 : 0; save(); lineRender(); return; }
   }
+  function applyMt() {
+    if (!map) return;
+    const T = kakao.maps.MapTypeId, id = st.mt === 'sky' ? T.SKYVIEW : st.mt === 'hybrid' ? T.HYBRID : T.ROADMAP;
+    try { map.setMapTypeId(id); } catch (e) { /* 무시 */ }
+  }
+  /** 글자 크기 배율(body zoom)이 1 이 아니면 카카오 지도의 클릭 좌표가 배율만큼 어긋남 → 지도 칸만 1/배율로 되돌리고, 위 도구 줄은 다시 배율을 곱해 글자 크기를 유지 */
+  function zoomFix() {
+    const w = $('imWrap'); if (!w) return;
+    const z = parseFloat(getComputedStyle(document.body).zoom) || 1;
+    w.style.zoom = z !== 1 ? String(1 / z) : '';
+    w.querySelectorAll('.im-top, .im-msg').forEach(e => { e.style.zoom = z !== 1 ? String(z) : ''; });
+  }
   function fitHeight() {
+    zoomFix();
     const w = $('imWrap'); if (!w) return;
     const top = w.getBoundingClientRect().top;
     w.style.height = Math.max(420, window.innerHeight - top - 12) + 'px';
@@ -612,6 +746,14 @@ const ImjangMap = (() => {
     namesP = Data.names().catch(() => null);
     st.codes = st.codes.filter(c => regs.has(c));
     build();
+    document.addEventListener('keydown', (e) => {
+      if (!visible() || !(e.ctrlKey || e.metaKey)) return;
+      const tg = e.target, tn = tg && tg.tagName;
+      if (tn === 'INPUT' || tn === 'TEXTAREA' || tn === 'SELECT' || (tg && tg.isContentEditable)) return;
+      const k = (e.key || '').toLowerCase();
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+    });
     window.addEventListener('resize', () => { if (visible()) { fitHeight(); if (map) map.relayout(); declutterSoon(); } });
   }
   async function open() {
@@ -632,6 +774,7 @@ const ImjangMap = (() => {
       hideBubble();
       const f = $('imFilter'); if (f && !f.hidden) f.hidden = true;
     });
+    applyMt();
     fitHeight(); map.relayout();
     lineRender();
     const saved = st.codes.slice(); st.codes = [];
