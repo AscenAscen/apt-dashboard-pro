@@ -59,12 +59,40 @@ const Cmp2 = (() => {
   /* ═════════ 자동 항목 목록 (양식 편집에서 고르는 것) ═════════ */
   const near = (p) => (p ? `${p.name} ${Loc.meters(p.m)} (도보 약 ${Loc.walk(p.m)}분)` : null);
   const L = (a, f) => (a && a.loc ? f(a.loc) : null);                // 카카오 값이 아직 없으면 null → "불러오는 중"
+  /* 중학교 학업성취도·특목고 진학률 (2016, 아실 자료 → data/mid_school.json). 열: 시도, 군구, 학교명, 성취도%, 특목고%, 응시자수 */
+  let MID = null, MIDST = 0;                                          // 0 아직 · 1 받는 중 · 2 완료 · 3 실패
+  const loadMid = () => {
+    if (MIDST) return; MIDST = 1;
+    fetch(`${CONFIG.DATA_URL}/mid_school.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))).then((d) => {
+      MID = new Map(); (d.s || []).forEach(o => { if (!MID.has(o[2])) MID.set(o[2], []); MID.get(o[2]).push(o); }); MIDST = 2;
+    }).catch(() => { MIDST = 3; }).then(() => { if (typeof redraw === 'function') redraw(); });
+  };
+  const sidoKey = (t) => { t = String(t || ''); const m = t.match(/^(충청|전라|경상)(남|북)/); return m ? m[1][0] + m[2] : t.slice(0, 2); };
+  const midFind = (p) => {                                            // 시도+군구+이름이 맞는 학교 1곳 (애매하면 null = 자료없음)
+    const list = (MID && MID.get(String(p.name || '').trim())) || [];
+    if (!list.length) return null;
+    const tk = String(p.addr || '').trim().split(/\s+/), sk = sidoKey(tk[0]), rest = tk.slice(1).join(' ');
+    const gun = (o) => o[1] === o[0] || rest === o[1] || rest.startsWith(o[1] + ' ');
+    const e1 = list.filter(o => o[0] === sk && gun(o)); if (e1.length === 1) return e1[0]; if (e1.length > 1) return null;
+    const e2 = list.filter(o => o[1] !== o[0] && gun(o)); return e2.length === 1 ? e2[0] : null;      // 시도 이름이 달라져도 군구·이름이 하나로 맞으면 인정
+  };
+  const pc = (v) => (v === 0 ? '0%' : `${(+v).toFixed(1)}%`);
+  const midText = (p) => {
+    if (!p) return '2km 안에서 찾지 못함';
+    if (MIDST === 3) return `${p.name}(자료를 불러오지 못함)`;
+    if (MIDST !== 2) { loadMid(); return '불러오는 중…'; }
+    const o = midFind(p);
+    return o ? `${p.name}(${pc(o[3])},${pc(o[4])})` : `${p.name}(자료없음)`;
+  };
+  const MID_NOTE = '중학교(학업성취도, 특목고 진학률): 2016년 기준(아실) · 특목고 = 과학고·외고·국제고 · 2016년 이후 신설교는 자료없음';
+  const hasMid = () => form().rows.some(r => r.type === 'auto' && r.src === 'mid2');
   const AUTO = {
     dist2: { name: '기준점까지 거리 (km만, 예: 8.2km)', get: (a, c, x) => (x.km[cid(c)] == null ? null : `${x.km[cid(c)].toFixed(1)}km`) },
     dist: { name: '기준점까지 직선거리', get: (a, c, x) => (x.km[cid(c)] == null ? null : `${x.km[cid(c)].toFixed(1)}km (직선)`) },
     subway: { name: '가까운 지하철역', get: (a) => L(a, l => (l.subway.length ? l.subway.slice(0, 2).map(s => `${s.name} ${Loc.meters(s.m)} (도보 약 ${Loc.walk(s.m)}분)`).join('\n') : '1.5km 안에 없음')) },
     elem: { name: '가까운 초등학교', get: (a) => L(a, l => near(l.elem) || '2km 안에서 찾지 못함') },
     mid: { name: '가까운 중학교', get: (a) => L(a, l => near(l.mid) || '2km 안에서 찾지 못함') },
+    mid2: { name: '가까운 중학교 (성취도·특목고)', get: (a) => L(a, l => midText(l.mid)) },
     academy: { name: '학원 수 (1km 안)', get: (a) => L(a, l => `${l.counts.AC5}곳`) },
     fac: { name: '주변 시설 (1km 안 마트·병원·공원)', get: (a) => L(a, l => `마트 ${l.counts.MT1} · 병원 ${l.counts.HP8} · 공원 ${l.counts.park}`) },
     mart: { name: '가까운 대형마트', get: (a) => L(a, l => near(l.mart) || '3km 안에서 찾지 못함') },
@@ -82,9 +110,7 @@ const Cmp2 = (() => {
     { id: 'f_loc', name: '입지 비교', rows: [
       { id: 'r_dist', label: '물리적거리(강남역)', type: 'auto', src: 'dist' },
       { id: 'r_tr', label: '교통', type: 'trn' },
-      { id: 'r_el', label: '학군 · 초등학교', type: 'auto', src: 'elem' },
-      { id: 'r_mi', label: '학군 · 중학교', type: 'auto', src: 'mid' },
-      { id: 'r_ac', label: '학군 · 학업성취도', type: 'input' },
+      { id: 'r_mi', label: '학군 · 중학교', sub: '(학업성취도, 특목고 진학률)', type: 'auto', src: 'mid2' },
       { id: 'r_fac', label: '환경 · 주변 시설', type: 'auto', src: 'fac' },
       { id: 'r_env', label: '환경 · 메모', type: 'input' },
       { id: 'r_think', label: '생각', type: 'long' }] },
@@ -104,20 +130,21 @@ const Cmp2 = (() => {
       { id: 'j_tr', label: '교통', group: '현재입지가치', type: 'trn' },
       { id: 'j_job', label: '직장', group: '현재입지가치', type: 'input' },
       { id: 'j_env', label: '환경', group: '현재입지가치', type: 'input' },
-      { id: 'j_sch', label: '학군', group: '현재입지가치', type: 'input' },
+      { id: 'j_sch', label: '학군', sub: '(학업성취도, 특목고 진학률)', group: '현재입지가치', type: 'auto', src: 'mid2' },
       { id: 'j_fu', label: '호재', group: '미래가치', type: 'input' },
       { id: 'j_pref', label: '생활권 내 선호도', type: 'choice', opts: DEF_OPTS.slice() }] },
     { id: 'f_cases', name: '투자사례 (지도+순위)', layout: 'cases', title: '아파트 투자의 기준 : 수도권 투자 사례', rows: [
       { id: 'k_time', label: '물리적거리(강남역)', type: 'auto', src: 'dist' },
       { id: 'k_loc', label: '교통', sub: '(강남&한강에 얼마나 가깝나)', type: 'trn', rk: 1 },
       { id: 'k_env', label: '환경', sub: '(있을 것 있고 없을 것 없나)', type: 'input', rk: 1, callout: 1 },
-      { id: 'k_job', label: '직장 / 학군', type: 'input', rk: 1, callout: 1 },
+      { id: 'k_job', label: '직장', type: 'input', rk: 1, callout: 1 },
+      { id: 'k_sch', label: '학군', sub: '(학업성취도, 특목고 진학률)', type: 'auto', src: 'mid2', rk: 1 },
       { id: 'k_etc', label: '+@ 기타', sub: '급지 및 개발호재', type: 'input', rk: 1, callout: 1, gray: 1 }] },
     { id: 'f_front', name: '앞마당 비교평가', layout: 'front', title: '수도권 앞마당 비교평가', rows: [
       { id: 'fr_price', label: '가격', type: 'text' },
       { id: 'fr_dist', label: '물리적거리(강남역)', type: 'auto', src: 'dist2' },
       { id: 'fr_tr', label: '교통', type: 'trn' },
-      { id: 'fr_sch', label: '학군', type: 'text' },
+      { id: 'fr_sch', label: '학군', type: 'auto', src: 'mid2' },
       { id: 'fr_env', label: '환경', type: 'text' },
       { id: 'fr_think', label: '생각', type: 'long' }] },
   ];
@@ -226,6 +253,27 @@ const Cmp2 = (() => {
         });
       });
       S.mig.push('transit3'); added = true;
+    }
+    if (!S.mig.includes('school1')) {                                 // 학군: 초등학교 줄 삭제 · 중학교 줄 = 성취도·특목고 자동
+      const typed = (rid) => Object.keys(S.vals).some(id => S.vals[id] && S.vals[id][rid] != null && S.vals[id][rid] !== '');
+      S.forms.forEach((f) => {
+        if (f.id === 'f_loc') {
+          f.rows = f.rows.filter(r => r.id !== 'r_el' && !(r.id === 'r_ac' && !typed('r_ac')));    // 성취도 줄은 적어 둔 값이 있으면 남김
+          f.rows.forEach((r) => { if (r.id === 'r_mi' && r.type === 'auto' && r.src === 'mid') { r.src = 'mid2'; r.sub = '(학업성취도, 특목고 진학률)'; } });
+        }
+        f.rows.forEach((r) => {
+          if (f.id === 'f_judge' && r.id === 'j_sch' && (r.type === 'input' || r.type === 'text')) { r.type = 'auto'; r.src = 'mid2'; r.sub = '(학업성취도, 특목고 진학률)'; }
+          if (f.id === 'f_front' && r.id === 'fr_sch' && (r.type === 'input' || r.type === 'text')) { r.type = 'auto'; r.src = 'mid2'; }
+        });
+        if (f.id === 'f_cases') {
+          const i = f.rows.findIndex(r => r.id === 'k_job');
+          if (i >= 0) {
+            if (f.rows[i].label === '직장 / 학군') f.rows[i].label = '직장';
+            if (!f.rows.some(r => r.id === 'k_sch')) f.rows.splice(i + 1, 0, { id: 'k_sch', label: '학군', sub: '(학업성취도, 특목고 진학률)', type: 'auto', src: 'mid2', rk: 1 });
+          }
+        }
+      });
+      S.mig.push('school1'); added = true;
     }
     if (added) Store.set(KEY, S);
   };
@@ -574,11 +622,11 @@ const Cmp2 = (() => {
       if (r.type === 'rank') return `<tr class="c2-rkrow"><td class="l" colspan="${cs}">${lab(r)}${r.sub ? `<small class="c2-sub">${esc(r.sub)}</small>` : ''}</td><td colspan="${n + (sym ? 1 : 0)}" class="c2-rkc">${r.transit ? transitHtml(x) : ''}${rankHtml('rk_' + r.id, true)}</td></tr>`;
       let lead;
       if (hasGrp) {
-        if (!r.group) lead = `<td class="l c2-nogrp" colspan="2">${lab(r)}</td>`;
+        if (!r.group) lead = `<td class="l c2-nogrp" colspan="2">${lab(r)}${r.sub ? `<small class="c2-sub">${esc(r.sub)}</small>` : ''}</td>`;
         else {
           lead = '';
           if (!(f.rows[ri - 1] && f.rows[ri - 1].group === r.group)) { let sp = 1; while (f.rows[ri + sp] && f.rows[ri + sp].group === r.group) sp++; lead = `<td class="c2-grp" rowspan="${sp}"><span>${esc(r.group)}</span></td>`; }
-          lead += `<td class="l">${lab(r)}</td>`;
+          lead += `<td class="l">${lab(r)}${r.sub ? `<small class="c2-sub">${esc(r.sub)}</small>` : ''}</td>`;
         }
       } else lead = `<td class="l">${lab(r)}${r.sub ? `<small class="c2-sub">${esc(r.sub)}</small>` : ''}</td>`;
       const winOf = (i) => {                                          // 투자사례: 2개 → 부호가 가리키는 쪽 / 3개 이상 → ✔ 한 단지에 초록 테두리
@@ -589,7 +637,8 @@ const Cmp2 = (() => {
       const cells = items.map((c, i) => { const w = winOf(i); return `<td class="c2-c"${w ? ` style="outline:3px solid ${w === 'win' ? '#12a150' : '#999'};outline-offset:-3px"` : ''}>${cellHtml(r, c, x)}</td>`; });
       return `<tr>${lead}${cells.map((t, i) => (i === 1 && sym ? `<td class="c2-sym"${cases ? ' style="min-width:96px;text-align:center"' : ''}><button data-sym="${esc(r.id)}"${cases ? ' style="font-size:44px;font-weight:800;line-height:1;padding:2px 14px"' : ''} title="누를 때마다 > ≥ = ≤ < 로 바뀝니다 (왼쪽 단지 기준)">${esc(symGet(r.id) || '·')}</button></td>` : '') + t).join('')}</tr>`;
     }).join('');
-    return head + `<tbody>${body}</tbody>`;
+    const note = hasMid() ? `<tfoot><tr><td class="l" colspan="${cs + n + (sym ? 1 : 0)}" style="text-align:left"><small>${esc(MID_NOTE)}</small></td></tr></tfoot>` : '';
+    return head + `<tbody>${body}</tbody>` + note;
   }
   let lastAreas = [];
   function renderParts(x, areas) {
@@ -804,7 +853,7 @@ const Cmp2 = (() => {
         <button class="mini" data-ed="up" title="위로">▲</button><button class="mini" data-ed="down" title="아래로">▼</button>
         <input class="c2-edlab" data-edf="label" value="${esc(r.label)}" placeholder="줄 이름">
         <select data-edf="type">${tl.map(t => `<option value="${t[0]}" ${r.type === t[0] ? 'selected' : ''}>${t[1]}</option>`).join('')}</select>
-        ${r.type === 'auto' ? `<select data-edf="src">${Object.keys(AUTO).map(k => `<option value="${k}" ${r.src === k ? 'selected' : ''}>${esc(AUTO[k].name)}</option>`).join('')}</select>` : ''}
+        ${r.type === 'auto' ? `<select data-edf="src">${Object.keys(AUTO).filter(k => k !== 'elem' || r.src === 'elem').map(k => `<option value="${k}" ${r.src === k ? 'selected' : ''}>${esc(AUTO[k].name)}</option>`).join('')}</select>` : ''}
         ${lay === 'judge' ? `<input class="c2-edgrp" data-edf="group" value="${esc(r.group || '')}" placeholder="묶음 이름(선택)" title="같은 이름이 이어지면 PPT 에서 한 칸으로 합쳐집니다. 비우면 줄 이름이 넓게 들어갑니다.">` : ''}
         ${r.type === 'rank' ? `<input class="c2-edgrp" data-edf="sub" value="${esc(r.sub || '')}" placeholder="작은 글씨(선택)">` : ''}
         ${r.type === 'choice' ? `<input class="c2-edgrp" data-edf="opts" value="${esc((r.opts && r.opts.length ? r.opts : DEF_OPTS).join(', '))}" placeholder="보기를 쉼표로 구분">` : ''}
@@ -891,7 +940,11 @@ const Cmp2 = (() => {
   const pbox = (pptx, slide, o) => slide.addText(o.text == null ? '' : o.text, {
     x: o.x, y: o.y, w: o.w, h: o.h, shape: pptx.ShapeType.rect, fill: { color: o.fill }, line: { color: o.line || o.fill, width: o.line ? (o.lw || 1.25) : 0 },
     fontFace: PF, fontSize: o.fs || 12, bold: !!o.bold, color: o.color || '000000', align: o.align || 'center', valign: o.valign || 'middle', margin: o.margin == null ? 0.05 : o.margin });
-  const pfoot = (pptx, slide, x) => slide.addText(`기준점: ${x.refName} (직선거리) · 자료: 카카오맵 · 국토교통부 실거래 · K-apt · 직접 입력 · ${new Date().toISOString().slice(0, 10).replace(/-/g, '.')} 작성`, { x: 0.25, y: 7.2, w: 12.8, h: 0.25, fontFace: PF, fontSize: 8, color: '595959' });
+  const pfoot = (pptx, slide, x) => {
+    const base = `기준점: ${x.refName} (직선거리) · 자료: 카카오맵 · 국토교통부 실거래 · K-apt · 직접 입력 · ${new Date().toISOString().slice(0, 10).replace(/-/g, '.')} 작성`;
+    if (hasMid()) slide.addText([{ text: MID_NOTE, options: { breakLine: true } }, { text: base }], { x: 0.25, y: 7.1, w: 12.8, h: 0.38, fontFace: PF, fontSize: 8, color: '595959', valign: 'bottom', margin: 0 });
+    else slide.addText(base, { x: 0.25, y: 7.2, w: 12.8, h: 0.25, fontFace: PF, fontSize: 8, color: '595959' });
+  };
   function phead(pptx, slide, t, fs) {
     slide.addShape(pptx.ShapeType.rect, { x: 0.3, y: 0.28, w: 0.07, h: fs > 24 ? 0.55 : 0.42, fill: { color: '000000' }, line: { color: '000000', width: 0 } });
     slide.addText(t, { x: 0.5, y: 0.2, w: 12.5, h: fs > 24 ? 0.7 : 0.58, fontFace: PF, fontSize: fs, bold: true, color: '000000', valign: 'middle', margin: 0 });
@@ -1175,7 +1228,9 @@ const Cmp2 = (() => {
         hs.push(pl.out[ri].h);
       });
       slide.addTable(rowsP, { x: TX, y: TY, w: TW, colW: [LW, ...items.map(() => CW)], rowH: hs, fontFace: F, color: BK, margin: 0.04 });
-      slide.addText(`기준점: ${x.refName} (직선거리) · 자료: 카카오맵 · 국토교통부 실거래 · K-apt · 직접 입력 · ${new Date().toISOString().slice(0, 10).replace(/-/g, '.')} 작성`, { x: 0.25, y: 7.2, w: 12.8, h: 0.25, fontFace: F, fontSize: 8, color: GR });
+      const base = `기준점: ${x.refName} (직선거리) · 자료: 카카오맵 · 국토교통부 실거래 · K-apt · 직접 입력 · ${new Date().toISOString().slice(0, 10).replace(/-/g, '.')} 작성`;
+      if (hasMid()) slide.addText([{ text: MID_NOTE, options: { breakLine: true } }, { text: base }], { x: 0.25, y: 7.1, w: 12.8, h: 0.38, fontFace: F, fontSize: 8, color: GR, valign: 'bottom', margin: 0 });
+      else slide.addText(base, { x: 0.25, y: 7.2, w: 12.8, h: 0.25, fontFace: F, fontSize: 8, color: GR });
       }
       const fname = `비교_${f.name.replace(/[\\/:*?"<>|\s]+/g, '')}_${new Date().toISOString().slice(0, 10)}.pptx`;
       await pptx.writeFile({ fileName: fname });

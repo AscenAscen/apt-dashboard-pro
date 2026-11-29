@@ -62,7 +62,7 @@ const Loc = (() => {
       Settings.hubs(),
     ]);
     const dist = (p) => +p.distance || KMap.km(pos, { lat: +p.y, lng: +p.x }) * 1000;
-    const pick = (list, ok) => { const p = list.find(x => ok(x)); return p ? { name: p.place_name, m: dist(p), lat: +p.y, lng: +p.x } : null; };
+    const pick = (list, ok) => { const p = list.find(x => ok(x)); return p ? { name: p.place_name, m: dist(p), lat: +p.y, lng: +p.x, addr: p.address_name || '' } : null; };
     const out = {
       pos,
       subway: sw.list.map(p => ({ name: p.place_name, m: +p.distance, lat: +p.y, lng: +p.x })),
