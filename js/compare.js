@@ -167,11 +167,11 @@ const Compare = (() => {
     }
   }
 
-  /** 입지 비교 표 (교통·학군·환경·호재). 지도 밑에서 체크한 역(강남역 빼고)은 교통 칸에 직접 입력 줄로 더해짐 */
+  /** 입지 비교 표 (위치·교통·학군·환경·호재). 지도 밑에서 체크한 역(강남역 빼고)은 교통 칸에 직접 입력 줄로 더해짐 */
   function fillLoc() {
     if (!last || !(opt.traffic || opt.school || opt.env || opt.hoje)) return;
     const extra = pickedStations().filter(h => !/^강남/.test(h.name));
-    Loc.fill($('cmpLoc'), last.map(r => ({ r, title: `${NAMES[r.i]} · ${r.name}`, cls: CLS[r.i] })), ['traffic', 'school', 'env', 'hoje'].filter(k => opt[k]), { stations: extra });
+    Loc.fill($('cmpLoc'), last.map(r => ({ r, title: `${NAMES[r.i]} · ${r.name}`, cls: CLS[r.i] })), ['place', 'traffic', 'school', 'env', 'hoje'].filter(k => opt[k === 'place' ? 'traffic' : k]), { stations: extra });      // 📍 위치는 교통 체크를 따라감
   }
 
   /* ── 그래프 ── */

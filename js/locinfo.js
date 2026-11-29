@@ -1,12 +1,12 @@
 /* ─────────────────────────────────────────────────────────
-   locinfo.js — 입지 정리표 (교통 · 학군 · 환경 · 호재)
+   locinfo.js — 입지 정리표 (위치 · 교통 · 학군 · 환경 · 호재)
    [단지 비교] 와 [입지 분석] 두 탭이 함께 씁니다. ([시세지도]·[임장] 에서도 요약으로 보입니다)
-   · 자동: 카카오맵으로 가까운 지하철역·학교·마트·백화점·종합병원·스타벅스·업무지구 거리
+   · 자동: 카카오맵으로 가까운 중학교, 반경 1km 백화점·대형마트·종합병원(▸ 펼침 · 줄마다 ✎/📌) + 강남역까지 직선거리(좌표 계산)
    · 자동 값 옆 ✎ 를 누르면 값을 직접 고칠 수 있고, 고친 값은 📌 고정되어 새로 불러와도 덮어쓰지 않습니다. (📌 을 누르면 자동 값으로 복귀)
    · 교통: 강남역 대중교통 시간·환승 = 카카오 길찾기 자동 계산(js/transit.js, 수도권만) + 직접 입력 `강남역 [ ]분(환승 [ ]회) 🔗`
      (계산 결과는 저장하지 않고, 직접 적은 값만 저장 — tr_min_·tr_tf_ 로 단지별 apt.loc.v1 에 들어감)
    · 학군: 가까운 중학교 1곳 `대왕중학교(97.6%,1.8%)` = (학업성취도, 특목고 진학률) 2016년 기준 (js/schoolkit.js)
-   · 직접 입력: 배정 학교, 경사, 호재 등 — 단지별로 브라우저에 저장됩니다.
+   · 직접 입력: 학군 메모, 경사(내부·외부), 환경 메모, 호재 — 단지별로 브라우저에 저장됩니다. (예전에 적은 값이 있는 옛 줄은 "(예전에 …)" 로 남음)
    · 항목 이름은 눌러서 바꿀 수 있습니다. (예: "강남역 대중교통" → "KTX역까지 소요 시간")
    줄을 추가하거나 빼려면 아래 SECTIONS 를 고치면 됩니다.
    ───────────────────────────────────────────────────────── */
@@ -95,30 +95,59 @@ const Loc = (() => {
   }
   SchoolKit.onLoad(() => { try { refreshAll(); } catch (e) { console.error(e); } });
 
+  /* ── 환경(반경 1km): 백화점 · 대형마트 · 종합병원 (단지 비교 탭과 같은 표시) ──
+     종류마다 한 줄 (개수) + ▸ 로 이름·거리 전부 펼침 · 0개는 회색 · 줄마다 ✎ 로 고치면 📌 (저장 이름 = ov_env_dept|mart|hosp, 비교 평가 탭과 같음) */
+  const ENV_KINDS = [['dept', '백화점'], ['mart', '대형마트'], ['hosp', '종합병원']];
+  const envOpen = new Set();                                          // 펼친 줄 (이번 화면에서만, 저장 안 함)
+  const envBlock = (nm, g) => {
+    const n = g.list.length;
+    if (!n) return `${nm}(0개) 1km 안에 없음`;
+    return `${nm}(${n}개)\n${g.list.map(o => `· ${o.name} ${meters(o.m)}`).join('\n')}${g.capped ? '\n(카카오가 보여주는 최대 45곳까지)' : ''}`;
+  };
+  function envCell(c, mine) {
+    const id = idOf(c.r), e = c.auto && c.auto.env1;
+    if (!c.auto) return `<small>${c.why || '카카오맵 연결 후 표시'}</small>`;
+    if (!e) return '<small>환경 자료를 불러오지 못했습니다</small>';
+    return ENV_KINDS.map(([k, nm]) => {
+      const g = e[k], f = 'ov_env_' + k, pin = mine[f], cnt = g.list.length, tk = `${id}|${k}`, open = envOpen.has(tk), ie = U.esc(id);
+      if (pin) return `<div class="ev-env"><textarea class="locin" rows="${Math.min(8, Math.max(2, String(pin).split('\n').length))}" data-loc="${ie}" data-f="${f}">${U.esc(pin)}</textarea><button class="pin" data-unpin="env_${k}" data-loc="${ie}" title="📌 직접 고친 값입니다. 누르면 자동 값으로 되돌립니다">📌</button></div>`;
+      const edit = `<button class="pin off" data-edit="env_${k}" data-loc="${ie}" data-auto="${U.esc(envBlock(nm, g))}" title="이 줄을 직접 고치고 📌 고정합니다">✎</button>`;
+      if (!cnt) return `<div class="ev-env-h zero"><span>${U.esc(nm)}(0개) 1km 안에 없음</span>${edit}</div>`;
+      return `<div class="ev-env-h"><span class="tg" data-envtog="${U.esc(tk)}" title="눌러서 이름·거리 ${open ? '접기' : '보기'}">${U.esc(nm)}(${cnt}개) ${open ? '▾' : '▸'}</span>${edit}</div>` +
+        (open ? `<div class="ev-env-l">${g.list.map(o => `· ${U.esc(o.name)} ${U.esc(meters(o.m))}`).join('<br>')}${g.capped ? '<br><small>(카카오가 보여주는 최대 45곳까지)</small>' : ''}</div>` : '');
+    }).join('');
+  }
+
   /* 표에 나오는 줄 정의.  key = 저장·이름 바꾸기용 이름,  auto(a) = 자동 값(HTML),  input = 직접 적는 칸 이름,  select = 고르는 칸,  links = 바로가기 버튼 */
   const SECTIONS = [
+    { id: 'place', name: '📍 위치', rows: [
+      { key: 'gnkm', label: '강남역까지 직선거리', auto: (a) => (a.pos ? `<b>${KMap.km(a.pos, GN).toFixed(1)}km</b>` : '-') },
+    ] },
     { id: 'traffic', name: '🚇 교통', rows: [
-      { key: 'subway', label: '가까운 지하철역', auto: (a) => (a.subway.length ? a.subway.slice(0, 3).map(s => `<b>${U.esc(s.name)}</b> ${meters(s.m)} <small>도보 약 ${walk(s.m)}분</small>`).join('<br>') : '1.5km 안에 없음') },
-      { key: 'hubs', label: '역 직선거리', auto: (a) => a.hubs.map(h => `${U.esc(h.name.split(' ')[0])} <b>${h.km.toFixed(1)}km</b>`).join(' · ') },
       { key: 'tr', label: '대중교통 (강남역)', trn: true },
       { input: 'transit', label: '강남역 대중교통 (예전에 적은 글)', ph: '예: 35분, 환승 1회', legacy: true },
-      { input: 'trafficMemo', label: '교통 메모', ph: '버스, 도로, 신설 노선 등' },
+      { input: 'trafficMemo', label: '교통 메모 (예전에 적은 글)', ph: '버스, 도로, 신설 노선 등', legacy: true },
+      { input: 'ov_subway', label: '가까운 지하철역 (예전에 고친 값)', legacy: true },
+      { input: 'ov_hubs', label: '역 직선거리 (예전에 고친 값)', legacy: true },
     ] },
     { id: 'school', name: '🏫 학군', rows: [
       { key: 'mid2', label: '학군 · 중학교', sub: '(학업성취도, 특목고 진학률)', auto: (a) => SchoolKit.text(a.mid), mid2: true },
-      { key: 'academy', label: '학원 (1km 안)', auto: (a) => `${a.counts.AC5}곳` },
-      { input: 'achv', label: '중학교 학업성취도 (%) (예전에 적은 값)', ph: '예: 95', legacy: true },
-      { input: 'school', label: '배정 학교', ph: '배정 초·중학교' },
       { input: 'schoolMemo', label: '학군 메모', ph: '학원가 등' },
+      { input: 'achv', label: '중학교 학업성취도 (%) (예전에 적은 값)', ph: '예: 95', legacy: true },
+      { input: 'school', label: '배정 학교 (예전에 적은 글)', ph: '배정 초·중학교', legacy: true },
+      { input: 'ov_academy', label: '학원 (예전에 고친 값)', legacy: true },
     ] },
     { id: 'env', name: '🌳 환경', rows: [
-      { key: 'fac', label: '주변 시설 (1km 안)', auto: (a) => `대형마트 <b>${a.counts.MT1}</b> · 병원 <b>${a.counts.HP8}</b> · 공원 <b>${a.counts.park}</b>` },
-      { key: 'mart', label: '가까운 대형마트', auto: (a) => near(a.mart) || '3km 안에서 찾지 못함' },
-      { key: 'dept', label: '가까운 백화점', auto: (a) => near(a.dept) || '5km 안에서 찾지 못함' },
-      { key: 'hosp', label: '가까운 종합병원', auto: (a) => near(a.hosp) || '5km 안에서 찾지 못함' },
-      { key: 'star', label: '가까운 스타벅스', auto: (a) => near(a.star) || '2km 안에 없음' },
-      { select: 'slope', label: '경사', options: ['', '평지', '완만', '가파름'] },
+      { key: 'env', label: '환경 (반경 1km)', env: true },
+      { select: 'slopeIn', label: '경사 (내부)', options: ['', '평지', '완만', '가파름'] },
+      { select: 'slopeOut', label: '경사 (외부)', options: ['', '평지', '완만', '가파름'] },
       { input: 'envMemo', label: '환경 메모', ph: '상권, 소음, 주차, 혐오시설 등' },
+      { select: 'slope', label: '경사 (예전 값)', options: ['', '평지', '완만', '가파름'], legacy: true },
+      { input: 'ov_fac', label: '주변 시설 (예전에 고친 값)', legacy: true },
+      { input: 'ov_mart', label: '가까운 대형마트 (예전에 고친 값)', legacy: true },
+      { input: 'ov_dept', label: '가까운 백화점 (예전에 고친 값)', legacy: true },
+      { input: 'ov_hosp', label: '가까운 종합병원 (예전에 고친 값)', legacy: true },
+      { input: 'ov_star', label: '가까운 스타벅스 (예전에 고친 값)', legacy: true },
     ] },
     { id: 'hoje', name: '📌 호재', rows: [
       { input: 'hoje', label: '호재', ph: '교통 신설, 재건축, 개발 계획 등' },
@@ -205,9 +234,10 @@ const Loc = (() => {
         const k = rowKey(row);
         if (row.legacy && !cols.some(c => ((saved[idOf(c.r)] || {})[k] || '') !== '')) continue;          // 예전에 적어 둔 값이 있을 때만 보임
         if (row.mid2) hasMid2 = true;
-        body += `<tr><td class="l"><span class="rowlab" data-lab="${k}" title="눌러서 항목 이름 바꾸기">${U.esc(labels[k] || row.label)}</span>${row.sub ? `<br><small>${U.esc(row.sub)}</small>` : ''}${row.auto || row.links || row.trn ? '' : ' <small>직접 입력</small>'}</td>` + cols.map(c => {
+        body += `<tr><td class="l"><span class="rowlab" data-lab="${k}" title="눌러서 항목 이름 바꾸기">${U.esc(labels[k] || row.label)}</span>${row.sub ? `<br><small>${U.esc(row.sub)}</small>` : ''}${row.auto || row.links || row.trn || row.env ? '' : ' <small>직접 입력</small>'}</td>` + cols.map(c => {
           const id = idOf(c.r), mine = saved[id] || {};
           if (row.trn) return `<td>${trCell(c, opts)}</td>`;
+          if (row.env) return `<td class="ovc">${envCell(c, mine)}</td>`;
           if (row.links) return `<td class="linkrow">${row.links.map(l => `<a class="btn mini" target="_blank" rel="noopener" href="${l.u}">${l.t}</a>`).join('')}</td>`;
           if (row.auto) {
             const autoH = c.auto ? row.auto(c.auto) : `<small>${c.why || '카카오맵 연결 후 표시'}</small>`, ov = mine['ov_' + k];
@@ -238,8 +268,9 @@ const Loc = (() => {
       Store.set(KEY, all);
     };
     table.onclick = (e) => {
-      const t = e.target.closest('[data-edit],[data-unpin],[data-lab],[data-trcalc],[data-trman]');
+      const t = e.target.closest('[data-edit],[data-unpin],[data-lab],[data-trcalc],[data-trman],[data-envtog]');
       if (!t) return;
+      if (t.dataset.envtog) { const k0 = t.dataset.envtog; if (envOpen.has(k0)) envOpen.delete(k0); else envOpen.add(k0); redraw(); bind(table); return; }
       if (t.dataset.trcalc || t.dataset.trman) { const id0 = t.dataset.trcalc || t.dataset.trman; return trAct(t, (table._ctx?.cols || []).find(c => idOf(c.r) === id0)); }
       const all = notes();
       if (t.dataset.lab) {                                               // 항목 이름 바꾸기
@@ -254,10 +285,10 @@ const Loc = (() => {
       const id = t.dataset.loc, mine = (all[id] = all[id] || {});
       if (t.dataset.unpin) { delete mine['ov_' + t.dataset.unpin]; Store.set(KEY, all); redraw(); bind(table); U.toast('자동 값으로 되돌렸습니다.'); return; }
       const k = t.dataset.edit, col = (table._ctx?.cols || []).find(c => idOf(c.r) === id), row = SECTIONS.flatMap(s => s.rows).find(r => rowKey(r) === k);
-      const text = col && col.auto && row ? plain(row.auto(col.auto)) : '';
+      const text = t.dataset.auto != null ? t.dataset.auto : (col && col.auto && row && row.auto ? plain(row.auto(col.auto)) : '');
       mine['ov_' + k] = text || '-';
       Store.set(KEY, all); redraw(); bind(table);
-      const inp = table.querySelector(`input[data-loc="${CSS.escape(id)}"][data-f="ov_${k}"]`); if (inp) { inp.focus(); inp.select(); }
+      const inp = table.querySelector(`input[data-loc="${CSS.escape(id)}"][data-f="ov_${k}"], textarea[data-loc="${CSS.escape(id)}"][data-f="ov_${k}"]`); if (inp) { inp.focus(); inp.select(); }
     };
   }
 
@@ -287,6 +318,7 @@ const Loc = (() => {
     const parts = [];
     for (const row of defs) {
       const k = rowKey(row);
+      if (row.env) { ENV_KINDS.forEach(([ek, nm]) => { const v = n['ov_env_' + ek]; if (v && v !== '-') parts.push(`<b>${nm}</b> ${U.esc(String(v).split('\n')[0])}`); }); continue; }
       if (row.trn) { const m = n.tr_min_gangnam, f = n.tr_tf_gangnam; if ((m != null && m !== '') || (f != null && f !== '')) parts.push(`<b>강남역</b> ${m ? m + '분' : ''}${f != null && f !== '' ? (m ? `(환승 ${f}회)` : `환승 ${f}회`) : ''}`); continue; }
       const v = row.auto ? n['ov_' + k] : n[k];
       if (v && v !== '-') parts.push(`<b>${U.esc(L[k] || row.label)}</b> ${U.esc(v)}${k === 'achv' && !/%/.test(v) ? '%' : ''}`);
