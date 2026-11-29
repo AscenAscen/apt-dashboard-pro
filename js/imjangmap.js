@@ -24,7 +24,7 @@ const ImjangMap = (() => {
   const PYC = [['s', '소형'], ['59', '59'], ['74', '74'], ['84', '84'], ['L', '대형']];
   const AGES = [[0, '전체'], [5, '5년 이내'], [10, '10년 이내'], [15, '15년 이내'], [20, '20년 이내'], [30, '30년 이내']];
   const HHS = [[0, '전체'], [200, '200'], [300, '300'], [500, '500'], [1000, '1000']];
-  const DEF = { view: null, codes: [], auto: 1, layers: { cx: 1, elem: 0, mid: 0, mart: 0 }, f: { hh: 200, pys: [], age: 0, unk: 1, trk: 0 }, line: null, seg: 0, km: '1', kmc: 3, arrow: 0, lock: 0, mt: 'road' };
+  const DEF = { view: null, codes: [], auto: 1, layers: { cx: 1, elem: 0, mid: 0, mart: 0 }, f: { hh: 200, pys: [], age: 0, unk: 1, trk: 0 }, line: null, seg: 0, km: '1', kmc: 3, arrow: 0, lock: 0, mt: 'road', midVal: 1 };
   const FAC = [
     { k: 'elem', name: '초등학교', ico: '초', kind: 'kw', q: '초등학교', re: /초등학교$/, maxLv: 5 },
     { k: 'mid', name: '중학교', ico: '중', kind: 'kw', q: '중학교', re: /중학교$/, maxLv: 5 },
@@ -277,11 +277,23 @@ const ImjangMap = (() => {
       } catch (e) { console.error(e); U.toast(`${L.name} 찾기 실패: ${e.message || e}`); }
     }
   }
+  /* 중학교 핀: 학업성취도 구간별 색 + 옆에 짧은 글자  대왕중(97.6%,1.8%)  (js/schoolkit.js · 2016년 아실 자료) */
+  function decorateMid(el, p) {
+    el.className = `im-pin mid b-${SchoolKit.band(p)}`;
+    const old = el.querySelector('.im-pl'); if (old) old.remove();
+    if (st.midVal !== 0 && SchoolKit.ready()) {
+      const lb = document.createElement('span'); lb.className = 'im-pl'; lb.textContent = SchoolKit.short(p); el.appendChild(lb);
+    }
+  }
+  function midRepaint() { fac.get('mid').forEach(ov => { if (ov._mp) decorateMid(ov._mp.el, ov._mp.p); }); }
   function pin(L, x) {
     const el = document.createElement('div');
     el.className = `im-pin ${L.k}`; el.textContent = L.ico;
-    el.addEventListener('click', (e) => { e.stopPropagation(); showBubble({ lat: +x.y, lng: +x.x }, x.place_name, '', 16); });
+    const mp = L.k === 'mid' ? { el, p: { name: x.place_name, addr: x.address_name || '' } } : null;
+    if (mp) { SchoolKit.load(); decorateMid(el, mp.p); }
+    el.addEventListener('click', (e) => { e.stopPropagation(); showBubble({ lat: +x.y, lng: +x.x }, x.place_name, mp ? SchoolKit.detail(mp.p) : '', 16); });
     const ov = new kakao.maps.CustomOverlay({ position: LL({ lat: +x.y, lng: +x.x }), content: el, yAnchor: 0.5, xAnchor: 0.5, clickable: true, zIndex: 5 });
+    ov._mp = mp;
     ov.setMap(map);
     return ov;
   }
@@ -590,6 +602,7 @@ const ImjangMap = (() => {
         <button type="button" id="imBtnMenu">☰ 도구</button>
       </div>
     </div>
+    <div class="im-leg" id="imLeg" hidden><b>🏫 중학교</b> <i class="b-hi"></i>90%↑ <i class="b-md"></i>80~90% <i class="b-lo"></i>80%↓ <i class="b-no"></i>자료없음 <small>글자: 학교(학업성취도,특목고 진학률) · 2016년 아실</small></div>
     <div class="im-menu" id="imMenu" hidden>
       <div class="im-mrow"><span class="t">지도 종류</span>
         <span class="im-seg im-mt" id="imMt"><button type="button" data-mt="road">일반</button><button type="button" data-mt="sky">위성</button><button type="button" data-mt="hybrid">혼합</button></span>
@@ -602,6 +615,9 @@ const ImjangMap = (() => {
         <span id="imKmCW" hidden><input type="number" id="imKmC" min="0.1" step="0.1" inputmode="decimal"> km</span>
         <label class="im-ck"><input type="checkbox" id="imSeg"> 구간 거리</label>
         <label class="im-ck"><input type="checkbox" id="imArrow"> 방향 화살표</label>
+      </div>
+      <div class="im-mrow"><span class="t">중학교 핀</span>
+        <label class="im-ck"><input type="checkbox" id="imMidVal"> 값 글자 표시 (대왕중(97.6%,1.8%))</label>
       </div>
       <div class="im-mrow"><span class="t">GPX</span>
         <button type="button" id="imBtnExp">⬇ 내보내기</button>
@@ -668,6 +684,7 @@ const ImjangMap = (() => {
     document.querySelectorAll('#imHhQ button').forEach(b => b.classList.toggle('on', +b.dataset.hh === +st.f.hh));
     document.querySelectorAll('#imPys button').forEach(b => b.classList.toggle('on', st.f.pys.includes(b.dataset.py)));
     $('imAge').value = String(st.f.age); $('imUnk').checked = !!st.f.unk; $('imTrk').checked = !!st.f.trk;
+    $('imMidVal').checked = st.midVal !== 0; $('imLeg').hidden = !st.layers.mid;
     $('imAuto').checked = !!st.auto; $('imSeg').checked = !!st.seg; $('imArrow').checked = !!st.arrow;
     $('imKm').value = String(st.km); $('imKmC').value = st.kmc; $('imKmCW').hidden = st.km !== 'c';
     document.querySelectorAll('#imMt button').forEach(b => b.classList.toggle('on', b.dataset.mt === st.mt));
@@ -719,6 +736,7 @@ const ImjangMap = (() => {
     if (t.id === 'imAuto') { st.auto = t.checked ? 1 : 0; save(); if (st.auto) onIdle(); return; }
     if (t.id === 'imKm') { st.km = t.value; save(); syncUi(); lineRender(); return; }
     if (t.id === 'imKmC') { const v = parseFloat(t.value); st.kmc = isFinite(v) && v > 0 ? Math.max(0.05, v) : 1; save(); syncUi(); lineRender(); return; }
+    if (t.id === 'imMidVal') { st.midVal = t.checked ? 1 : 0; save(); midRepaint(); return; }
     if (t.id === 'imArrow') { st.arrow = t.checked ? 1 : 0; save(); lineRender(); return; }
     if (t.id === 'imSeg') { st.seg = t.checked ? 1 : 0; save(); lineRender(); return; }
   }
@@ -750,6 +768,7 @@ const ImjangMap = (() => {
     st.layers = Object.assign({ ...DEF.layers }, saved.layers || {});
     st.f = Object.assign({ ...DEF.f }, saved.f || {}); st.f.pys = Array.isArray(st.f.pys) ? st.f.pys : [];
     st.codes = Array.isArray(st.codes) ? st.codes : [];
+    SchoolKit.onLoad(midRepaint);                                  // 학교 자료가 도착하면 중학교 핀 색·글자를 다시 칠함
     regList = await Data.regions(); regs = new Map(regList.map(r => [r[0], r]));
     namesP = Data.names().catch(() => null);
     st.codes = st.codes.filter(c => regs.has(c));

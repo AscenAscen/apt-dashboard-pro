@@ -16,7 +16,9 @@ const Transit = (() => {
   const R = new Map();                 // 단지(code|key) → 결과. 메모리에만 있음
   const busy = new Map();              // 단지 → 계산 중인 약속(Promise). 같은 단지를 동시에 두 번 부르지 않게
   let stopped = false;                 // 카카오가 한도를 알려 오면 true (새로고침 전까지)
-  let onChange = () => {};
+  let onChange0 = () => {};            // 비교 탭이 쓰는 알림 (setOnChange)
+  const listeners = new Set();         // 다른 탭(입지 표 · 비교 평가)이 추가로 받는 알림 (listen)
+  const onChange = () => { try { onChange0(); } catch (e) { /* 화면 갱신 실패는 무시 */ } listeners.forEach(f => { try { f(); } catch (e) { /* 화면 갱신 실패는 무시 */ } }); };
   let usage = null;                    // { n: 오늘 센 호출 수, where: 'cloud' | 'device' }
 
   const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);   // 한국시간 날짜
@@ -26,7 +28,8 @@ const Transit = (() => {
     if (/^\d{2}/.test(code)) return SIDO_CODE.includes(code.slice(0, 2));
     return SIDO_NAME.includes(String((c && c.sido) || '').slice(0, 2));
   };
-  const setOnChange = (fn) => { onChange = fn || (() => {}); };
+  const setOnChange = (fn) => { onChange0 = fn || (() => {}); };
+  const listen = (fn) => { if (typeof fn === 'function') listeners.add(fn); };
   const get = (c) => R.get(keyOf(c));
 
   /* ═════════ 하루 호출 수 세기 ═════════ */
@@ -148,5 +151,5 @@ const Transit = (() => {
     return p;
   }
 
-  return { calc, get, keyOf, supported, fmt, peek, setOnChange, usage: () => usage, CAP, WARN, _parse: parse };
+  return { calc, get, keyOf, supported, fmt, peek, setOnChange, listen, usage: () => usage, CAP, WARN, _parse: parse };
 })();

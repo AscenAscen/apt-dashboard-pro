@@ -3,7 +3,10 @@
    [단지 비교] 와 [입지 분석] 두 탭이 함께 씁니다. ([시세지도]·[임장] 에서도 요약으로 보입니다)
    · 자동: 카카오맵으로 가까운 지하철역·학교·마트·백화점·종합병원·스타벅스·업무지구 거리
    · 자동 값 옆 ✎ 를 누르면 값을 직접 고칠 수 있고, 고친 값은 📌 고정되어 새로 불러와도 덮어쓰지 않습니다. (📌 을 누르면 자동 값으로 복귀)
-   · 직접 입력: 대중교통 시간, 배정 학교, 학업성취도, 경사, 호재 등 — 단지별로 브라우저에 저장됩니다.
+   · 교통: 강남역 대중교통 시간·환승 = 카카오 길찾기 자동 계산(js/transit.js, 수도권만) + 직접 입력 `강남역 [ ]분(환승 [ ]회) 🔗`
+     (계산 결과는 저장하지 않고, 직접 적은 값만 저장 — tr_min_·tr_tf_ 로 단지별 apt.loc.v1 에 들어감)
+   · 학군: 가까운 중학교 1곳 `대왕중학교(97.6%,1.8%)` = (학업성취도, 특목고 진학률) 2016년 기준 (js/schoolkit.js)
+   · 직접 입력: 배정 학교, 경사, 호재 등 — 단지별로 브라우저에 저장됩니다.
    · 항목 이름은 눌러서 바꿀 수 있습니다. (예: "강남역 대중교통" → "KTX역까지 소요 시간")
    줄을 추가하거나 빼려면 아래 SECTIONS 를 고치면 됩니다.
    ───────────────────────────────────────────────────────── */
@@ -17,20 +20,94 @@ const Loc = (() => {
   const rowKey = (row) => row.key || row.input || row.select;
   const near = (p) => (p ? `<b>${U.esc(p.name)}</b> ${meters(p.m)} <small>도보 약 ${walk(p.m)}분</small>` : null);
 
+  /* ── 교통 줄: 강남역 자동 계산 + 직접 입력 ── */
+  const GN = { lat: 37.49794, lng: 127.02762 };                       // 강남역 (2호선)
+  const trOpen = new Set();                                          // ✎ 로 직접 입력 줄을 연 단지 (이번 화면에서만)
+  const tbls = new Set();                                            // 이 모듈이 그린 표들 (자동 계산·학교 자료가 도착하면 다시 그림)
+  const isMetro = (r) => /^(11|41|28)/.test(String(r.code || ''));
+  const hasTyped = (mine, sid) => ['tr_min_', 'tr_tf_'].some(f => mine[f + sid] != null && mine[f + sid] !== '');
+  const fmtTr = (sm) => `${sm.min}분(환승 ${sm.tr == null ? '?' : sm.tr}회)`;
+  const needT = () => (typeof needTransit === 'function' ? needTransit() : Promise.reject(new Error('대중교통 계산 기능(js/transit.js)을 불러오지 못했습니다.')));
+  let trListening = false;
+  const listenTr = () => { if (trListening || typeof Transit === 'undefined') return; trListening = true; Transit.listen(refreshAll); };
+  /** 표 안에 입력 칸이 있는 줄이 포커스 중이 아니면 다시 그림 */
+  function refreshAll() {
+    tbls.forEach(t => {
+      if (!t.isConnected) { tbls.delete(t); return; }
+      const f = document.activeElement;
+      if (!t._ctx || (f && t.contains(f) && f.dataset && f.dataset.loc)) return;
+      t.innerHTML = html(t._ctx.cols, t._ctx.on, t._ctx.opts);
+    });
+  }
+  /** 직접 입력 한 줄:  역이름 [  ]분(환승 [ ]회) 🔗 */
+  function manLine(col, sid, nm, to, mine) {
+    const id = idOf(col.r), pos = col.auto && col.auto.pos;
+    const url = pos && to && to.lat != null ? `https://map.kakao.com/link/from/${encodeURIComponent(col.r.name)},${pos.lat},${pos.lng}/to/${encodeURIComponent(nm)},${to.lat},${to.lng}` : '';
+    const inp = (f, w, ph) => `<input class="locin" inputmode="numeric" maxlength="3" style="width:${w};min-width:0;text-align:center;padding:2px 3px" data-loc="${U.esc(id)}" data-f="${f}_${U.esc(sid)}" value="${U.esc(mine[f + '_' + sid] || '')}" placeholder="${ph}">`;
+    return `<div class="trl" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:3px 0"><b style="min-width:3.4em">${U.esc(nm)}</b>${inp('tr_min', '3em', '00')}<span>분(환승</span>${inp('tr_tf', '2.2em', '0')}<span>회)</span>` +
+      (url ? `<a class="btn mini" target="_blank" rel="noopener" href="${url}" title="카카오맵 길찾기 (새 창)">🔗 길찾기</a>` : `<small>${to && to.lat == null ? '(기준점을 먼저 적으면 길찾기가 연결됩니다)' : '(위치 확인 중)'}</small>`) + '</div>';
+  }
+  /** 단지 하나의 교통 칸.  col = { r, auto },  opts.stations = [{ name, lat, lng }] 직접 입력만 되는 다른 역 */
+  function trCell(col, opts) {
+    const id = idOf(col.r), mine = notes()[id] || {}, T = typeof Transit !== 'undefined' ? Transit : null, res = T ? T.get(col.r) : null;
+    const sup = isMetro(col.r), typed = hasTyped(mine, 'gangnam'), k = U.esc(id), nm = '<b style="min-width:3.4em;display:inline-block">강남역</b>';
+    const redo = `<button class="mini" data-trcalc="${k}" title="다시 계산">🔄</button>`, line = (h) => `<div class="trl" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:3px 0">${h}</div>`;
+    const out = []; let man = typed || trOpen.has(id);
+    if (opts && opts.dest) {                                          // 강남역이 아닌 도착지(지방 도심 기준점 등): 자동 계산 없이 직접 입력 줄만
+      out.push(manLine(col, opts.dest.id || 'dest', opts.dest.name || '기준점', opts.dest, mine));
+      return out.join('');
+    }
+    if (!sup) { out.push(line('<small>수도권(서울·경기·인천) 밖은 자동 계산이 없어 직접 입력합니다.</small>')); man = true; }
+    else if (!res) out.push(line(`${nm}<button class="mini" data-trcalc="${k}" title="카카오 대중교통 길찾기로 계산합니다">🔄 계산</button>`));
+    else if (res.st === 'loading') out.push(line(`${nm}<span>계산 중…</span>`));
+    else if (res.st === 'ok') out.push(line(`${nm}${typed ? '<small>(자동)</small>' : ''}<span>${U.esc(fmtTr(res.best))}</span>${redo}${man ? '' : `<button class="mini" data-trman="${k}" title="값을 직접 적습니다">✎ 직접 입력</button>`}`));
+    else if (res.st === 'none') { out.push(line(`${nm}<small>경로를 찾지 못했습니다.</small>${redo}`)); man = true; }
+    else { out.push(line(`${nm}<small class="red">${U.esc(res.msg || '계산하지 못했습니다.')}</small>${redo}`)); man = true; }
+    if (man) out.push(manLine(col, 'gangnam', '강남역', GN, mine));
+    ((opts && opts.stations) || []).forEach(st => out.push(manLine(col, 'st_' + st.name, st.name, st, mine)));
+    return out.join('');
+  }
+  /** 🔄 · ✎ 단추 처리. col = 그 단지의 { r, auto } */
+  async function trAct(t, col) {
+    if (t.dataset.trman) { trOpen.add(t.dataset.trman); refreshAll(); return; }
+    if (!col) return;
+    try { await needT(); } catch (e) { return U.toast(e.message); }
+    listenTr();
+    const pos = col.auto && col.auto.pos;
+    if (!pos) return U.toast('단지 위치를 아직 찾지 못했습니다. 카카오맵이 연결된 뒤 다시 눌러 주세요.');
+    await Transit.calc(col.r, pos, GN, { force: true });
+  }
+  /** 자동 계산: 값을 직접 적지 않았고 아직 계산 안 한 수도권 단지만 (같은 접속 중 같은 단지는 다시 부르지 않음) */
+  async function trAuto(cols) {
+    const todo = cols.filter(c => c.auto && c.auto.pos && isMetro(c.r) && !hasTyped(notes()[idOf(c.r)] || {}, 'gangnam'));
+    if (!todo.length) return;
+    try { await needT(); } catch (e) { return; }
+    listenTr();
+    for (const c of todo) { if (Transit.get(c.r)) continue; try { await Transit.calc(c.r, c.auto.pos, GN); } catch (e) { /* 계산 실패는 표에 표시됨 */ } }      // 결과가 이미 있으면(실패 포함) 다시 부르지 않음 — 🔄 로만 다시 계산
+  }
+  /** 다른 탭(비교 평가)에서: 계산이 끝나거나 바뀔 때 부를 함수 등록 + 자동 계산 시작 */
+  const outer = new Set();
+  async function trStart(cols, fn) {
+    try { await needT(); } catch (e) { return; }
+    if (fn && !outer.has(fn)) { outer.add(fn); Transit.listen(fn); }
+    listenTr();
+    await trAuto(cols);
+  }
+  SchoolKit.onLoad(() => { try { refreshAll(); } catch (e) { console.error(e); } });
+
   /* 표에 나오는 줄 정의.  key = 저장·이름 바꾸기용 이름,  auto(a) = 자동 값(HTML),  input = 직접 적는 칸 이름,  select = 고르는 칸,  links = 바로가기 버튼 */
   const SECTIONS = [
     { id: 'traffic', name: '🚇 교통', rows: [
       { key: 'subway', label: '가까운 지하철역', auto: (a) => (a.subway.length ? a.subway.slice(0, 3).map(s => `<b>${U.esc(s.name)}</b> ${meters(s.m)} <small>도보 약 ${walk(s.m)}분</small>`).join('<br>') : '1.5km 안에 없음') },
       { key: 'hubs', label: '역 직선거리', auto: (a) => a.hubs.map(h => `${U.esc(h.name.split(' ')[0])} <b>${h.km.toFixed(1)}km</b>`).join(' · ') },
-      { input: 'transit', label: '강남역 대중교통', ph: '예: 35분, 환승 1회' },
+      { key: 'tr', label: '대중교통 (강남역)', trn: true },
+      { input: 'transit', label: '강남역 대중교통 (예전에 적은 글)', ph: '예: 35분, 환승 1회', legacy: true },
       { input: 'trafficMemo', label: '교통 메모', ph: '버스, 도로, 신설 노선 등' },
     ] },
     { id: 'school', name: '🏫 학군', rows: [
-      { key: 'elem', label: '가까운 초등학교', auto: (a) => near(a.elem) || '2km 안에서 찾지 못함' },
-      { key: 'mid', label: '가까운 중학교', auto: (a) => near(a.mid) || '2km 안에서 찾지 못함' },
+      { key: 'mid2', label: '학군 · 중학교', sub: '(학업성취도, 특목고 진학률)', auto: (a) => SchoolKit.text(a.mid), mid2: true },
       { key: 'academy', label: '학원 (1km 안)', auto: (a) => `${a.counts.AC5}곳` },
-      { input: 'achv', label: '중학교 학업성취도 (%)', ph: '예: 95' },
-      { key: 'schoolLinks', label: '학업성취도 확인', links: [{ t: '아실', u: 'https://asil.kr/asil/index.jsp' }, { t: '호갱노노', u: 'https://hogangnono.com' }] },
+      { input: 'achv', label: '중학교 학업성취도 (%) (예전에 적은 값)', ph: '예: 95', legacy: true },
       { input: 'school', label: '배정 학교', ph: '배정 초·중학교' },
       { input: 'schoolMemo', label: '학군 메모', ph: '학원가 등' },
     ] },
@@ -81,17 +158,20 @@ const Loc = (() => {
   const plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/\s+/g, ' ').trim(); };
 
   /** 입지 정리표 HTML.  cols = [{ r, title, cls, auto(없으면 자동 칸은 안내문) }],  on = 보여 줄 구역 id 목록 */
-  function html(cols, on) {
+  function html(cols, on, opts) {
     const saved = notes(), labels = saved._labels || {};
     const head = `<thead><tr><th class="l">항목</th>${cols.map(c => `<th class="${c.cls || ''}">${U.esc(c.title)}</th>`).join('')}</tr></thead>`;
-    let body = '';
+    let body = '', hasMid2 = false;
     for (const sec of SECTIONS) {
       if (on && !on.includes(sec.id)) continue;
       body += `<tr class="group"><td class="l" colspan="${cols.length + 1}">${sec.name}</td></tr>`;
       for (const row of sec.rows) {
         const k = rowKey(row);
-        body += `<tr><td class="l"><span class="rowlab" data-lab="${k}" title="눌러서 항목 이름 바꾸기">${U.esc(labels[k] || row.label)}</span>${row.auto || row.links ? '' : ' <small>직접 입력</small>'}</td>` + cols.map(c => {
+        if (row.legacy && !cols.some(c => ((saved[idOf(c.r)] || {})[k] || '') !== '')) continue;          // 예전에 적어 둔 값이 있을 때만 보임
+        if (row.mid2) hasMid2 = true;
+        body += `<tr><td class="l"><span class="rowlab" data-lab="${k}" title="눌러서 항목 이름 바꾸기">${U.esc(labels[k] || row.label)}</span>${row.sub ? `<br><small>${U.esc(row.sub)}</small>` : ''}${row.auto || row.links || row.trn ? '' : ' <small>직접 입력</small>'}</td>` + cols.map(c => {
           const id = idOf(c.r), mine = saved[id] || {};
+          if (row.trn) return `<td>${trCell(c, opts)}</td>`;
           if (row.links) return `<td class="linkrow">${row.links.map(l => `<a class="btn mini" target="_blank" rel="noopener" href="${l.u}">${l.t}</a>`).join('')}</td>`;
           if (row.auto) {
             const autoH = c.auto ? row.auto(c.auto) : `<small>${c.why || '카카오맵 연결 후 표시'}</small>`, ov = mine['ov_' + k];
@@ -105,23 +185,26 @@ const Loc = (() => {
         }).join('') + '</tr>';
       }
     }
-    return head + `<tbody>${body}</tbody>`;
+    const foot = hasMid2 ? `<tfoot><tr><td class="l" colspan="${cols.length + 1}"><small>${U.esc(SchoolKit.NOTE)}</small></td></tr></tfoot>` : '';
+    return head + `<tbody>${body}</tbody>${foot}`;
   }
 
   /** 표 안의 입력·버튼을 저장하도록 연결 */
   function bind(table) {
-    const redraw = () => { const x = table._ctx; if (x) { table.innerHTML = html(x.cols, x.on); } };
+    const redraw = () => { const x = table._ctx; if (x) { table.innerHTML = html(x.cols, x.on, x.opts); } };
     table.onchange = (e) => {
       const t = e.target;
       if (!t.dataset.loc) return;
       const all = notes(), mine = (all[t.dataset.loc] = all[t.dataset.loc] || {});
       if (t.dataset.f.startsWith('ov_') && !t.value.trim()) { delete mine[t.dataset.f]; Store.set(KEY, all); redraw(); return; }     // 비우면 📌 해제
-      mine[t.dataset.f] = t.value.trim();
+      mine[t.dataset.f] = t.dataset.f.startsWith('tr_') ? t.value.replace(/\D/g, '') : t.value.trim();
+      if (t.dataset.f.startsWith('tr_')) t.value = mine[t.dataset.f];
       Store.set(KEY, all);
     };
     table.onclick = (e) => {
-      const t = e.target.closest('[data-edit],[data-unpin],[data-lab]');
+      const t = e.target.closest('[data-edit],[data-unpin],[data-lab],[data-trcalc],[data-trman]');
       if (!t) return;
+      if (t.dataset.trcalc || t.dataset.trman) { const id0 = t.dataset.trcalc || t.dataset.trman; return trAct(t, (table._ctx?.cols || []).find(c => idOf(c.r) === id0)); }
       const all = notes();
       if (t.dataset.lab) {                                               // 항목 이름 바꾸기
         const k = t.dataset.lab, row = SECTIONS.flatMap(s => s.rows).find(r => rowKey(r) === k);
@@ -143,18 +226,20 @@ const Loc = (() => {
   }
 
   /** 표 그리기: 먼저 직접 입력 칸을 보여 주고, 자동 값은 구해지는 대로 채움 */
-  async function fill(table, cols, on) {
+  async function fill(table, cols, on, opts) {
     const seq = (table._seq = (table._seq || 0) + 1);
     const usable = KMap.ready();
     cols.forEach(c => { c.auto = null; c.why = usable ? '불러오는 중…' : '카카오 키를 넣으면 표시'; });
-    table._ctx = { cols, on };
-    table.innerHTML = html(cols, on); bind(table);
+    table._ctx = { cols, on, opts }; tbls.add(table);
+    table.innerHTML = html(cols, on, opts); bind(table);
     if (!usable) return cols;
     await Promise.all(cols.map(async c => { try { c.auto = await auto(c.r); } catch (e) { c.why = U.esc(e.message || '불러오지 못했습니다'); } }));
     if (table._seq !== seq) return cols;
+    trAuto(cols);                                          // 수도권 단지 강남역 대중교통 자동 계산 (끝나면 표가 다시 그려짐)
+    SchoolKit.load();
     const focus = document.activeElement;                 // 입력 중이면 그 칸만은 건드리지 않도록 값 보존
     const typing = table.contains(focus) && focus.dataset.loc ? [focus.dataset.loc, focus.dataset.f, focus.value] : null;
-    table.innerHTML = html(cols, on); bind(table);
+    table.innerHTML = html(cols, on, opts); bind(table);
     if (typing) { const el = table.querySelector(`[data-loc="${CSS.escape(typing[0])}"][data-f="${typing[1]}"]`); if (el) { el.value = typing[2]; el.focus(); } }
     return cols;
   }
@@ -165,12 +250,14 @@ const Loc = (() => {
     const defs = SECTIONS.flatMap(s => s.rows).filter(x => !x.links);
     const parts = [];
     for (const row of defs) {
-      const k = rowKey(row), v = row.auto ? n['ov_' + k] : n[k];
+      const k = rowKey(row);
+      if (row.trn) { const m = n.tr_min_gangnam, f = n.tr_tf_gangnam; if ((m != null && m !== '') || (f != null && f !== '')) parts.push(`<b>강남역</b> ${m ? m + '분' : ''}${f != null && f !== '' ? (m ? `(환승 ${f}회)` : `환승 ${f}회`) : ''}`); continue; }
+      const v = row.auto ? n['ov_' + k] : n[k];
       if (v && v !== '-') parts.push(`<b>${U.esc(L[k] || row.label)}</b> ${U.esc(v)}${k === 'achv' && !/%/.test(v) ? '%' : ''}`);
     }
     return parts.length ? `<div class="locsum"><b style="color:var(--text)">입지 메모</b> &nbsp;${parts.join(' &nbsp;·&nbsp; ')}</div>`
       : '<div class="locsum"><small>입지 메모가 없습니다. [단지 비교]·[입지 분석] 탭의 "입지 비교" 표에 적으면 여기에도 보입니다.</small></div>';
   }
 
-  return { SECTIONS, auto, fill, meters, walk, summary };
+  return { SECTIONS, auto, fill, meters, walk, summary, trCell, trAct, trStart, trRefresh: refreshAll, hasTyped, GN };
 })();

@@ -10,10 +10,10 @@ const Compare = (() => {
   const OKEY = 'apt.cmpOpts.v1';
   // 표시 항목 목록: [저장 이름, 화면 이름, 처음 값]
   const OPTIONS = [
+    ['@', '위쪽 — 위치와 입지 비교'], ['map', '위치와 역 직선거리 (지도)', true], ['traffic', '교통', true], ['school', '학군', true], ['env', '환경', true], ['hoje', '호재', true],
     ['@', '그래프'], ['vol', '거래 건수 막대', true], ['peak', '전고·전저 표시', true],
     ['@', '거래 걸러내기'], ['noDirect', '직거래 숨김', true], ['noLow', '1~3층 제외', false],
-    ['@', '아래에 보일 표'], ['quote', '호가 흐름과 투자금', true], ['ret', '수익률 표', true], ['map', '지도와 직선거리', true], ['basic', '기본 비교표', true], ['monthly', '월별 실거래 비교표', true],
-    ['@', '입지 비교 항목'], ['traffic', '교통', true], ['school', '학군', true], ['env', '환경', true], ['hoje', '호재', true],
+    ['@', '그래프 아래 표'], ['quote', '호가 흐름과 투자금', true], ['ret', '수익률 표', true], ['basic', '기본 비교표', true], ['monthly', '월별 실거래 비교표', true],
   ];
   let regions = [], chart = null, kmap = null, shapes = [], placeSeq = 0, last = null;
   const slots = [];
@@ -52,8 +52,8 @@ const Compare = (() => {
     $('cmpKind').onchange = $('cmpMode').onchange = () => { if (last) run(); };
     $('btnCompare').onclick = run;
     fillStations();
-    $('cmpStations').onchange = () => { Store.set(SKEY, [...$('cmpStations').querySelectorAll('input:checked')].map(x => x.value)); if (last) place(last); };
-    Stations.onChange(async () => { await fillStations(); if (last) place(last); });
+    $('cmpStations').onchange = () => { Store.set(SKEY, [...$('cmpStations').querySelectorAll('input:checked')].map(x => x.value)); if (last) { place(last); fillLoc(); } };
+    Stations.onChange(async () => { await fillStations(); if (last) { place(last); fillLoc(); } });
     Saves.register('compare', { name: '단지 비교', get: getState, set: setState, note: noteOf, hint: '고른 단지·기간·역을 저장합니다. 불러오면 그 단지로 다시 비교합니다.' });
     // 전국 검색: 이름을 치면 고른 단지를 빈 칸(또는 고른 칸)에 넣어 줌
     Finder.attach($('cmpNat'), async (x) => {
@@ -158,15 +158,20 @@ const Compare = (() => {
       if (opt.ret) returnTable(res, kind, a);
       if (opt.basic) basicTable(res, kind, a, b);
       if (opt.monthly) monthlyTable(res);
-      if (opt.traffic || opt.school || opt.env || opt.hoje) {
-        Loc.fill($('cmpLoc'), res.map(r => ({ r, title: `${NAMES[r.i]} · ${r.name}`, cls: CLS[r.i] })), ['traffic', 'school', 'env', 'hoje'].filter(k => opt[k]));
-      }
+      fillLoc();
       if (opt.map) place(res);
     } catch (e) {
       console.error(e); U.toast('비교 중 오류가 났습니다: ' + (e.message || e));
     } finally {
       btn.disabled = false; btn.textContent = '비교하기';
     }
+  }
+
+  /** 입지 비교 표 (교통·학군·환경·호재). 지도 밑에서 체크한 역(강남역 빼고)은 교통 칸에 직접 입력 줄로 더해짐 */
+  function fillLoc() {
+    if (!last || !(opt.traffic || opt.school || opt.env || opt.hoje)) return;
+    const extra = pickedStations().filter(h => !/^강남/.test(h.name));
+    Loc.fill($('cmpLoc'), last.map(r => ({ r, title: `${NAMES[r.i]} · ${r.name}`, cls: CLS[r.i] })), ['traffic', 'school', 'env', 'hoje'].filter(k => opt[k]), { stations: extra });
   }
 
   /* ── 그래프 ── */

@@ -2,7 +2,7 @@
    eval.js — [비교 평가] 탭 (수도권 · 지방 이원화)
    · 단지 4개까지 열로 놓고, 항목을 행으로 비교합니다.
    · 기준 자동 선택: 모두 수도권(서울·경기·인천)이면 수도권 비교, 모두 지방이면 지방 비교. (섞이면 버튼으로 고름)
-     - 수도권: 3대 업무지구 직선거리, 강남역 대중교통(추정), 학군(초·중 도보), 환경(백화점·마트·병원·스타벅스)
+     - 수도권: 3대 업무지구 직선거리, 강남역 대중교통(카카오 길찾기 자동 + 직접 입력), 학군(중학교 1곳 · 학업성취도·특목고), 환경(백화점·마트·병원·스타벅스)
      - 지방: 강남역 대신 도심 기준점(검색어) 거리, 인구·생활권 순위·단지 순위, 연식·세대수·구/군 입주 물량, 전고점·현재가
    · 자동 값은 ✎ 로 고치면 📌 고정됩니다. 직접 입력 칸은 바로 고칠 수 있고, 항목 이름 변경·항목 추가·단지 빼기 가능.
    · 저장: 입지 값은 [apt.loc.v1](단지 비교·입지 분석과 공유), 현재가는 [apt.cmpPrice.v1](단지 비교와 공유), 표 구성은 [apt.eval.v1].
@@ -27,9 +27,6 @@ const Eval = (() => {
   const esc = U.esc;
   const plain = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent.replace(/\s+/g, ' ').trim(); };
   const near = (p) => (p ? `<b>${esc(p.name)}</b> ${Loc.meters(p.m)} <small>도보 약 ${Loc.walk(p.m)}분</small>` : null);
-  /** 직선거리 → 대중교통 시간 추정 (시속 20km, 환승·대기 5분 가정). 실제 길찾기 값이 아니므로 직접 고칠 수 있게 둠 */
-  const transitEst = (km) => Math.round(km * 1.4 / 20 * 60 + 5);
-
   /* ── 항목 정의 ──
      scope: 'metro' | 'local' | 'both'.  kind: auto(자동·✎ 고치기) | check(자동 + 있음/없음) | input(직접) | est(직접 입력, 비면 추정 표시) | links | price(현재가) */
   const ROWS = [
@@ -38,12 +35,11 @@ const Eval = (() => {
     { k: 'anchor', kind: 'input', scope: 'local', label: '도심 기준점 (검색어)', ph: '예: 부산 서면역, 천안 터미널' },
     { k: 'anchorKm', kind: 'auto', scope: 'local', label: '기준점까지 직선거리', auto: (a) => (a.anchorKm == null ? '<small>기준점 검색어를 적으면 계산</small>' : `<b>${a.anchorKm.toFixed(1)}km</b> <small>${esc(a.anchorName)}</small>`) },
     { group: '🚇 교통' },
-    { k: 'transit', kind: 'est', scope: 'both', label: null, est: (a, t) => transitEst(t.km), ph: '예: 35분, 환승 1회' },
+    { k: 'tr', kind: 'trn', scope: 'both', label: null },
+    { k: 'transit', kind: 'input', scope: 'both', label: '강남역 대중교통 (예전에 적은 글)', ph: '예: 35분, 환승 1회', legacy: true },
     { group: '🏫 학군' },
-    { k: 'elem', kind: 'auto', scope: 'both', label: '초등학교 (도보 거리)', auto: (a) => near(a.loc.elem) || '2km 안에서 찾지 못함' },
-    { k: 'mid', kind: 'auto', scope: 'both', label: '중학교 (도보 거리)', auto: (a) => near(a.loc.mid) || '2km 안에서 찾지 못함' },
-    { k: 'achv', kind: 'input', scope: 'both', label: '중학교 학업성취도 (%)', ph: '예: 95' },
-    { k: 'achvLinks', kind: 'links', scope: 'both', label: '학업성취도 확인' },
+    { k: 'mid2', kind: 'auto', scope: 'both', label: '학군 · 중학교 (학업성취도, 특목고 진학률)', auto: (a) => esc(SchoolKit.text(a.loc.mid)) },
+    { k: 'achv', kind: 'input', scope: 'both', label: '중학교 학업성취도 (%) (예전에 적은 값)', ph: '예: 95', legacy: true },
     { group: '🌳 환경' },
     { k: 'dept', kind: 'check', scope: 'both', label: '백화점', auto: (a) => near(a.loc.dept) || '5km 안에 없음' },
     { k: 'mart', kind: 'check', scope: 'both', label: '대형마트', auto: (a) => near(a.loc.mart) || '3km 안에 없음' },
@@ -61,7 +57,7 @@ const Eval = (() => {
     { k: 'cur', kind: 'price', scope: 'local', label: '현재가격 (직접 입력, 억)' },
     { k: 'drop', kind: 'auto', scope: 'local', label: '현재가 기준 전고점 대비', auto: (a, _t, cur) => (a.peak && cur ? `<b class="${U.cls(((cur / a.peak.price) - 1) * 100)}">${U.pct((cur / a.peak.price - 1) * 100)}</b>` : '<small>현재가를 적으면 계산</small>') },
   ];
-  const LABEL = { transit: { metro: '강남역까지 대중교통 (추정 → 직접 고침)', local: '도심 기준점까지 대중교통 (추정 → 직접 고침)' } };
+  const LABEL = { tr: { metro: '대중교통 (강남역)', local: '대중교통 (도심 기준점)' } };
 
   /* ── 단지 한 칸의 자동 값 (카카오맵·실거래) ── */
   const cache = new Map();
@@ -73,12 +69,12 @@ const Eval = (() => {
       const loc = await Loc.auto(c);                                       // 지하철·학교·마트·병원·스타벅스 거리, 업무지구 거리
       const [idx, kp, tr] = await Promise.all([Data.index(c.code), Data.kapt(c.code), Data.complexTrades(c.code, c.key, c.g, 2020, new Date().getFullYear())]);
       const peak = Data.stats(tr.sale, tr.rent, true).peak;
-      let anchorKm = null, anchorName = '';
+      let anchorKm = null, anchorName = '', anchorPos = null;
       if (note.anchor) {
         const hit = (await KMap.keyword(note.anchor, loc.pos, 30000))[0];
-        if (hit) { anchorKm = KMap.km(loc.pos, { lat: +hit.y, lng: +hit.x }); anchorName = hit.place_name; }
+        if (hit) { anchorKm = KMap.km(loc.pos, { lat: +hit.y, lng: +hit.x }); anchorName = hit.place_name; anchorPos = { lat: +hit.y, lng: +hit.x }; }
       }
-      return { loc, peak, buildYear: idx.c[c.key] || null, hh: kp.m[c.key]?.[0] || null, anchorKm, anchorName };
+      return { loc, peak, buildYear: idx.c[c.key] || null, hh: kp.m[c.key]?.[0] || null, anchorKm, anchorName, anchorPos };
     })();
     cache.set(k, p);
     p.catch(() => cache.delete(k));
@@ -95,6 +91,12 @@ const Eval = (() => {
 
   /* ── 그리기 ── */
   let seq = 0;
+  /** 대중교통 계산이 끝났거나 학교 자료가 도착하면 다시 그림 (입력 칸에 적는 중이면 건너뜀) */
+  function evRefresh() {
+    const t = $('evTable'), f = document.activeElement;
+    if (!t || (f && t.contains(f) && f.dataset && f.dataset.loc)) return;
+    const tab = document.getElementById('tab-eval'); if (tab && !tab.hidden) draw();
+  }
   async function draw() {
     const my = ++seq, s = state(), mode = modeOf(s), cols = s.list;
     document.querySelectorAll('#evMode button').forEach(b => b.classList.toggle('on', b.dataset.m === s.mode));
@@ -112,7 +114,8 @@ const Eval = (() => {
     if (my !== seq) return;
 
     const rows = [...ROWS, ...s.custom.map(c => ({ k: c.k, kind: 'input', scope: c.scope, label: c.label, ph: '' }))]
-      .filter(r => r.group ? (!r.scope || r.scope === mode) : (r.scope === 'both' || r.scope === mode || r.scope === undefined));
+      .filter(r => r.group ? (!r.scope || r.scope === mode) : (r.scope === 'both' || r.scope === mode || r.scope === undefined))
+      .filter(r => !r.legacy || cols.some(c => (notes()[idOf(c)] || {})[r.k]));        // 예전에 적어 둔 값이 있을 때만 보임
 
     const label = (r) => s.labels[r.k] || (LABEL[r.k] ? LABEL[r.k][mode] : r.label) || r.label;
     const head = `<thead><tr><th class="l">항목</th>${cols.map((c, i) => `<th class="${CLS[i]}">${NAMES[i]} · ${esc(c.name)}
@@ -127,8 +130,11 @@ const Eval = (() => {
       body += `<tr><td class="l"><span class="rowlab" data-lab="${r.k}" title="눌러서 항목 이름 바꾸기">${esc(label(r))}</span>${custom ? ` <button class="mini danger" data-custom-rm="${r.k}" title="이 항목 빼기">✕</button>` : ''}</td>` +
         cols.map((c, i) => `<td>${cell(r, c, autos[i], mode)}</td>`).join('') + '</tr>';
     }
-    $('evTable').innerHTML = head + `<tbody>${body}</tbody>`;
+    const foot = rows.some(r => r.k === 'mid2') ? `<tfoot><tr><td class="l" colspan="${cols.length + 1}"><small>${esc(SchoolKit.NOTE)}</small></td></tr></tfoot>` : '';
+    $('evTable').innerHTML = head + `<tbody>${body}</tbody>${foot}`;
     $('evTable').className = 'cmp loc ev';
+    SchoolKit.load();
+    if (mode === 'metro' && ready) Loc.trStart(cols.map((c, i) => ({ r: c, auto: autos[i] ? autos[i].loc : null })).filter(x => x.auto), evRefresh);      // 수도권 단지 강남역 대중교통 자동 계산
   }
 
   /** 칸 하나의 내용 */
@@ -141,13 +147,9 @@ const Eval = (() => {
       return `<input class="locin num" inputmode="decimal" data-cur="${esc(cid(c))}" value="${p == null ? '' : +(p / 10000).toFixed(4)}" placeholder="예: 15.3">`;
     }
     if (!a) return '<small>카카오 연결 후 표시</small>';
-    if (r.kind === 'est') {
-      const gang = a.loc.hubs.find(h => h.name.includes('강남')) || a.loc.hubs[0];
-      const km = mode === 'metro' ? (gang ? gang.km : null) : a.anchorKm;
-      const est = km == null ? null : r.est(a, { km });
-      const v = n[r.k] || '';
-      return `<input class="locin" data-loc="${esc(id)}" data-f="${r.k}" value="${esc(v)}" placeholder="${est != null ? '추정 ' + est + '분' : esc(r.ph)}">` +
-        (v === '' && est != null ? ` <small>추정 ${est}분</small>` : '');
+    if (r.kind === 'trn') {                                   // 대중교통: 수도권은 강남역 자동 계산 + 직접 입력, 지방은 도심 기준점까지 직접 입력 + 길찾기
+      const col = { r: c, auto: a.loc };
+      return mode === 'metro' ? Loc.trCell(col, {}) : Loc.trCell(col, { dest: { id: 'anchor', name: '기준점', lat: a.anchorPos ? a.anchorPos.lat : null, lng: a.anchorPos ? a.anchorPos.lng : null } });
     }
     const ov = n['ov_' + r.k];
     const cur = Store.get(PKEY, {})[cid(c)]?.p;          // 만원
@@ -188,6 +190,7 @@ const Eval = (() => {
       if (!confirm('비교 표에서 단지를 모두 빼고 직접 추가한 항목도 지울까요?\n(단지별로 적어 둔 입지 값은 지우지 않습니다)')) return;
       const s = state(); s.list = []; s.custom = []; s.labels = {}; save(s); draw();
     };
+    SchoolKit.onLoad(evRefresh);                                  // 학교 자료가 도착하면 중학교 줄을 다시 그림
     // 표 안의 입력 저장
     $('evTable').onchange = (e) => {
       const t = e.target;
@@ -205,14 +208,20 @@ const Eval = (() => {
       if (!t.dataset.loc) return;
       const f = t.dataset.f;
       if (f.startsWith('ov_') && !t.value.trim()) setNote(t.dataset.loc, f, null);
-      else setNote(t.dataset.loc, f, t.value.trim());
+      else setNote(t.dataset.loc, f, f.startsWith('tr_') ? t.value.replace(/\D/g, '') : t.value.trim());
       draw();
     };
     // 자동 값 고치기 · 📌 · 이름 바꾸기 · 단지 빼기
     $('evTable').onclick = (e) => {
-      const t = e.target.closest('[data-edit],[data-unpin],[data-lab],[data-rm],[data-custom-rm]');
+      const t = e.target.closest('[data-edit],[data-unpin],[data-lab],[data-rm],[data-custom-rm],[data-trcalc],[data-trman]');
       if (!t) return;
       const s = state();
+      if (t.dataset.trcalc || t.dataset.trman) {                                  // 🔄 다시 계산 · ✎ 직접 입력
+        const id = t.dataset.trcalc || t.dataset.trman, c = s.list.find(x => idOf(x) === id);
+        if (!c) return;
+        (async () => { const a = await autoOf(c).catch(() => null); await Loc.trAct(t, a ? { r: c, auto: a.loc } : null); draw(); })();
+        return;
+      }
       if (t.dataset.rm != null) { s.list.splice(+t.dataset.rm, 1); save(s); return draw(); }
       if (t.dataset.customRm) { s.custom = s.custom.filter(c => c.k !== t.dataset.customRm); save(s); return draw(); }
       if (t.dataset.lab) {
