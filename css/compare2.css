@@ -124,3 +124,12 @@
 .c2-edpanel { display: grid; gap: 6px; margin: 8px 0; }
 .c2-edpanel textarea { width: 100%; font: inherit; border-radius: 8px; padding: 6px 8px; }
 .c2-tx { width: 100%; min-height: 56px; resize: vertical; font: inherit; line-height: 1.4; border-radius: 8px; padding: 6px 8px; }
+
+/* 환경 칸 (1km 안 백화점·대형마트·종합병원): 종류마다 한 줄 · ▸ 로 이름 펼침 · 0개는 회색 */
+.c2-ev { display: flex; gap: 4px; align-items: flex-start; margin: 3px 0; }
+.c2-ev .c2-tx { flex: 1 1 auto; min-width: 0; }
+.c2-ev-h { display: flex; align-items: center; gap: 6px; margin: 3px 0; text-align: left; }
+.c2-ev-h .tg { cursor: pointer; user-select: none; font-weight: 700; }
+.c2-ev-h.zero { color: var(--sub); }
+.c2-ev-h .c2-pin { margin-left: auto; }
+.c2-ev-l { margin: 1px 0 5px 8px; text-align: left; font-size: .94em; line-height: 1.5; }
