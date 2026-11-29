@@ -16,7 +16,7 @@ const SatView = (() => {
   function fit() {
     if (!frame) return;
     const top = host.getBoundingClientRect().top;
-    frame.style.height = Math.max(560, window.innerHeight - Math.max(0, top) - 16) + 'px';
+    frame.style.height = Math.max(560, window.innerHeight - Math.max(0, top) - 16 - (document.body.classList.contains('mnav-on') ? 70 : 0)) + 'px';
   }
   function load() {
     if (frame) { fit(); if (frame.contentWindow) frame.contentWindow.postMessage({ to: 'sat', type: 'shown' }, location.origin); return; }
