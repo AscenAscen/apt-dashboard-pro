@@ -115,6 +115,21 @@
     return e;
   }
   function mins(sec) { return (typeof sec === 'number') ? Math.round(sec / 60) : '?'; }
+  // 카카오 응답은 값이 properties 안쪽에 들어 있는 형태일 수 있어, 있으면 그 안쪽을 읽는다
+  function P(o) { return (o && typeof o.properties === 'object' && o.properties) ? o.properties : (o || {}); }
+  // 응답 구조 점검용: 값 대신 "칸 이름과 형태"만 뽑는다
+  function shape(v, d) {
+    if (v === null || v === undefined) return String(v);
+    if (Array.isArray(v)) return d <= 0 ? ('[' + v.length + ']') : ['len=' + v.length, shape(v[0], d - 1)];
+    if (typeof v === 'object') {
+      if (d <= 0) return '{…}';
+      var o = {};
+      Object.keys(v).forEach(function (k) { o[k] = shape(v[k], d - 1); });
+      return o;
+    }
+    return typeof v + ':' + String(v).slice(0, 24);
+  }
+  var dumped = false;
   function km(m) { return (typeof m === 'number') ? (Math.round(m / 100) / 10) + 'km' : '?'; }
   function nowText() {
     var d = new Date();
@@ -161,23 +176,30 @@
   }
 
   function routeInfo(rt) {
-    var steps = Array.isArray(rt.steps) ? rt.steps : [];
+    var rp = P(rt);
+    var steps = Array.isArray(rt.steps) ? rt.steps : (Array.isArray(rp.steps) ? rp.steps : []);
     var lines = [], subNames = [];
     steps.forEach(function (s) {
-      var t = s && s.type;
-      if (t === 'WALKING') { lines.push('도보 ' + mins(s.time) + '분'); return; }
-      var names = (Array.isArray(s.vehicles) ? s.vehicles : []).map(function (v) { return (v && v.name) ? v.name : '?'; });
-      var stops = (Array.isArray(s.stops) ? s.stops : []).map(function (p) { return (p && p.name) ? p.name : '?'; });
+      var sp = P(s);
+      var t = sp.type;
+      var g = sp.guidance ? String(sp.guidance) : '';
+      var vs = sp.vehicles || s.vehicles || [];
+      var st = sp.stops || s.stops || [];
+      var names = (Array.isArray(vs) ? vs : []).map(function (v) { return (v && v.name) ? v.name : '?'; });
+      var stops = (Array.isArray(st) ? st : []).map(function (q) { return (q && q.name) ? q.name : '?'; });
       var span = stops.length ? (stops[0] + '→' + stops[stops.length - 1]) : '';
-      var label = (t === 'SUBWAY') ? '지하철' : (t === 'BUS') ? '버스' : String(t);
-      lines.push(label + ' ' + names.join('/') + (span ? ' (' + span + ')' : '') + ' ' + mins(s.time) + '분');
+      var label = (t === 'WALKING') ? '도보' : (t === 'SUBWAY') ? '지하철' : (t === 'BUS') ? '버스' : String(t);
+      var line = label + ' ' + names.join('/') + (span ? ' (' + span + ')' : '') + ' ' + mins(sp.time) + '분';
+      if (g) line += ' — ' + g;
+      lines.push(line);
       if (t === 'SUBWAY') names.forEach(function (n) { subNames.push(n); });
     });
     return { lines: lines, subNames: subNames };
   }
   function transfersOf(rt) {
-    if (typeof rt.transfers === 'number') return rt.transfers;
-    if (typeof rt.transferCount === 'number') return rt.transferCount;
+    var rp = P(rt);
+    if (typeof rp.transfers === 'number') return rp.transfers;
+    if (typeof rp.transferCount === 'number') return rp.transferCount;
     return '?';
   }
   function uniq(arr) { return arr.filter(function (v, i) { return arr.indexOf(v) === i; }); }
@@ -232,14 +254,14 @@
     // 최단 경로 / 지하철만 최단 경로
     var bestIdx = 0, subIdx = -1;
     routes.forEach(function (rt, i) {
-      if (rt.totalTime < routes[bestIdx].totalTime) bestIdx = i;
-      if (rt.type === 'SUBWAY' && (subIdx < 0 || rt.totalTime < routes[subIdx].totalTime)) subIdx = i;
+      if (P(rt).totalTime < P(routes[bestIdx]).totalTime) bestIdx = i;
+      if (P(rt).type === 'SUBWAY' && (subIdx < 0 || P(rt).totalTime < P(routes[subIdx]).totalTime)) subIdx = i;
     });
 
     routes.forEach(function (rt, i) {
       var info = routeInfo(rt);
       var box = el('div', 'route');
-      var h = el('div', 'head', '[' + (i + 1) + '] ' + rt.type + ' · ' + mins(rt.totalTime) + '분 · 환승 ' + transfersOf(rt) + '회 · ' + km(rt.totalDistance));
+      var h = el('div', 'head', '[' + (i + 1) + '] ' + P(rt).type + ' · ' + mins(P(rt).totalTime) + '분 · 환승 ' + transfersOf(rt) + '회 · ' + km(P(rt).totalDistance));
       if (i === bestIdx) h.appendChild(el('span', 'tag', '최단'));
       if (i === subIdx) h.appendChild(el('span', 'tag sub', '지하철만 최단'));
       box.appendChild(h);
@@ -255,13 +277,22 @@
     card.appendChild(det);
 
     var best = routes[bestIdx], bi = routeInfo(best);
-    var line = head + ' | 최단 ' + mins(best.totalTime) + '분 환승' + transfersOf(best) + '회 (' + best.type + ')';
-    if (subIdx >= 0) line += ' | 지하철만 ' + mins(routes[subIdx].totalTime) + '분 환승' + transfersOf(routes[subIdx]) + '회';
+    var line = head + ' | 최단 ' + mins(P(best).totalTime) + '분 환승' + transfersOf(best) + '회 (' + P(best).type + ')';
+    if (subIdx >= 0) line += ' | 지하철만 ' + mins(P(routes[subIdx]).totalTime) + '분 환승' + transfersOf(routes[subIdx]) + '회';
     else line += ' | 지하철만 경로 없음';
     var names = uniq(bi.subNames);
     line += ' | 최단경로 지하철 표기: ' + (names.length ? names.join(', ') : '(지하철 구간 없음)');
     line += ' | 구성: ' + bi.lines.join(' > ');
     pushSummary(line);
+    if (!dumped) {
+      dumped = true;
+      try {
+        var r0 = routes[0];
+        pushSummary('  [구조점검] 응답 최상위 칸: ' + Object.keys(j).join(',') + ' | 경로[1] 구조: ' + JSON.stringify(shape(r0, 4)).slice(0, 1800));
+        var s0 = (Array.isArray(r0.steps) ? r0.steps : (Array.isArray(P(r0).steps) ? P(r0).steps : []))[0];
+        pushSummary('  [구조점검] 단계[1] 구조: ' + JSON.stringify(shape(s0, 5)).slice(0, 1200));
+      } catch (e) { pushSummary('  [구조점검 실패] ' + (e && e.message ? e.message : e)); }
+    }
     return true;
   }
 
