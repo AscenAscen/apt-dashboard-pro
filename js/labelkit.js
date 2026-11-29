@@ -339,6 +339,7 @@ const LabelKit = (() => {
       pnl.hidden = !pnl.hidden; btn.classList.toggle('on', !pnl.hidden);
       if (!pnl.hidden) panel(m);
     };
+    lg.addEventListener('click', (e) => { if (e.target.closest('[data-lgtg]')) { e.stopPropagation(); lgToggle(m); } });
     pnl.addEventListener('click', (e) => onPanelClick(m, e));
     pnl.addEventListener('input', (e) => onPanelInput(m, e));
     pnl.addEventListener('change', (e) => onPanelInput(m, e, true));
@@ -360,7 +361,26 @@ const LabelKit = (() => {
     if (!s.lg) { mt.legend.hidden = true; return; }
     mt.legend.hidden = false;
     const t = { age: '연식', move: '입주 시기', hh: '세대수', one: '' }[s.cm] || '';
-    mt.legend.innerHTML = `${t ? `<b>${t}</b>` : ''}${legendItems(m).map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}${mt.opt.legendSub ? `<span class="sub">${mt.opt.legendSub()}</span>` : ''}`;
+    const body = `${t ? `<b>${t}</b>` : ''}${legendItems(m).map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}${mt.opt.legendSub ? `<span class="sub">${mt.opt.legendSub()}</span>` : ''}`;
+    if (mt.opt.legendBox) { mt.legend.classList.remove('lk-fold'); mt.legend.innerHTML = body; return; }   // 따로 칸이 있는 지도는 접지 않음
+    const folded = lgFolded(m);      // 지도 위에 떠 있는 범례만 접고 펼 수 있음
+    mt.legend.classList.toggle('lk-fold', folded);
+    mt.legend.innerHTML = folded
+      ? `<button type="button" class="lk-lgtg" data-lgtg="1" title="색 범례 펼치기">${t || '범례'} ▸</button>`
+      : `<button type="button" class="lk-lgtg" data-lgtg="1" title="색 범례 접기">▾</button>${body}`;
+  }
+  /* 범례 접기 — 이 기기에만 기억(동기화 안 함). 처음 값: 폰은 접힘, PC는 펼침 */
+  const LGF = 'apt.lkLegendFold.v1';
+  function lgFolded(m) {
+    let o = {}; try { o = JSON.parse(localStorage.getItem(LGF) || '{}') || {}; } catch (e) {}
+    if (m in o) return !!o[m];
+    return !!(window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+  }
+  function lgToggle(m) {
+    let o = {}; try { o = JSON.parse(localStorage.getItem(LGF) || '{}') || {}; } catch (e) {}
+    o[m] = !lgFolded(m);
+    try { localStorage.setItem(LGF, JSON.stringify(o)); } catch (e) {}
+    legend(m);
   }
 
   /* ── 설정 창 ── */

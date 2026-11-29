@@ -82,9 +82,9 @@ const FbSync = (() => {
   }
 
   /** 올리기 (expVer = 받을 때의 버전. 그 사이 다른 기기가 올렸으면 conflict) */
-  function put(u, data, expVer, device) {
+  function put(u, data, expVer, device, extra) {       // extra: 기록 파일에 같이 적을 꼬리표 (예: 이 기기가 맡는 항목 목록·버전)
     return wrap(async () => {
-      const doc = { type: 'apt-autosync', v: 1, savedAt: new Date().toISOString(), device, data };
+      const doc = { type: 'apt-autosync', v: 1, savedAt: new Date().toISOString(), device, data, ...(extra || {}) };
       const text = JSON.stringify(doc), parts = [];
       for (let i = 0; i < text.length; i += CHUNK) parts.push(text.slice(i, i + CHUNK));
       const base = col(u), meta = base.doc('meta');

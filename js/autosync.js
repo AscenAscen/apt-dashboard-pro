@@ -8,7 +8,14 @@
    · 휴대폰 연결 (GitHub 방식): PC 에서 QR 을 띄우고 휴대폰 카메라로 찍으면 저장소·토큰이 자동으로 들어감
    · Google 방식 (추천): 각 기기에서 Google 로그인 한 번 — QR·토큰 필요 없음 (js/fbsync.js · 설정값 js/fbconfig.js)
      두 방식은 따로 저장되며, Google 로 로그인해 두면 Google 쪽이 쓰이고 GitHub 설정은 예비로 남음
-   이 기기에만 저장 (백업 파일에 안 들어감): autosync.cfg (켜기/끄기·방식), autosync.base / autosync.base.g (지난번 동기화 기준 · GitHub / Google)
+   · 지우기 사고 막기 (버전이 섞여도 안전하게):
+       ① 저장소 파일에 "이 기기가 맡는 항목 목록(keys)"과 버전(cv)을 같이 적음. 목록이 없는 예전 기기가 쓴 파일은 "예전 항목만 아는 기기"로 보고,
+         그 기기가 모르는 항목(랜드마크 등)이 비어 있어도 지운 것으로 보지 않고 이 기기 값을 지키며 다시 올림
+       ② 이 기기가 모르는 항목(더 새 버전이 추가한 것)은 지우지 않고 그대로 다시 올림
+       ③ 다른 기기가 한 항목을 통째로 비웠을 때(예: 랜드마크 133개 → 0개)는 먼저 물어봄 (취소 = 이 기기 것을 지키고 다시 올림)
+       ④ 받아서 줄어드는 항목은 이 기기의 이전 값을 최근 3번까지 따로 보관 → ☁ 창의 [복구]
+       ⑤ 다른 기기가 더 새 버전이면 "새로고침하세요" 안내
+   이 기기에만 저장 (백업 파일에 안 들어감): autosync.cfg (켜기/끄기·방식), autosync.base / autosync.base.g (지난번 동기화 기준 · GitHub / Google), autosync.snap (지워지기 전 값 보관)
    ───────────────────────────────────────────────────────── */
 const AutoSync = (() => {
   const $ = (id) => document.getElementById(id);
@@ -22,8 +29,17 @@ const AutoSync = (() => {
   const LAND = ['apt.land.v1', 'apt.landMonths.v1', 'apt.landboard.v1'];                       // 랜드마크 탭: 단지·시세 기록 · 판 가격 구간 (js/land.js · js/landboard.js)
   const IMM = 'apt.imjangMap.v1';                                                               // 임장지도: 그린 선(line)만 맞춤 — 지도 위치·지역·필터는 기기마다 따로 (js/imjangmap.js)
   const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM];
+  const CV = 3;                                                                                  // 이 코드의 동기화 버전 (저장소 파일에 같이 적음 — 더 큰 값이 보이면 "새로고침하세요")
+  const LEGACY = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL];                                  // 항목 목록(keys)이 없는 예전 기기가 맡았던 것 — 나머지는 "모르는 항목"으로 취급
+  const SNAP = 'autosync.snap', SNAP_N = 3;
+  const NAMES = { 'apt.tracking.v1': '시세트래킹 단지', 'apt.folders.v1': '트래킹 폴더', 'apt.trkMonths.v1': '트래킹 달', 'apt.survey.v1': '전수조사 값', 'apt.trkPins.v1': '고정한 폴더',
+    'apt.yard.v1': '1등뽑기 기록', 'apt.yardSurveys.v1': '1등뽑기 조사', 'apt.yardPicks.v1': '1등뽑기 선택', 'apt.yardOpts.v1': '1등뽑기 설정', 'apt.yardmap.v1': '앞마당 지역 판',
+    'apt.labels.v1': '지도 라벨 설정', 'apt.labelEdits.v1': '라벨 고친 이름', 'apt.labelPresets.v1': '라벨 프리셋', 'apt.olFix.v1': '단지 경계 고친 필지',
+    'apt.onepage.v1': '원페이지 글', 'apt.cmp2.v1': '비교 탭 기록', 'apt.land.v1': '랜드마크 단지', 'apt.landMonths.v1': '랜드마크 시세 달', 'apt.landboard.v1': '랜드마크 판 설정', 'apt.imjangMap.v1': '임장지도 선' };
+  const nm = (k) => NAMES[k] || k;
+  const cnt = (v) => (v == null ? 0 : Array.isArray(v) ? v.length : (v && typeof v === 'object') ? Object.keys(v).length : 1);   // 항목 개수 (비었나 보려는 용도)
   const DELAY = 30000, POLL = 10000, REMOTE_EVERY = 5 * 60000, MIN_GAP = 15000;
-  let cfg = { on: 1, last: 0 }, needLogin = false, busy = false, again = false, lastTry = 0, err = '', dirtyTimer = null, retryTimer = null, localHash = '', inited = false;
+  let cfg = { on: 1, last: 0 }, newer = false, needLogin = false, busy = false, again = false, lastTry = 0, err = '', dirtyTimer = null, retryTimer = null, localHash = '', inited = false;
 
   const gh = () => Store.get(GH, { repo: '', token: '', path: 'sync/apt-backup.json' }) || {};
   const ready = () => { const c = gh(); return !!(c.repo && c.token); };                       // GitHub 방식 준비됨?
@@ -100,7 +116,7 @@ const AutoSync = (() => {
     const a = document.activeElement;
     return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.closest('#tab-tracking, #tab-yard, #tab-survey, #tab-onepage, #tab-cmp2, #tab-land');
   }
-  function applyLocal(m) {
+  function applyLocal(m, msg) {
     const cur = readLocal(), chg = (keys) => keys.some(k => !same(m[k], cur[k]));
     const put = (k) => { if (m[k] === undefined) Store.remove(k); else Store.set(k, m[k]); };
     let n = 0;
@@ -131,7 +147,7 @@ const AutoSync = (() => {
       if (typeof ImjangMap !== 'undefined' && ImjangMap.reload) ImjangMap.reload();
       n++;
     }
-    if (n) U.toast('☁ 다른 기기에서 고친 시세트래킹·1등뽑기·앞마당·지도 라벨·원페이지·비교·랜드마크·임장지도 기록을 받아 왔습니다.');
+    if (n) U.toast(msg || '☁ 다른 기기에서 고친 시세트래킹·1등뽑기·앞마당·지도 라벨·원페이지·비교·랜드마크·임장지도 기록을 받아 왔습니다.');
   }
 
   /* ── GitHub ── */
@@ -155,22 +171,43 @@ const AutoSync = (() => {
     return { sha: j.sha, doc };
   }
   async function putRemote(c, data, sha) {
-    const doc = { type: 'apt-autosync', v: 1, savedAt: new Date().toISOString(), device: deviceName(), data };
+    const doc = { type: 'apt-autosync', v: 1, savedAt: new Date().toISOString(), device: deviceName(), data, ...tags() };
     const r = await fetch(api(c), { method: 'PUT', headers: { ...hdr(c), 'Content-Type': 'application/json' }, cache: 'no-store',
       body: JSON.stringify({ message: `자동 동기화 ${doc.savedAt.slice(0, 16)} (${doc.device})`, content: b64(JSON.stringify(doc)), ...(sha ? { sha } : {}) }) });
     if (r.status === 409 || r.status === 422) { const e = new Error('다른 기기가 방금 올렸습니다.'); e.conflict = true; throw e; }
     if (!r.ok) throw new Error(why(r.status));
   }
+  const tags = () => ({ keys: KEYS.slice(), cv: CV });                    // 저장소 파일에 같이 적는 꼬리표 (이 기기가 맡는 항목 · 버전)
   const deviceName = () => (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? '휴대폰' : 'PC');
   /** 지금 방식의 받기/올리기 (get → {sha, doc}, put(data, sha)) */
   async function backend() {
     if (mode() === 'google') {
       const u = await FbSync.user();
       if (!u) { const e = new Error('Google 로그인이 필요합니다. 위쪽 ☁ 단추를 눌러 로그인해 주세요.'); e.login = true; throw e; }
-      return { get: () => FbSync.get(u), put: (d, sha) => FbSync.put(u, d, sha, deviceName()) };
+      return { get: () => FbSync.get(u), put: (d, sha) => FbSync.put(u, d, sha, deviceName(), tags()) };
     }
     const c = gh();
     return { get: () => getRemote(c), put: (d, sha) => putRemote(c, d, sha) };
+  }
+
+  /* ── 지워지기 전 값 보관 · 복구 ── */
+  const snaps = () => { const a = Store.get(SNAP, []); return Array.isArray(a) ? a : []; };
+  function keepSnap(keys, local, merged, doc) {
+    try {
+      const e = { t: Date.now(), from: (doc && doc.device) || '', keys: {}, n: {} };
+      keys.forEach(k => { e.keys[k] = local[k]; e.n[k] = [cnt(local[k]), cnt(merged[k])]; });
+      if (JSON.stringify(e).length > 1500000) return;                                     // 너무 크면 보관 생략 (저장 공간 보호)
+      const list = [e, ...snaps()].slice(0, SNAP_N);
+      try { Store.set(SNAP, list); } catch (x) { Store.set(SNAP, [e]); }
+    } catch (x) { console.warn('복구용 보관 실패', x); }
+  }
+  function restore(i) {
+    const e = snaps()[i]; if (!e) return;
+    const names = Object.keys(e.keys).map(nm).join(', ');
+    if (!confirm(`${new Date(e.t).toLocaleString()} 에 지워지기 전 값으로 되돌릴까요?\n\n${names}\n\n(되돌린 뒤 다른 기기에도 올라갑니다)`)) return;
+    applyLocal(Object.assign(readLocal(), e.keys), '↩ 지워지기 전 기록으로 되돌렸습니다. 곧 다른 기기에도 올라갑니다.');
+    sync();
+    if ($('asModal') && !$('asModal').hidden) renderModal();
   }
 
   /* ── 동기화 한 번 ── */
@@ -185,15 +222,34 @@ const AutoSync = (() => {
         let got;
         try { got = await B.get(); } catch (e) { if (e.transient && attempt < 2) { await new Promise(r => setTimeout(r, 1200)); continue; } throw e; }
         const { sha, doc } = got;
-        const base = Store.get(baseKey(), null), local = readLocal(), remote = doc ? doc.data : null;
+        const base = Store.get(baseKey(), null), local = readLocal();
+        /* 받은 기록을 "이 기기가 아는 항목"과 "모르는 항목(더 새 버전이 추가한 것)"으로 나눔 */
+        let remote = null, extra = {}, lifted = [];
+        if (doc) {
+          remote = {};
+          Object.entries(doc.data).forEach(([k, v]) => { if (KEYS.includes(k)) remote[k] = v; else extra[k] = v; });
+          const rkeys = Array.isArray(doc.keys) ? doc.keys : LEGACY;               // 목록이 없으면 예전 기기가 쓴 파일
+          KEYS.forEach(k => { if (remote[k] === undefined && local[k] !== undefined && !rkeys.includes(k)) { remote[k] = local[k]; lifted.push(k); } });   // 쓴 기기가 모르는 항목은 지운 게 아님 → 이 기기 값 유지
+          newer = (doc.cv || 0) > CV || rkeys.some(k => !KEYS.includes(k)) || Object.keys(extra).length > 0;
+        }
         let merged = remote ? m3(base || undefined, local, remote, !base) : local;
         if (!same(merged, local)) {
           if (editing()) { busy = false; return later(15000); }
-          applyLocal(merged);
-          merged = readLocal();                     // 시세트래킹이 정리(normalize)한 값 그대로
+          /* 한 항목이 통째로 비워지는 변경은 먼저 물어봄 (보이지 않는 화면이면 안전하게 이 기기 값을 지킴) */
+          const kills = KEYS.filter(k => local[k] && typeof local[k] === 'object' && cnt(local[k]) > 0 && cnt(merged[k]) === 0);
+          if (kills.length) {
+            const msg = `다른 기기(${(doc && doc.device) || '?'})에서 아래 기록이 통째로 비워졌습니다:\n\n${kills.map(k => `· ${nm(k)} (이 기기에는 ${cnt(local[k]).toLocaleString()}개)`).join('\n')}\n\n[확인] = 같이 지움\n[취소] = 이 기기 기록을 지키고 저장소에도 다시 올림 (안전)`;
+            const keep = document.visibilityState !== 'visible' || !confirm(msg);
+            if (keep) { merged = { ...merged }; kills.forEach(k => { merged[k] = local[k]; }); }
+          }
+          /* 줄어드는 항목은 지워지기 전 값을 따로 보관 (☁ 창 → 복구) */
+          const shr = KEYS.filter(k => cnt(merged[k]) < cnt(local[k]));
+          if (shr.length) keepSnap(shr, local, merged, doc);
+          if (!same(merged, local)) { applyLocal(merged); merged = readLocal(); }       // 시세트래킹이 정리(normalize)한 값 그대로
         }
-        if (!remote || !same(merged, remote)) {
-          try { await B.put(merged, sha); } catch (e) { if (e.conflict && attempt < 2) continue; throw e; }
+        const out = { ...merged, ...extra };                                              // 모르는 항목도 그대로 다시 올림
+        if (!doc || !same(out, doc.data)) {
+          try { await B.put(out, sha); } catch (e) { if (e.conflict && attempt < 2) continue; throw e; }
         }
         Store.set(baseKey(), merged);
         localHash = stable(merged);
@@ -223,10 +279,11 @@ const AutoSync = (() => {
     else if (state === 'busy' || busy) t = '⏳ 동기화 중…';
     else if (needLogin) { t = '☁ Google 로그인 필요'; cls = 'warn'; }
     else if (err) { t = '⚠ 동기화 실패'; cls = 'bad'; }
+    else if (newer) { t = '☁ 새로고침 필요'; cls = 'warn'; }
     else if (dirtyTimer) t = '☁ 고친 내용 곧 올림';
     else t = `☁ 동기화됨 · ${ago(cfg.last) || '아직'}`;
     b.textContent = t; b.className = 'hbtn' + (cls ? ' ' + cls : '');
-    b.title = err ? `실패 이유: ${err} (눌러서 확인)` : `시세트래킹·1등뽑기·앞마당·랜드마크·임장지도 자동 동기화${mode() === 'google' ? ' · Google' : mode() === 'github' ? ' · GitHub' : ''} (눌러서 설정)`;
+    b.title = err ? `실패 이유: ${err} (눌러서 확인)` : newer ? '다른 기기가 더 새 버전입니다. 이 화면을 새로고침(Ctrl+Shift+R)해 주세요.' : `시세트래킹·1등뽑기·앞마당·랜드마크·임장지도 자동 동기화${mode() === 'google' ? ' · Google' : mode() === 'github' ? ' · GitHub' : ''} (눌러서 설정)`;
     if ($('asModal') && !$('asModal').hidden) renderModal();
   }
 
@@ -262,6 +319,7 @@ const AutoSync = (() => {
       <div class="bar"><button id="asQr">📱 휴대폰 연결 QR 보기</button><span class="hint" style="margin:0">PC에서 띄우고 휴대폰 카메라로 찍으세요</span></div>
       <div id="asQrBox" hidden style="text-align:center;margin:10px 0"></div>
       </details>
+      <div id="asSnap" style="margin:10px 0"></div>
       <p class="hint" style="margin-top:10px">· 열 때, 다른 앱을 보다가 돌아올 때, 5분마다 받아 오고 / 고치면 30초 뒤 올립니다.<br>
         · 한쪽에서 지운 단지는 다른 기기에서도 지워집니다. 두 기기에서 같은 칸을 고치면 나중에 동기화한 쪽 값이 남습니다.<br>
         · 로그인 정보·토큰은 이 기기에만 저장되고 백업 파일에도 들어가지 않습니다. 기기를 남에게 빌려줄 땐 자동 동기화를 꺼 두세요.</p>
@@ -294,6 +352,7 @@ const AutoSync = (() => {
       cfg.on = 1; cfg.mode = 'github'; saveCfg(); U.toast('저장했습니다. 동기화를 시작합니다.'); sync();
     };
     $('asQr').onclick = qr;
+    $('asSnap').addEventListener('click', (e) => { const t = e.target.closest('[data-rs]'); if (t) restore(+t.dataset.rs); });
     return m;
   }
   function renderModal() {
@@ -308,6 +367,10 @@ const AutoSync = (() => {
     $('asGState').innerHTML = !fbOn() ? '<span class="warn">아직 Firebase 설정값이 없습니다.</span> js/fbconfig.js 에 설정값을 넣어 주세요. (그전까지는 아래 예전 방식을 쓸 수 있습니다)'
       : md === 'google' ? (u ? `로그인됨: <b>${U.esc(u.email || u.displayName || '')}</b>` : '로그인이 필요합니다. 아래 단추를 눌러 주세요.')
       : '아직 로그인하지 않았습니다.';
+    if (newer) $('asState').innerHTML += '<br><span class="warn">⚠ 다른 기기가 더 새 버전입니다. 이 화면을 <b>새로고침(Ctrl+Shift+R)</b>해 주세요.</span>';
+    const sn = snaps();
+    $('asSnap').innerHTML = sn.length ? `<div style="padding:10px 12px;border:1px solid var(--line);border-radius:10px"><b>↩ 지워진 기록 되돌리기</b> <span class="hint" style="margin:0">(최근 ${SNAP_N}번까지 · 이 기기에만 보관)</span>
+      ${sn.map((e, i) => `<div class="bar" style="gap:8px;margin-top:6px"><span class="hint" style="margin:0;flex:1">${U.esc(new Date(e.t).toLocaleString())} · ${Object.keys(e.keys).map(k => `${U.esc(nm(k))} ${e.n[k][0].toLocaleString()}→${e.n[k][1].toLocaleString()}`).join(', ')}</span><button class="mini" data-rs="${i}">복구</button></div>`).join('')}</div>` : '';
     $('asGLogin').hidden = !!(md === 'google' && u); $('asGLogout').hidden = !(md === 'google' && u);
     $('asGLogin').disabled = !fbOn();
     $('asOld').open = $('asOld').open || (md === 'github');
@@ -382,5 +445,5 @@ const AutoSync = (() => {
     if (cfg.mode === 'google' && fbOn()) FbSync.load().then(() => show()).catch((e) => { err = e.message || String(e); show(); });   // 로그인 상태 미리 확인
     if (connected() && cfg.on) setTimeout(sync, 1500);
   }
-  return { init, sync, open: openModal, _m3: m3 };
+  return { init, sync, open: openModal, _m3: m3, _snaps: snaps, _restore: restore };
 })();

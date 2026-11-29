@@ -3,9 +3,9 @@
    · 단지 라벨: 단지명 · 연식 · 세대수 (시세트래킹·랜드마크 단지는 빨간 강조 라벨)
    · 라벨에 마우스를 올리면 실거래·전고점·전저점 창 (A: 한 평형씩 / B: 평형별 표)
    · 라벨을 누르거나 검색하면: 단지 경계선(빨간 선) + 동 번호 (브이월드 연속지적도·도로명주소 건물)
-   · 왼쪽 패널: 라벨(기본/강조) · 트래킹 · 지역 · 단지비교 · 필터 · 평형(59·74·84)
+   · 왼쪽 패널: 라벨(기본/강조) · 트래킹 · 지역 · 필터 · 평형(59·74·84)
    · 위쪽 레이어: 학교 · 학원가 · 상권 · 지하철 · 입주예정 · 행정경계(시군구) · 법정경계(법정동)
-   다른 탭의 코드·저장값은 고치지 않고 읽기만 합니다. (시세트래킹 담기·단지 비교 보내기는 버튼을 누를 때만)
+   다른 탭의 코드·저장값은 고치지 않고 읽기만 합니다. (시세트래킹 담기는 버튼을 누를 때만)
    좌표는 저장하지 않습니다(카카오 약관). 저장: apt.start.v1 (지도 위치·지역·필터·레이어)
    ───────────────────────────────────────────────────────── */
 const Start = (() => {
@@ -36,7 +36,7 @@ const Start = (() => {
   const pos = new Map();                               // 단지 id → {lat, lng} (이번 접속 동안만)
   const forced = new Set();                            // 검색으로 찾은 단지: 필터와 상관없이 보이기
   let queue = [], working = 0, tip = null, tipPin = false, tipTimer = null, idleTimer = null, centerDong = '';
-  let tracked = new Set(), lands = new Set(), basket = [], pop = '', myDot = null;
+  let tracked = new Set(), lands = new Set(), pop = '', myDot = null;
   const save = () => Store.set(SK, st);
   const visible = () => { const t = $('tab-start'); return !!t && !t.hidden; };
   const isTouch = () => window.matchMedia('(max-width: 760px), (pointer: coarse)').matches;
@@ -119,8 +119,7 @@ const Start = (() => {
   /* ═════════ 라벨 (모양은 js/labelkit.js · css/labels.css — 오른쪽 위 [🏷 라벨] 에서 바꿈) ═════════ */
   function labelData(cx) {
     const pc = focusPc(cx), c = pc && cx.cls[pc], last = c && c.last;
-    const bd = (lands.has(cx.id) ? '<b class="lk-bd land">랜드마크</b>' : tracked.has(cx.id) ? '<b class="lk-bd mine" title="시세트래킹 단지">★</b>' : '')
-      + (basket.some(b => b.id === cx.id) ? '<b class="lk-bd cmp">비교</b>' : '');
+    const bd = (lands.has(cx.id) ? '<b class="lk-bd land">랜드마크</b>' : tracked.has(cx.id) ? '<b class="lk-bd mine" title="시세트래킹 단지">★</b>' : '');
     return { id: cx.id, name: (cx.alias || '').split(',')[0].trim() || cx.name, year: cx.year, hh: cx.hh,
       py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: last && c.peak ? (last.price / c.peak.price - 1) * 100 : null,
       emph: isEmph(cx), on: !!(OL.cx && OL.cx.id === cx.id), badges: bd };
@@ -227,8 +226,7 @@ const Start = (() => {
     if (!cx.pcs.length) body = `<p class="cxt-none">${cx.ex ? '아직 실거래가 없는 단지입니다 (K-apt·청약홈 목록에서 보충).' : '2020년 이후 거래가 없습니다.'}</p>`;
     else if (st.tip === 'B') body = tableB(cx);
     else body = viewA(cx, tip.pc);
-    const inB = basket.some(b => b.id === cx.id);
-    const btns = `<div class="cxt-b"><button data-a="ol">경계 보기</button><button data-a="cx">단지 요약</button><button data-a="search">실거래</button><button data-a="trk">${tracked.has(cx.id) ? '⭐ 담김' : '☆ 시세트래킹'}</button><button data-a="cmp">${inB ? '비교에서 빼기' : '+ 비교 담기'}</button><button data-a="naver">네이버 부동산</button></div>`;
+    const btns = `<div class="cxt-b"><button data-a="ol">경계 보기</button><button data-a="cx">단지 요약</button><button data-a="search">실거래</button><button data-a="trk">${tracked.has(cx.id) ? '⭐ 담김' : '☆ 시세트래킹'}</button><button data-a="naver">네이버 부동산</button></div>`;
     t.innerHTML = head + body + (tipPin || sheet ? btns : `<div class="cxt-hint">누르면 고정·경계 보기 · ${st.tip === 'A' ? '← → 평형 바꾸기' : 'A/B 모양은 왼쪽 필터에서'}</div>`);
     t.className = 'cxtip' + (sheet ? ' sheet' : '') + (tipPin ? ' pin' : '') + (st.tip === 'B' ? ' wide' : '');
     t.hidden = false;
@@ -279,7 +277,6 @@ const Start = (() => {
     if (a === 'cx') { hideTip(); return CxView.open(`${cx.id}#${g}`); }
     if (a === 'naver') return LandLink.open(cx.sgg, cx.dong, cx.name);
     if (a === 'search') { hideTip(); App.showTab('search'); return Search.openComplex(ref); }
-    if (a === 'cmp') { toggleBasket(cx, g); return renderTip(); }
     if (a === 'trk') {
       if (!g) return U.toast('거래가 없어 평형을 정할 수 없습니다.');
       const n = Tracking.add([{ id: `${cx.id}#${g}`, code: cx.code, sido: cx.sido, sgg: cx.sgg, dong: cx.dong, jibun: cx.jibun, key: cx.key, name: cx.name, g, buildYear: cx.year }], TRK_FOLDER, true);
@@ -859,36 +856,6 @@ const Start = (() => {
     lySync(L.k, out);
   }
 
-  /* ═════════ 단지 비교 바구니 ═════════ */
-  function toggleBasket(cx, g) {
-    const i = basket.findIndex(b => b.id === cx.id);
-    if (i >= 0) basket.splice(i, 1);
-    else {
-      if (!g) return U.toast('거래가 없어 평형을 정할 수 없습니다.');
-      if (basket.length >= 4) return U.toast('단지 비교는 최대 4개까지입니다. 왼쪽 단지비교에서 하나를 빼 주세요.');
-      basket.push({ id: cx.id, code: cx.code, key: cx.key, g, name: nameOf(cx) });
-      U.toast(`${nameOf(cx)} ${CONFIG.toPyeong(g)}평을 비교에 담았습니다. (${basket.length}/4)`);
-    }
-    place(cx); sideState(); if (pop === 'cmp') renderPop();
-  }
-  async function sendCompare() {
-    if (!basket.length) return U.toast('담은 단지가 없습니다. 라벨 창의 [+ 비교 담기]로 담으세요.');
-    if (typeof Compare === 'undefined') return U.toast('단지 비교 탭을 찾지 못했습니다.');
-    const cur = Compare.getState(), n = (cur.slots || []).length || 4;
-    const slots = Array.from({ length: n }, (_, i) => { const s = cur.slots && cur.slots[i]; return s && s.key ? { code: s.code, key: s.key, g: s.g } : null; });
-    const add = basket.filter(b => !slots.some(s => s && s.code === b.code && s.key === b.key && +s.g === +b.g));
-    const empty = slots.map((s, i) => (s ? -1 : i)).filter(i => i >= 0);
-    let next;
-    if (add.length <= empty.length) { next = slots.slice(); add.forEach((b, i) => { next[empty[i]] = { code: b.code, key: b.key, g: String(b.g) }; }); }
-    else {
-      if (!confirm(`단지 비교의 빈 칸이 ${empty.length}개뿐입니다.\n지금 비교 중인 단지를 비우고, 담은 ${basket.length}개로 바꿀까요?`)) return;
-      next = basket.slice(0, n).map(b => ({ code: b.code, key: b.key, g: String(b.g) }));
-    }
-    hideTip(); App.showTab('compare');
-    await Compare.setState({ ...cur, slots: Array.from({ length: n }, (_, i) => next[i] || { code: '', key: '', g: '' }) });
-    U.toast(`단지 비교로 ${add.length}개를 보냈습니다.`);
-  }
-
   /* ═════════ 검색 ═════════ */
   async function goTo(x) {
     const id = `${x.code}|${x.key}`;
@@ -910,10 +877,9 @@ const Start = (() => {
     side.querySelector('[data-p="label"] small').textContent = st.mode === 'emph' ? '강조' : '기본';
     side.querySelector('[data-p="label"]').classList.toggle('on', st.mode === 'emph');
     side.querySelector('[data-p="trk"]').classList.toggle('on', !!st.trk);
-    side.querySelector('[data-p="cmp"] small').textContent = basket.length ? `${basket.length}/4` : '단지비교';
     side.querySelector('[data-p="filter"]').classList.toggle('on', !!(st.hh !== 300 || st.age || st.pys.length));
     side.querySelector('[data-p="filter"] small').textContent = [st.hh ? `${st.hh}↑` : '전체', st.age ? `${st.age}년↓` : ''].filter(Boolean).join(' ');   // 지금 적용 중인 값 요약
-    ['region', 'cmp', 'filter'].forEach(k => side.querySelector(`[data-p="${k}"]`).classList.toggle('open', pop === k));
+    ['region', 'filter'].forEach(k => side.querySelector(`[data-p="${k}"]`).classList.toggle('open', pop === k));
     side.querySelectorAll('[data-py]').forEach(c => { c.checked = st.pys.includes(c.dataset.py); });
   }
   function seg(name, vals, cur) {
@@ -936,11 +902,6 @@ const Start = (() => {
         <div class="st-gus">${subs.map(r => `<button data-go="${r[0]}" class="${st.codes.includes(r[0]) ? 'on' : ''}">${U.esc(r[2])}</button>`).join('')}</div>
         <div class="st-sub">불러온 지역 <small>(최대 ${MAX_REG}곳 · 지도를 옮기면 저절로 바뀜)</small></div>
         <div class="st-chips">${st.codes.map(c => { const r = regs.get(c); return r ? `<span class="hmchip">${U.esc(r[2])}<button data-rm="${c}" title="빼기">✕</button></span>` : ''; }).join('') || '<small class="hint">없음</small>'}</div>`;
-    } else if (pop === 'cmp') {
-      h = `<div class="st-ph"><b>단지비교</b><span class="grow"></span><button class="mini" data-close>✕</button></div>
-        <p class="hint">라벨을 누르고 창의 <b>[+ 비교 담기]</b>로 최대 4개까지 담은 뒤 보내세요.</p>
-        <ol class="st-bk">${basket.map((b, i) => `<li>${U.esc(b.name)} <small>${b.g}㎡ (${CONFIG.toPyeong(b.g)}평)</small><button class="mini" data-bk="${i}" title="빼기">✕</button></li>`).join('') || '<li class="hint">아직 담은 단지가 없습니다.</li>'}</ol>
-        <div class="st-row"><button class="primary" data-send ${basket.length ? '' : 'disabled'}>단지 비교로 보내기</button><button class="mini" data-bkclear ${basket.length ? '' : 'disabled'}>비우기</button></div>`;
     } else if (pop === 'filter') {
       h = `<div class="st-ph"><b>필터</b><span class="grow"></span><button class="mini" data-close>✕</button></div>
         <div class="st-sub">세대수</div>${seg('hh', [[0, '전체'], [200, '200↑'], [300, '300↑'], [500, '500↑'], [1000, '1,000↑']], st.hh)}
@@ -965,9 +926,6 @@ const Start = (() => {
     if ('me' in d) return myLocation(false);
     if (d.go) { goRegion(d.go); return renderPop(); }
     if (d.rm) { dropRegion(d.rm); save(); redraw(); return renderPop(); }
-    if (d.bk) { basket.splice(+d.bk, 1); redraw(); return renderPop(); }
-    if ('bkclear' in d) { basket = []; redraw(); return renderPop(); }
-    if ('send' in d) return sendCompare();
     if (d.py) {
       st.pys = PY_PICK.filter(x => (x === d.py ? !st.pys.includes(x) : st.pys.includes(x))); save(); redraw();
       if (tip) { tip.pc = focusPc(tip.cx); renderTip(); }
@@ -998,7 +956,6 @@ const Start = (() => {
         <button data-p="label" title="기본: 모든 단지 라벨 · 강조: 시세트래킹·랜드마크만 라벨, 나머지는 점"><span>🏷️</span>라벨<small>기본</small></button>
         <button data-p="trk" title="시세트래킹·랜드마크 단지만 보기"><span>⭐</span>트래킹</button>
         <button data-p="region" title="권역·시군구로 이동"><span>🗺️</span>지역</button>
-        <button data-p="cmp" title="담은 단지를 단지 비교 탭으로"><span>📊</span><small>단지비교</small></button>
         <button data-p="filter" title="세대수·연식·창 모양"><span>🔧</span>필터<small></small></button>
         <div class="st-py"><b>평형</b>${PY_PICK.map(p => `<label><input type="checkbox" data-py="${p}"> ${p}</label>`).join('')}</div>
       </div>
@@ -1067,7 +1024,7 @@ const Start = (() => {
   function fitHeight() {
     const w = $('stWrap'); if (!w || !visible()) return;
     const top = w.getBoundingClientRect().top + window.scrollY;
-    w.style.height = Math.max(420, window.innerHeight - top - 6 - (document.body.classList.contains('mnav-on') ? 70 : 0)) + 'px';
+    w.style.height = Math.max(420, window.innerHeight - top - 6 - (document.body.classList.contains('mnav-open') ? 70 : 0)) + 'px';
     if (map) map.relayout();
   }
 

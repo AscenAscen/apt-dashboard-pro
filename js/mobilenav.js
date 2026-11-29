@@ -5,7 +5,9 @@
      모드는 "아래 4칸에 무엇을 둘지"를 한 번에 바꾸는 묶음일 뿐, 모든 탭은 ☰ 전체 메뉴에서 열 수 있습니다.
    · 기존 탭 버튼(#tabs)은 그대로 두고(숨김), 탭을 열 때는 그 버튼을 대신 눌러 줍니다 → 기존 탭 코드는 건드리지 않음.
    · 제목(단지 아틀라스)을 누르면 홈. ☰ 안에 검색칸 · "하단 칸 바꾸기" · "예전 위쪽 탭으로 되돌리기".
-   · 저장: apt.mobnav.v1 (이 기기에만 — 자동 동기화 안 함)  { on: 1|0, mode, slots: { base:[4], analysis:[4], field:[4] } }
+   · 위쪽 모드 버튼은 하단 탭바 스위치도 됩니다: 처음엔 모두 회색 + 하단 탭바 숨김(지도가 넓음) →
+     모드 버튼을 누르면 그 버튼이 파랗게 켜지며 하단 4칸이 보이고, 파란 버튼을 다시 누르면 숨김. 다른 모드를 누르면 칸만 바뀜.
+   · 저장: apt.mobnav.v1 (이 기기에만 — 자동 동기화 안 함)  { on: 1|0, bar: 1|0(하단 바 보임), auto: 1|0(탭 고르면 자동 접기), mode, slots: { base:[4], analysis:[4], field:[4] } }
    · 되돌리기: ☰ 안의 단추 또는 [가이드·설정] 아래 "폰 하단 메뉴" 체크. 끄면 예전 위쪽 탭 줄이 다시 나옵니다.
    ───────────────────────────────────────────────────────── */
 const MobileNav = (() => {
@@ -37,7 +39,7 @@ const MobileNav = (() => {
     const v = Store.get(KEY, {}) || {};
     const slots = {};
     MODES.forEach(([m]) => { slots[m] = Array.isArray(v.slots && v.slots[m]) && v.slots[m].length ? v.slots[m].slice(0, 4) : DEF_SLOTS[m].slice(); });
-    st = { on: v.on === 0 ? 0 : 1, mode: MODES.some(x => x[0] === v.mode) ? v.mode : 'base', slots };
+    st = { on: v.on === 0 ? 0 : 1, bar: v.bar === 1 ? 1 : 0, auto: v.auto === 1 ? 1 : 0, mode: MODES.some(x => x[0] === v.mode) ? v.mode : 'base', slots };
   };
   const save = () => Store.set(KEY, st);
 
@@ -48,12 +50,22 @@ const MobileNav = (() => {
   const short = (id, nm) => SHORT[id] || String(nm || id).slice(0, 5);
   const icon = (id) => ICON[id] || '•';
   const active = () => st.on && MQ.matches;
+  const barOn = () => active() && !!st.bar;                 // 하단 탭바가 실제로 보이는 상태
+  /** 하단 바가 켜지고 꺼지면 지도 높이를 다시 맞춤 (지도 탭들이 resize를 듣고 있음) */
+  function refit() { try { window.dispatchEvent(new Event('resize')); } catch (e) { /* 무시 */ } }
+  function setBar(v) {
+    st.bar = v ? 1 : 0; save();
+    document.body.classList.toggle('mnav-open', barOn());
+    drawModes(); if (st.bar) drawBar();
+    refit(); setTimeout(refit, 80);
+  }
 
   function go(id) {
     const b = nav() && nav().querySelector(`button[data-tab="${CSS.escape(id)}"]`);
     if (!b) return;
     closeSheet();
     b.click();
+    if (st.auto && st.bar) setBar(false);                    // 옵션: 탭을 고르면 하단 바를 접음
     try { window.scrollTo(0, 0); } catch (e) { /* 무시 */ }
   }
 
@@ -87,12 +99,18 @@ const MobileNav = (() => {
     if (!m) {
       m = document.createElement('div'); m.id = 'mnavModes'; m.className = 'mnav-modes'; m.setAttribute('role', 'tablist');
       m.innerHTML = MODES.map(([k, t]) => `<button type="button" role="tab" data-m="${k}">${t}</button>`).join('');
-      m.addEventListener('click', (e) => { const t = e.target.closest('button[data-m]'); if (!t) return; st.mode = t.dataset.m; save(); drawModes(); drawBar(); });
+      m.addEventListener('click', (e) => {
+        const t = e.target.closest('button[data-m]'); if (!t) return;
+        const k = t.dataset.m;
+        if (!st.bar) { st.mode = k; drawBar(); setBar(true); }                // 숨겨진 상태: 누른 모드로 하단 바를 보임
+        else if (st.mode === k) setBar(false);                                // 켜진 모드를 다시 누름: 하단 바 숨김
+        else { st.mode = k; save(); drawModes(); drawBar(); }                 // 다른 모드: 칸만 바꿈
+      });
       const top = document.querySelector('header.top'); if (top && nav()) nav().after(m); else if (top) top.appendChild(m);
     }
     return m;
   }
-  function drawModes() { modes().querySelectorAll('button[data-m]').forEach(b => { const on = b.dataset.m === st.mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }); }
+  function drawModes() { modes().querySelectorAll('button[data-m]').forEach(b => { const on = !!st.bar && b.dataset.m === st.mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); }); }
 
   /* ── ☰ 전체 메뉴 시트 ── */
   function sheet() {
@@ -111,7 +129,9 @@ const MobileNav = (() => {
       });
       s.addEventListener('input', (e) => { if (e.target.id === 'mnavQ') { q = e.target.value; drawList(); } });
       s.addEventListener('change', (e) => {
-        const t = e.target; if (!t.dataset.slot) return;
+        const t = e.target;
+        if (t.id === 'mnavAuto') { st.auto = t.checked ? 1 : 0; save(); return; }
+        if (!t.dataset.slot) return;
         const [m, i] = t.dataset.slot.split(':'); st.slots[m][+i] = t.value; save(); drawBar();
       });
       document.body.appendChild(s);
@@ -145,6 +165,7 @@ const MobileNav = (() => {
       return;
     }
     body.innerHTML = `<input type="search" id="mnavQ" class="mnav-q" placeholder="메뉴 검색 (예: 임장, 비교, 공급)" autocomplete="off" value="${esc(q)}"><div id="mnavList"></div>` +
+      `<label class="inline mnav-auto"><input type="checkbox" id="mnavAuto"${st.auto ? ' checked' : ''}> 메뉴를 고르면 하단 바를 자동으로 접기</label>` +
       '<div class="mnav-acts"><button type="button" data-edit>⚙ 하단 칸 바꾸기</button><button type="button" data-off>예전 위쪽 탭으로 되돌리기</button></div>';
     drawList();
   }
@@ -165,8 +186,10 @@ const MobileNav = (() => {
   function apply() {
     const on = active();
     document.body.classList.toggle('mnav-on', on);
+    document.body.classList.toggle('mnav-open', barOn());
     chip().hidden = !(MQ.matches && !st.on);
     if (on) { drawModes(); drawBar(); } else closeSheet();
+    refit();
   }
 
   /* ── [가이드·설정] 아래 스위치 ── */
@@ -200,5 +223,5 @@ const MobileNav = (() => {
   }
 
   init();
-  return { init, open: openSheet, apply };
+  return { init, open: openSheet, apply, setBar };
 })();

@@ -4,7 +4,7 @@
 #tab-start { padding: 0 6px 6px; max-width: none; }
 .st-wrap { position: relative; height: calc(100vh - 120px); min-height: 420px; border-radius: 10px; overflow: hidden; background: var(--line); }
 .st-map { position: absolute; inset: 0; }
-.st-wrap { --st-bar: 56px; }      /* 휴대폰 아래 단추 줄이 차지하는 높이 (그 위에 뜨는 창·범례가 이만큼 띄움) */
+.st-wrap { --st-bar: 76px; }      /* 휴대폰 아래 단추 줄이 차지하는 높이 (그 위에 뜨는 창·범례가 이만큼 띄움) */
 
 /* 떠 있는 상자 공통 */
 .st-top, .st-side, .st-pop, .st-ol, .st-msg { position: absolute; z-index: 20; }
