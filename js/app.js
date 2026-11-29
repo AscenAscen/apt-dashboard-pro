@@ -37,6 +37,7 @@ const App = (() => {
     if (name === 'onepage' && typeof OnePage !== 'undefined') OnePage.open();      // 원페이지 탭 (js/onepage.js)
     if (name === 'cmp2' && typeof Cmp2 !== 'undefined') Cmp2.open();      // 비교 탭 (js/compare2.js)
     if (name === 'imjang') Imjang.open();
+    if (name === 'imjangmap' && typeof ImjangMap !== 'undefined') ImjangMap.open();      // 임장지도 탭 (js/imjangmap.js)
     if (name === 'guide') Guide.open();
     if (name === 'grouping') My.pivot();
     if (name === 'supplymap' && typeof SupplyMap !== 'undefined') SupplyMap.open();
