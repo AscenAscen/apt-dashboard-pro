@@ -564,7 +564,7 @@ const Cmp2 = (() => {
     if (row.type === 'input' || row.type === 'choice' || row.type === 'text') {
       const url = row.route ? routeUrl(c, x) : null;
       const kt = row.km && x.km[id] != null ? ` <span class="c2-kmtag">/ ${x.km[id].toFixed(1)}km</span>` : '';
-      const chips = row.type === 'choice' ? `<div class="c2-opts">${(row.opts && row.opts.length ? row.opts : DEF_OPTS).map(o => `<button class="mini${ov === o ? ' on' : ''}" data-pick="${esc(row.id)}" data-cid="${esc(id)}" data-val="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : '';
+      const chips = row.type === 'choice' ? `<div class="c2-opts" style="justify-content:flex-start">${(row.opts && row.opts.length ? row.opts : DEF_OPTS).map(o => `<button class="mini${ov === o ? ' on' : ''}" data-pick="${esc(row.id)}" data-cid="${esc(id)}" data-val="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : '';
       const fld = row.type === 'text' ? `<textarea class="c2-in c2-tx" rows="2" data-v="${esc(row.id)}" data-cid="${esc(id)}" placeholder="직접 입력 (Enter 로 줄바꿈)">${esc(ov || '')}</textarea>` : `<input class="c2-in" data-v="${esc(row.id)}" data-cid="${esc(id)}" value="${esc(ov || '')}" placeholder="직접 입력">`;
       return `${fld}${kt}${row.route ? (url ? ` <a class="btn mini" target="_blank" rel="noopener" href="${url}">🔗 길찾기</a>` : ' <small>(단지 위치를 찾으면 길찾기 버튼이 생깁니다)</small>') : ''}${ckb}${chips}`;
     }
@@ -634,7 +634,7 @@ const Cmp2 = (() => {
         if (n === 2) { const sg = symGet(r.id); if (sg === '=') return 'eq'; const w = sg === '>' || sg === '≥' ? 0 : sg === '<' || sg === '≤' ? 1 : -1; return w === i ? 'win' : ''; }
         return valOf(cid(items[i]), 'ck_' + r.id) ? 'win' : '';
       };
-      const cells = items.map((c, i) => { const w = winOf(i); return `<td class="c2-c"${w ? ` style="outline:3px solid ${w === 'win' ? '#12a150' : '#999'};outline-offset:-3px"` : ''}>${cellHtml(r, c, x)}</td>`; });
+      const cells = items.map((c, i) => { const w = winOf(i); return `<td class="c2-c" style="text-align:left${w ? `;outline:3px solid ${w === 'win' ? '#12a150' : '#999'};outline-offset:-3px` : ''}">${cellHtml(r, c, x)}</td>`; });
       return `<tr>${lead}${cells.map((t, i) => (i === 1 && sym ? `<td class="c2-sym"${cases ? ' style="min-width:96px;text-align:center"' : ''}><button data-sym="${esc(r.id)}"${cases ? ' style="font-size:44px;font-weight:800;line-height:1;padding:2px 14px"' : ''} title="누를 때마다 > ≥ = ≤ < 로 바뀝니다 (왼쪽 단지 기준)">${esc(symGet(r.id) || '·')}</button></td>` : '') + t).join('')}</tr>`;
     }).join('');
     const note = hasMid() ? `<tfoot><tr><td class="l" colspan="${cs + n + (sym ? 1 : 0)}" style="text-align:left"><small>${esc(MID_NOTE)}</small></td></tr></tfoot>` : '';
