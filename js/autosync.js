@@ -116,7 +116,9 @@ const AutoSync = (() => {
     const a = document.activeElement;
     return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.closest('#tab-tracking, #tab-yard, #tab-survey, #tab-onepage, #tab-cmp2, #tab-land');
   }
-  function applyLocal(m, msg) {
+  /** 받은 변경을 이 기기에 적용 — 안전 보관(js/safety.js)이 있으면 "급감 경고 배너"는 끄고(이미 확인을 거침) 보관·기록만 함 */
+  const applyLocal = (m, msg) => (typeof Safety !== 'undefined' && Safety.quiet ? Safety.quiet(() => applyLocalRaw(m, msg)) : applyLocalRaw(m, msg));
+  function applyLocalRaw(m, msg) {
     const cur = readLocal(), chg = (keys) => keys.some(k => !same(m[k], cur[k]));
     const put = (k) => { if (m[k] === undefined) Store.remove(k); else Store.set(k, m[k]); };
     let n = 0;
@@ -295,6 +297,7 @@ const AutoSync = (() => {
     m.innerHTML = `<div class="modalbox" style="width:min(560px,100%);max-height:90vh;overflow:auto">
       <div class="bar"><strong>☁ 자동 동기화 · 시세트래킹 + 1등뽑기 + 앞마당 + 랜드마크 + 임장지도</strong><span class="grow"></span><button id="asClose">닫기</button></div>
       <p id="asState" class="hint" style="margin:6px 0"></p>
+      <div class="bar" style="margin:4px 0"><button id="asSafe">🛟 안전 보관 (지워진 기록 되돌리기)</button></div>
       <div style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
         <div class="bar"><strong>Google 계정으로 동기화</strong><span class="hint" style="margin:0 0 0 6px">추천 · QR·토큰 필요 없음</span></div>
         <p id="asGState" class="hint" style="margin:6px 0"></p>
@@ -327,6 +330,7 @@ const AutoSync = (() => {
     document.body.appendChild(m);
     m.addEventListener('click', (e) => { if (e.target === m) m.hidden = true; });
     $('asClose').onclick = () => { m.hidden = true; };
+    $('asSafe').onclick = () => { m.hidden = true; if (typeof Safety !== 'undefined') Safety.open(); else U.toast('안전 보관 파일(js/safety.js)이 아직 올라가지 않았습니다.'); };
     $('asOn').onchange = () => { cfg.on = $('asOn').checked ? 1 : 0; saveCfg(); show(); if (cfg.on) sync(); };
     $('asNow').onclick = () => { if (!connected()) return U.toast(fbOn() ? '먼저 Google로 로그인해 주세요.' : '먼저 Google 로그인 또는 저장소·토큰을 설정해 주세요.'); sync(); };
     $('asGLogin').onclick = async () => {

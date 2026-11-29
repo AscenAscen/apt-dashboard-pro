@@ -1,0 +1,395 @@
+/* ─────────────────────────────────────────────────────────
+   safety.js — 🛟 안전 보관: 기록이 지워져도 되돌릴 수 있게 여러 겹으로 보관합니다.
+   ① 지우기 직전 자동 보관   덮어쓰기 불러오기·코드 가져오기·내려받기 같은 "지우는 동작"이 시작되기 직전에 전체 기록을 따로 복사해 둠
+   ② 매일 자동 보관 (7일)   앱을 처음 여는 날마다 한 장씩. 기록이 가장 많았던 시점도 따로 지켜 줌
+   ③ 급감 경고 + 변경 기록   랜드마크·트래킹 같은 중요한 기록이 갑자기 줄거나 0이 되면 바로 "되돌리기" 띄움. 언제·어떤 기능이 바꿨는지 기록
+   ④ PC 폴더 자동 파일 백업   (PC 크롬·엣지) 폴더를 한 번 정해 두면 하루 한 번 전체 백업 파일을 저장, 최근 10개 유지
+   ⑤ Google 일별 보관함      Google 로그인 동기화를 쓰는 중이면 하루 한 번 클라우드에도 보관 (최근 7일 + 가장 많았던 날)
+   · ①②③ 은 이 브라우저 안의 별도 보관함(IndexedDB 'apt-safety')에 저장 — 기존 기록(Store)과 따로라서 같이 지워지지 않음
+     (단, 브라우저의 "사이트 데이터 삭제"는 둘 다 지우므로 ④⑤ 가 필요)
+   · 모든 기록 저장(Store.set/remove)을 지켜보기만 하고 값은 바꾸지 않습니다. 이 파일이 없어도 다른 기능은 그대로 동작합니다.
+   · 화면: [가이드·설정] 탭 아래 "🛟 안전 보관" / ☁ 동기화 창의 [🛟 안전 보관] / 급감 경고 배너
+   ───────────────────────────────────────────────────────── */
+const Safety = (() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const SKIP = new Set(['apt.lastBackup', 'apt.lock', 'apt.saves.fallback', 'apt.sync.v1']);                 // 백업에 안 넣는 값 (vault.js 와 같음)
+  const NAMES = {
+    'apt.tracking.v1': ['시세트래킹 단지', '개'], 'apt.folders.v1': ['트래킹 폴더', '개'], 'apt.survey.v1': ['전수조사 값', '개'], 'apt.trkPins.v1': ['고정한 폴더', '개'],
+    'apt.land.v1': ['랜드마크 단지', '개'], 'apt.landMonths.v1': ['랜드마크 시세 달', '개'], 'apt.landboard.v1': ['랜드마크 판 설정', '개'],
+    'apt.yard.v1': ['1등뽑기 기록', '개'], 'apt.yardSurveys.v1': ['1등뽑기 조사', '개'], 'apt.yardPicks.v1': ['1등뽑기 선택', '개'], 'apt.yardmap.v1': ['앞마당 지역 판', '개'],
+    'apt.onepage.v1': ['원페이지 글', '개'], 'apt.cmp2.v1': ['비교 탭 기록', '개'], 'apt.labelEdits.v1': ['라벨 고친 이름', '개'], 'apt.labelPresets.v1': ['라벨 프리셋', '개'], 'apt.olFix.v1': ['단지 경계 고친 필지', '개'],
+    'apt.grouping.v1': ['시세그룹핑 표', '개'], 'apt.loc.v1': ['입지 메모', '개'], 'apt.imjang.v1': ['임장 기록', '개'], 'apt.my.v1': ['내 분석', '개'], 'apt.eval.v1': ['비교평가 기록', '개'], 'apt.evalTables.v1': ['비교평가 표', '개'],
+    'apt.alias.v1': ['단지 별칭', '개'], 'apt.pins.v1': ['고정 핀', '개'], 'apt.surveyMeta.v1': ['조사 이름·메모', '개'], 'apt.imjangMap.v1': ['임장지도 설정·선', '개'], 'apt.homePresets.v1': ['홈 프리셋', '개'],
+  };
+  const WATCH = new Set(Object.keys(NAMES));                                                               // 급감을 지켜볼 중요한 기록
+  const nm = (k) => (NAMES[k] ? NAMES[k][0] : k);
+  const unit = (k) => (NAMES[k] ? NAMES[k][1] : '개');
+  const cnt = (v) => (v == null ? 0 : Array.isArray(v) ? v.length : (typeof v === 'object') ? Object.keys(v).length : 1);
+  const scoreOf = (store) => { let n = 0; WATCH.forEach(k => { n += cnt(store[k]); }); return n; };
+  const day = (t) => { const d = new Date(t || Date.now()); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
+  const when = (t) => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const DAILY_KEEP = 7, EVENT_KEEP = 10, FILE_KEEP = 10, LOG_KEEP = 40, SHRINK = 0.5;
+  const FILE_RE = /^apt-atlas-autobackup_(\d{8})\.json$/;      // 파일 이름은 영문으로 (브라우저·운영체제에 따라 한글 이름이 막히는 경우 대비)
+  let quietN = 0, started = false, busyDaily = false, lastPre = 0, lastDropKey = '', lastDropAt = 0;
+
+  /* ═════════ 별도 보관함 (IndexedDB 'apt-safety') ═════════ */
+  let dbp = null;
+  function sdb() {
+    if (dbp) return dbp;
+    dbp = new Promise((res, rej) => {
+      try {
+        const r = indexedDB.open('apt-safety', 1);
+        r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('snap', { keyPath: 'id' }); d.createObjectStore('kv'); d.createObjectStore('log', { keyPath: 'id', autoIncrement: true }); };
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('blocked'));
+      } catch (e) { rej(e); }
+    });
+    dbp.catch(() => { dbp = null; });
+    return dbp;
+  }
+  const rq = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  /** fn(store) 는 rq(...) 같은 약속을 돌려줘야 함. 쓰기가 끝날 때까지 기다림 */
+  function tx(name, mode, fn) {
+    return sdb().then(d => new Promise((res, rej) => {
+      const t = d.transaction(name, mode); let out;
+      t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+      Promise.resolve(fn(t.objectStore(name))).then(v => { out = v; }, rej);
+    }));
+  }
+  const kvGet = (k, d) => tx('kv', 'readonly', s => rq(s.get(k))).then(v => (v === undefined ? d : v)).catch(() => d);
+  const kvSet = (k, v) => tx('kv', 'readwrite', s => rq(s.put(v, k))).catch(e => console.warn('안전 보관 저장 실패', e));
+
+  /* ═════════ 지금 기록을 한 벌로 모으기 ═════════ */
+  function gather() {
+    const store = {};
+    Store.keys().filter(k => !SKIP.has(k)).forEach(k => { const v = Store.get(k, undefined); if (v !== undefined) store[k] = v; });
+    return store;
+  }
+  const countsOf = (store) => { const o = {}; WATCH.forEach(k => { if (store[k] !== undefined) o[k] = cnt(store[k]); }); return o; };
+
+  /* ═════════ 변경 기록 ═════════ */
+  async function log(type, text, key) {
+    try {
+      await tx('log', 'readwrite', s => rq(s.add({ t: Date.now(), type, key: key || '', text })));
+      const keys = await tx('log', 'readonly', s => rq(s.getAllKeys()));
+      if (keys.length > LOG_KEEP) await tx('log', 'readwrite', s => Promise.all(keys.slice(0, keys.length - LOG_KEEP).map(k => rq(s.delete(k)))));
+    } catch (e) { /* 무시 */ }
+  }
+  const logs = () => tx('log', 'readonly', s => rq(s.getAll())).then(a => a.sort((x, y) => y.t - x.t)).catch(() => []);
+  /** 누가 바꿨는지 — 호출한 파일 이름을 스택에서 읽음 */
+  function who() {
+    const st = String(new Error().stack || ''), f = [];
+    for (const m of st.matchAll(/([\w.-]+\.js):(\d+)/g)) { if (!/^(safety|data)\.js$/.test(m[1]) && !f.includes(m[1])) f.push(m[1]); if (f.length >= 3) break; }
+    return f;
+  }
+  const WHAT = { 'vault.js': '백업·코드 불러오기', 'sync.js': 'GitHub 내려받기', 'autosync.js': '자동 동기화', 'land.js': '랜드마크 탭', 'tracking.js': '시세트래킹', 'landboard.js': '랜드마크 판', 'common.js': '공통 불러오기' };
+  const whoText = (f) => (f.length ? f.map(x => WHAT[x] || x).join(' ← ') : '알 수 없음');
+
+  /* ═════════ 보관함 읽고 쓰기 (이 브라우저) ═════════ */
+  async function index() { return (await kvGet('snapIndex', [])).slice().sort((a, b) => b.t - a.t); }
+  async function addSnap(kind, label, store, opts = {}) {
+    const t = Date.now(), id = kind === 'daily' ? 'd' + day(t) : `${kind[0]}${t}`;
+    const rec = { id, kind, t, day: day(t), label, store, score: scoreOf(store) };
+    const meta = { id, kind, t, label, score: rec.score, n: Object.keys(store).length, counts: countsOf(store) };
+    try {
+      await tx('snap', 'readwrite', s => rq(s.put(rec)));
+      let idx = (await index()).filter(x => x.id !== id); idx.push(meta);
+      /* 오래된 것 정리: 매일 7개 + 기록이 가장 많았던 날 1개 / 사고·수동 보관은 최근 10개 */
+      const daily = idx.filter(x => x.kind === 'daily').sort((a, b) => b.t - a.t), ev = idx.filter(x => x.kind !== 'daily').sort((a, b) => b.t - a.t);
+      const peak = daily.slice().sort((a, b) => b.score - a.score)[0];
+      const dropIds = [...daily.filter((x, i) => i >= DAILY_KEEP && x !== peak).map(x => x.id), ...ev.slice(EVENT_KEEP).map(x => x.id)];
+      if (dropIds.length) { await tx('snap', 'readwrite', s => Promise.all(dropIds.map(i => rq(s.delete(i))))); idx = idx.filter(x => !dropIds.includes(x.id)); }
+      await kvSet('snapIndex', idx);
+      return meta;
+    } catch (e) { console.warn('안전 보관 실패', e); return null; }
+  }
+  const getSnap = (id) => tx('snap', 'readonly', s => rq(s.get(id)));
+
+  /* ═════════ ① 지우기 직전 · ③ 급감 감시 (Store 를 지켜봄) ═════════ */
+  function preSnap(f) {
+    const now = Date.now(); if (now - lastPre < 60000) return;     // 1분에 한 번만 (연속으로 지울 때 첫 순간에 한 번)
+    lastPre = now;
+    const store = gather(); if (!Object.keys(store).length) return;
+    addSnap('pre', `지우기 직전 (${whoText(f)})`, store);
+    log('pre', `지우기 동작 직전 전체 보관 — ${whoText(f)}`);
+  }
+  function onDrop(key, prev, a, b, f) {
+    const now = Date.now();
+    if (key === lastDropKey && now - lastDropAt < 4000) return; lastDropKey = key; lastDropAt = now;
+    const label = `${nm(key)} ${a}${unit(key)} → ${b}${unit(key)} (${whoText(f)})`;
+    addSnap('drop', label, { [key]: prev });
+    log('drop', `급감: ${label}`, key);
+    if (!quietN) banner(`⚠ <b>${esc(nm(key))}</b>이(가) <b>${a}${unit(key)} → ${b}${unit(key)}</b>로 줄었습니다. <span class="sfsub">(${esc(whoText(f))})</span>`, [['되돌리기', () => restoreKeys({ [key]: prev }, [key], '급감 직전 값으로 되돌렸습니다.')], ['그대로 두기', null]]);
+  }
+  function check(key, next) {
+    const prev = Store.get(key, undefined), a = cnt(prev), b = cnt(next);
+    if (a >= 5 && (b === 0 || (a >= 10 && b < a * 0.3))) onDrop(key, prev, a, b, who());
+  }
+  function install() {
+    if (typeof Store === 'undefined' || Store.__safe) return;
+    const oSet = Store.set, oRem = Store.remove;
+    Store.set = function (key, value) { try { if (WATCH.has(key)) check(key, value); } catch (e) { console.warn(e); } return oSet.apply(Store, arguments); };
+    Store.remove = function (key) { try { if (String(key).startsWith('apt.') && !SKIP.has(key)) { const f = who(); preSnap(f); if (WATCH.has(key)) check(key, undefined); } } catch (e) { console.warn(e); } return oRem.apply(Store, arguments); };
+    Store.__safe = true;
+  }
+  /** fn 안에서 일어나는 변경은 경고 배너를 띄우지 않음 (이미 확인을 거친 동기화 등) — 보관·기록은 그대로 함 */
+  function quiet(fn) { quietN++; try { return fn(); } finally { quietN--; } }
+
+  /* ═════════ 되돌리기 (선택한 항목만) ═════════ */
+  async function restoreKeys(map, keys, msg) {
+    try { await addSnap('pre', '되돌리기 직전', gather()); } catch (e) { /* 무시 */ }
+    quiet(() => { keys.forEach(k => { if (map[k] === undefined) Store.remove(k); else Store.set(k, map[k]); }); });
+    log('restore', `되돌림: ${keys.map(nm).join(', ')}`);
+    toast(`${msg || '되돌렸습니다.'} 화면을 새로 고칩니다.`);
+    setTimeout(() => location.reload(), 1100);
+  }
+  const toast = (m) => { try { U.toast(m); } catch (e) { console.log(m); } };
+
+  /* ═════════ 배너 ═════════ */
+  function banner(html, actions) {
+    let b = $('sfBanner'); if (b) b.remove();
+    b = document.createElement('div'); b.id = 'sfBanner'; b.className = 'sf-banner';
+    b.innerHTML = `<div class="sf-bt">${html}</div><div class="sf-bb">${(actions || []).map((a, i) => `<button type="button" data-i="${i}" class="${i === 0 ? 'primary' : ''}">${esc(a[0])}</button>`).join('')}<button type="button" data-x aria-label="닫기">✕</button></div>`;
+    b.addEventListener('click', (e) => { const t = e.target.closest('button'); if (!t) return; if (t.dataset.i != null) { const f = actions[+t.dataset.i][1]; if (f) f(); } b.remove(); });
+    document.body.appendChild(b);
+    return b;
+  }
+
+  /* ═════════ ② 매일 자동 보관 + ④ 파일 + ⑤ 클라우드 ═════════ */
+  const opts = async () => Object.assign({ cloud: 1, file: 1 }, await kvGet('opts', {}));
+  async function dailyJob(force) {
+    if (busyDaily) return; busyDaily = true;
+    try {
+      const store = gather(), sc = scoreOf(store), base = await kvGet('baseScore', 0), today = day();
+      if (!Object.keys(store).length) return;
+      /* 평소보다 기록이 절반 넘게 줄어 있으면 자동 보관을 건너뜀 (좋은 보관본이 나쁜 것으로 밀려나지 않게) */
+      if (!force && base >= 20 && sc < base * SHRINK) {
+        if ((await kvGet('skipDay', '')) !== today) { await kvSet('skipDay', today); log('skip', `기록이 평소(${base})보다 크게 줄어(${sc}) 오늘 자동 보관을 건너뜀`); banner(`⚠ 기록이 평소보다 크게 줄어 있어요 (${sc} ← ${base}). 좋은 보관본을 지키려고 오늘 자동 보관은 건너뛰었습니다.`, [['보관본 보기', () => open()], ['닫기', null]]); }
+        return;
+      }
+      const o = await opts();
+      if (force || !(await index()).some(x => x.kind === 'daily' && x.day === today)) await addSnap(force ? 'manual' : 'daily', force ? '지금 보관(수동)' : '매일 자동 보관', store);
+      if (o.file && (force || (await kvGet('fileDay', '')) !== today)) { const r = await fileBackup(false).catch(() => null); if (r === true) await kvSet('fileDay', today); }
+      if (o.cloud && (force || (await kvGet('cloudDay', '')) !== today)) { const r = await cloudBackup(store).catch(e => { console.warn('클라우드 보관', e); return null; }); if (r) await kvSet('cloudDay', today); }
+      await kvSet('baseScore', sc);
+      await kvSet('lastDaily', Date.now());
+    } finally { busyDaily = false; }
+  }
+
+  /* ── ④ PC 폴더 파일 백업 (File System Access) ── */
+  const fsOk = () => typeof window.showDirectoryPicker === 'function';
+  async function dirHandle() { return fsOk() ? kvGet('dir', null) : null; }
+  async function dirPerm(h, ask) {
+    if (!h) return 'none';
+    try { let p = await h.queryPermission({ mode: 'readwrite' }); if (p !== 'granted' && ask) p = await h.requestPermission({ mode: 'readwrite' }); return p; } catch (e) { return 'denied'; }
+  }
+  async function pickDir() {
+    if (!fsOk()) return toast('이 브라우저는 폴더 자동 백업을 지원하지 않습니다. (PC 크롬·엣지에서 쓸 수 있어요)');
+    try {
+      const h = await window.showDirectoryPicker({ id: 'apt-backup', mode: 'readwrite', startIn: 'documents' });
+      await kvSet('dir', h); await kvSet('dirName', h.name); await kvSet('fileDay', '');
+      toast(`백업 폴더를 '${h.name}'(으)로 정했습니다. 바로 한 번 저장합니다.`);
+      await fileBackup(true).then(ok => ok && kvSet('fileDay', day()));
+    } catch (e) { if (e && e.name !== 'AbortError') toast('폴더를 정하지 못했습니다: ' + (e.message || e)); }
+    render();
+  }
+  async function clearDir() { await kvSet('dir', null); await kvSet('dirName', ''); render(); }
+  /** 오늘 백업 파일 저장. gesture=true(버튼 클릭)이면 권한을 물어볼 수 있음. 성공하면 true */
+  async function fileBackup(gesture) {
+    const h = await dirHandle(); if (!h) return false;
+    const p = await dirPerm(h, gesture);
+    if (p !== 'granted') {
+      if (!gesture && (await kvGet('permAsk', '')) !== day()) { await kvSet('permAsk', day()); banner('📁 오늘의 자동 백업을 저장하려면 폴더 접근을 한 번 허용해 주세요.', [['허용하고 저장', async () => { if (await fileBackup(true)) { await kvSet('fileDay', day()); toast('📁 오늘 백업을 폴더에 저장했습니다.'); } render(); }], ['나중에', null]]); }
+      return false;
+    }
+    const o = (typeof Vault !== 'undefined' && Vault.packFull) ? await Vault.packFull() : { type: 'apt-full', v: 1, savedAt: new Date().toISOString(), store: gather() };
+    const name = `apt-atlas-autobackup_${day()}.json`;
+    const fh = await h.getFileHandle(name, { create: true }), w = await fh.createWritable();
+    await w.write(new Blob([JSON.stringify(o)], { type: 'application/json' })); await w.close();
+    const old = []; for await (const [n] of h.entries()) if (FILE_RE.test(n)) old.push(n);        // 오래된 자동 백업 정리 (이 이름 규칙의 파일만)
+    old.sort().slice(0, Math.max(0, old.length - FILE_KEEP)).forEach(n => h.removeEntry(n).catch(() => {}));
+    await kvSet('lastFile', Date.now()); log('info', `폴더 백업 저장: ${name}`);
+    return true;
+  }
+
+  /* ── ⑤ Google 일별 보관함 ── */
+  const b64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  async function gz(text) {
+    if (!window.CompressionStream) return { gz: 0, t: text };
+    const cs = new CompressionStream('gzip'), w = cs.writable.getWriter(); w.write(new TextEncoder().encode(text)); w.close();
+    return { gz: 1, t: b64(await new Response(cs.readable).arrayBuffer()) };
+  }
+  async function ungz(t, isGz) {
+    if (!isGz) return t;
+    const bin = atob(t), u = Uint8Array.from(bin, c => c.charCodeAt(0)), ds = new DecompressionStream('gzip'), w = ds.writable.getWriter(); w.write(u); w.close();
+    return await new Response(ds.readable).text();
+  }
+  const cloudUser = async () => {
+    if (typeof FbSync === 'undefined' || !FbSync.configured() || !FbSync.bkList) return null;
+    if (!FbSync.current()) { try { await Promise.race([FbSync.load(), new Promise((_, r) => setTimeout(() => r(new Error('t')), 8000))]); } catch (e) { return null; } }
+    return FbSync.current() ? FbSync.user() : null;
+  };
+  async function cloudBackup(store) {
+    const u = await cloudUser(); if (!u) return false;
+    const items = await FbSync.bkList(u), today = day();
+    const text = JSON.stringify({ type: 'apt-safety', v: 1, savedAt: new Date().toISOString(), store });
+    const z = await gz(text);
+    const entry = { day: today, t: Date.now(), score: scoreOf(store), gz: z.gz, len: z.t.length, device: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? '휴대폰' : 'PC' };
+    let next = items.filter(x => x.day !== today).concat([entry]).sort((a, b) => b.day.localeCompare(a.day));
+    const peak = next.slice().sort((a, b) => b.score - a.score)[0];
+    const keep = next.filter((x, i) => i < DAILY_KEEP || x === peak), drop = items.filter(x => !keep.some(k => k.day === x.day) || x.day === today);
+    await FbSync.bkPut(u, today, z.t, keep, drop);
+    log('info', `클라우드 보관 완료 (${today}, ${Math.round(z.t.length / 1024)}KB)`);
+    return true;
+  }
+  async function cloudList() { const u = await cloudUser(); return u ? FbSync.bkList(u) : null; }
+  async function cloudLoad(dayId) {
+    const u = await cloudUser(); if (!u) throw new Error('Google 로그인이 필요합니다.');
+    const items = await FbSync.bkList(u), it = items.find(x => x.day === dayId); if (!it) throw new Error('그 날짜의 보관본이 없습니다.');
+    const t = await FbSync.bkGet(u, dayId, it.len), obj = JSON.parse(await ungz(t, it.gz));
+    if (!obj || !obj.store) throw new Error('보관본 형식이 다릅니다.');
+    return obj.store;
+  }
+
+  /* ═════════ 화면: 🛟 안전 보관 창 ═════════ */
+  let view = null;         // 항목별 복구 화면 { title, store, from }
+  function css() {
+    if ($('sfCss')) return;
+    const s = document.createElement('style'); s.id = 'sfCss';
+    s.textContent = `
+.sf-banner{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:6000;max-width:min(94vw,640px);display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:14px;background:#7c2d12;color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.45);font-size:13.5px;line-height:1.45}
+.sf-banner .sf-bt{flex:1 1 220px}.sf-banner .sfsub{opacity:.8;font-size:12px}.sf-bb{display:flex;gap:6px;flex:none}
+.sf-banner button{min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;font-weight:700}
+.sf-banner button.primary{background:#fff;color:#7c2d12;border-color:#fff}
+#sfModal .sfbox{width:min(720px,100%);max-height:92vh;overflow:auto}
+#sfModal .sfsec{margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+#sfModal table{width:100%;border-collapse:collapse;font-size:13px}#sfModal td,#sfModal th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
+#sfModal td.n,#sfModal th.n{text-align:right;font-variant-numeric:tabular-nums}
+#sfModal .sfrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+#sfModal .down{color:#f87171;font-weight:700}
+`;
+    document.head.appendChild(s);
+  }
+  function modal() {
+    let m = $('sfModal'); if (m) return m;
+    css();
+    m = document.createElement('div'); m.className = 'modal'; m.id = 'sfModal'; m.hidden = true;
+    m.addEventListener('click', onClick);
+    document.body.appendChild(m);
+    return m;
+  }
+  async function open() { const m = modal(); m.hidden = false; view = null; await render(); }
+  async function render() {
+    const m = $('sfModal'); if (!m || m.hidden) return;
+    if (view) return renderView(m);
+    const [idx, lg, o, dn, lf, ld, lc] = await Promise.all([index(), logs(), opts(), kvGet('dirName', ''), kvGet('lastFile', 0), kvGet('lastDaily', 0), kvGet('cloudDay', '')]);
+    const h = await dirHandle(), perm = h ? await dirPerm(h, false) : 'none';
+    const cur = countsOf(gather());
+    const snapRows = (list) => list.map(x => `<tr><td>${esc(when(x.t))}</td><td>${esc(x.label)}</td><td class="n">${x.counts && x.counts['apt.land.v1'] != null ? '랜드마크 ' + x.counts['apt.land.v1'] : ''}${x.counts && x.counts['apt.tracking.v1'] != null ? ' · 트래킹 ' + x.counts['apt.tracking.v1'] : ''}</td><td><button class="mini" data-open-local="${esc(x.id)}">열기</button></td></tr>`).join('');
+    const ev = idx.filter(x => x.kind !== 'daily'), dl = idx.filter(x => x.kind === 'daily');
+    m.innerHTML = `<div class="modalbox sfbox">
+      <div class="bar"><strong>🛟 안전 보관</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:6px 0">기록이 지워져도 되돌릴 수 있게 여러 겹으로 보관합니다. 마지막 자동 보관: <b>${ld ? esc(when(ld)) : '아직 없음'}</b> · 지금 랜드마크 <b>${cur['apt.land.v1'] ?? 0}</b>개 · 트래킹 <b>${cur['apt.tracking.v1'] ?? 0}</b>개</p>
+      <div class="sfrow"><button class="primary" data-now>지금 보관하기</button><span class="hint" style="margin:0">(오늘 자동 보관과 별개로, 지금 상태를 기준으로 다시 저장 — 폴더·클라우드에도 올림)</span></div>
+
+      <div class="sfsec"><b>① 이 브라우저 안 보관본</b> <span class="hint" style="margin:0">— 매일 자동 ${DAILY_KEEP}일 + 가장 기록이 많았던 날 / 지우기 직전·급감 때 자동</span>
+        ${ev.length ? `<div class="hint" style="margin:8px 0 2px"><b>사고 직전 · 급감 · 수동</b></div><table>${snapRows(ev)}</table>` : ''}
+        ${dl.length ? `<div class="hint" style="margin:8px 0 2px"><b>매일 자동</b></div><table>${snapRows(dl)}</table>` : '<p class="hint">아직 보관본이 없습니다. 오늘 안에 자동으로 만들어져요.</p>'}
+      </div>
+
+      <div class="sfsec"><b>② PC 폴더에 자동 파일 백업</b> <span class="hint" style="margin:0">— 브라우저 밖이라 "사이트 데이터 삭제"에도 안전</span>
+        ${fsOk() ? `<p class="hint" style="margin:6px 0">${h ? `백업 폴더: <b>${esc(dn || h.name)}</b> · ${perm === 'granted' ? '접근 허용됨' : '<span class="warn">접근 허용이 필요합니다</span>'} · 마지막 저장 ${lf ? esc(when(lf)) : '아직 없음'}` : '아직 폴더를 정하지 않았습니다. 폴더를 한 번 정하면 하루 한 번 자동으로 저장합니다. (최근 ' + FILE_KEEP + '개만 남김)'}</p>
+          <div class="sfrow"><button class="primary" data-pick>${h ? '폴더 바꾸기' : '폴더 정하기'}</button>${h ? '<button data-filenow>지금 저장</button><button data-cleardir>해제</button>' : ''}<label class="inline"><input type="checkbox" data-opt="file" ${o.file ? 'checked' : ''}> 자동 저장 켜기</label></div>`
+        : '<p class="hint">이 기기(브라우저)는 폴더 자동 저장을 지원하지 않습니다. PC 크롬·엣지에서 쓸 수 있어요. 폰에서는 ③ 클라우드 보관이 대신합니다.</p>'}
+      </div>
+
+      <div class="sfsec"><b>③ Google 클라우드 일별 보관</b> <span class="hint" style="margin:0">— PC·폰이 둘 다 지워져도 되살릴 수 있음 (최근 ${DAILY_KEEP}일 + 가장 많았던 날)</span>
+        <div class="sfrow"><label class="inline"><input type="checkbox" data-opt="cloud" ${o.cloud ? 'checked' : ''}> 자동 보관 켜기</label><button data-cloudlist>보관본 보기</button><span class="hint" style="margin:0">마지막 업로드: ${lc ? esc(lc) : '아직 없음'}</span></div>
+        <div id="sfCloud"></div>
+        <p class="hint" style="margin:6px 0 0">Google 로그인 동기화를 쓰는 기기에서만 올라가요. (☁ 단추 → Google로 로그인)</p>
+      </div>
+
+      <div class="sfsec"><b>④ 변경 기록</b> <span class="hint" style="margin:0">— 중요한 기록이 줄어든 일과 자동 보관 내역 (최근 ${LOG_KEEP}건)</span>
+        ${lg.length ? `<table>${lg.slice(0, 20).map(x => `<tr><td>${esc(when(x.t))}</td><td>${x.type === 'drop' ? '<span class="down">급감</span>' : x.type === 'skip' ? '건너뜀' : x.type === 'restore' ? '되돌림' : x.type === 'pre' ? '직전보관' : '기록'}</td><td>${esc(x.text)}</td></tr>`).join('')}</table>` : '<p class="hint">아직 없습니다.</p>'}
+      </div>
+    </div>`;
+  }
+  function rowsFor(store) {
+    const cur = countsOf(gather()), snap = countsOf(store), keys = [...new Set([...WATCH].filter(k => cur[k] != null || snap[k] != null))];
+    return keys.map(k => ({ k, cur: cur[k] ?? 0, snap: snap[k] ?? 0 })).sort((a, b) => (b.snap - b.cur) - (a.snap - a.cur) || a.k.localeCompare(b.k));
+  }
+  function renderView(m) {
+    const rows = rowsFor(view.store);
+    m.innerHTML = `<div class="modalbox sfbox">
+      <div class="bar"><strong>🛟 ${esc(view.title)}</strong><span class="grow"></span><button data-back>← 목록</button><button data-close>닫기</button></div>
+      <p class="hint" style="margin:6px 0">되돌릴 항목을 고르세요. 처음엔 "보관본이 지금보다 많은 항목"에 체크되어 있어요. 되돌리면 <b>선택한 항목만</b> 보관본 값으로 바뀌고(그 항목의 지금 값은 사라지니 먼저 자동으로 보관해 둡니다) 화면이 새로 고쳐집니다.</p>
+      <table><tr><th></th><th>항목</th><th class="n">지금</th><th class="n">보관본</th></tr>
+        ${rows.map(r => `<tr><td><input type="checkbox" data-k="${esc(r.k)}" ${r.snap > r.cur ? 'checked' : ''}></td><td>${esc(nm(r.k))}</td><td class="n">${r.cur}</td><td class="n ${r.snap > r.cur ? 'down' : ''}">${r.snap}</td></tr>`).join('')}</table>
+      <div class="sfrow"><button class="primary" data-restore>체크한 항목 되돌리기</button><button data-restoreall>이 시점의 모든 항목으로 되돌리기(통째로)</button></div>
+    </div>`;
+  }
+  async function onClick(e) {
+    const m = $('sfModal'), t = e.target;
+    if (t === m || t.closest('[data-close]')) { m.hidden = true; return; }
+    const b = t.closest('button, input'); if (!b) return;
+    const d = b.dataset;
+    try {
+      if ('back' in d) { view = null; return render(); }
+      if (d.openLocal) { const s = await getSnap(d.openLocal); if (!s) return toast('보관본을 찾지 못했습니다.'); view = { title: `${when(s.t)} · ${s.label}`, store: s.store }; return render(); }
+      if (d.openCloud) { toast('클라우드에서 불러오는 중…'); const st = await cloudLoad(d.openCloud); view = { title: `클라우드 ${d.openCloud}`, store: st }; return render(); }
+      if ('now' in d) { b.disabled = true; await dailyJob(true); toast('🛟 지금 상태를 보관했습니다.'); return render(); }
+      if ('pick' in d) return pickDir();
+      if ('filenow' in d) { const ok = await fileBackup(true); toast(ok ? '📁 폴더에 저장했습니다.' : '저장하지 못했습니다. 폴더 접근을 허용했는지 확인하세요.'); return render(); }
+      if ('cleardir' in d) return clearDir();
+      if (d.opt) { const o = await opts(); o[d.opt] = b.checked ? 1 : 0; await kvSet('opts', o); return; }
+      if ('cloudlist' in d) {
+        const box = $('sfCloud'); box.innerHTML = '<p class="hint">불러오는 중…</p>';
+        const items = await cloudList();
+        box.innerHTML = items == null ? '<p class="hint warn">Google 로그인이 필요합니다. (☁ 단추 → Google로 로그인)</p>'
+          : !items.length ? '<p class="hint">아직 올라간 보관본이 없습니다. [지금 보관하기]를 눌러 보세요.</p>'
+          : `<table>${items.map(x => `<tr><td>${esc(x.day.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'))}</td><td>${esc(x.device || '')}</td><td class="n">기록 ${x.score}</td><td class="n">${Math.round((x.len || 0) / 1024)}KB</td><td><button class="mini" data-open-cloud="${esc(x.day)}">열기</button></td></tr>`).join('')}</table>`;
+        return;
+      }
+      if ('restore' in d) {
+        const keys = [...m.querySelectorAll('input[data-k]:checked')].map(x => x.dataset.k);
+        if (!keys.length) return toast('되돌릴 항목을 체크해 주세요.');
+        if (!confirm(`${keys.map(nm).join(', ')}\n\n선택한 ${keys.length}개 항목을 이 보관본 값으로 되돌릴까요?\n(지금 값은 먼저 자동 보관됩니다)`)) return;
+        return restoreKeys(view.store, keys, '선택한 항목을 되돌렸습니다.');
+      }
+      if ('restoreall' in d) {
+        const keys = Object.keys(view.store).filter(k => !SKIP.has(k));
+        if (!confirm(`이 시점의 모든 항목(${keys.length}개)을 보관본 값으로 되돌릴까요?\n보관본에 없는 항목은 그대로 두고, 지금 값은 먼저 자동 보관됩니다.`)) return;
+        return restoreKeys(view.store, keys, '이 시점으로 되돌렸습니다.');
+      }
+    } catch (err) { console.error(err); toast('실패: ' + (err.message || err)); }
+  }
+
+  /* ═════════ [가이드·설정] 탭 패널 ═════════ */
+  function guidePanel() {
+    const tab = $('tab-guide'); if (!tab || $('sfGuide')) return;
+    const s = document.createElement('section'); s.className = 'panel'; s.id = 'sfGuide';
+    s.innerHTML = '<div class="bar"><strong>🛟 안전 보관</strong><span class="grow"></span><button id="sfOpen" class="primary">열기</button></div>' +
+      '<p class="hint" style="margin:6px 0 0">기록이 지워져도 되돌릴 수 있게 자동으로 보관합니다 — 지우기 직전 · 매일 7일 · 중요한 기록이 갑자기 줄면 경고 · PC 폴더 파일 백업 · Google 일별 보관. 여기서 보관본을 열어 <b>항목별로 되돌릴</b> 수 있어요.</p>';
+    tab.appendChild(s); $('sfOpen').onclick = open;
+  }
+
+  /* ═════════ 시작 ═════════ */
+  async function askFolderOnce() {
+    if (!fsOk() || await dirHandle()) return;
+    const last = await kvGet('dirAsk', 0); if (Date.now() - last < 3 * 864e5) return;
+    await kvSet('dirAsk', Date.now());
+    banner('📁 PC 폴더에 매일 자동 백업을 만들어 두면 훨씬 안전해요. 폴더를 한 번만 정해 주세요.', [['폴더 정하기', () => pickDir()], ['나중에', null]]);
+  }
+  async function init() {
+    if (started) return; started = true;
+    css(); guidePanel();
+    const run = async () => { try { await dailyJob(false); } catch (e) { console.warn('안전 보관', e); } };
+    setTimeout(async () => { await run(); if (!(await index()).some(x => x.kind === 'daily') ) return; setTimeout(askFolderOnce, 4000); }, 6000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(run, 1500); });
+    setInterval(() => { if (document.visibilityState === 'visible') run(); }, 30 * 60000);
+  }
+
+  install();                        // 이 파일이 읽히는 순간부터 지켜보기 시작
+  if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
+  return { open, init, quiet, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
+})();

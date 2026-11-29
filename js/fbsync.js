@@ -4,6 +4,7 @@
    · 저장 위치: users/{내 계정 id}/autosync/  (meta 1개 + 조각 문서 c0, c1, …)
      - 기록 전체를 JSON 글자로 만든 뒤 25만 글자씩 잘라 조각 문서에 담음 (문서 1개 용량 한계 1MB 때문)
      - meta 의 ver(올릴 때마다 +1)로 "다른 기기가 방금 올렸는지" 확인 (트랜잭션)
+   · 일별 보관함(js/safety.js)도 같은 autosync 폴더 안에 둠: bkindex(목록) + bk날짜c번호(조각) — 보안 규칙을 따로 고칠 필요 없음
    · Firebase 라이브러리는 Google 로그인 동기화를 쓸 때만 그때 내려받습니다 (다른 때는 느려지지 않음).
    ───────────────────────────────────────────────────────── */
 const FbSync = (() => {
@@ -99,5 +100,31 @@ const FbSync = (() => {
     });
   }
 
-  return { configured, load, user, current, signIn, signOut, get, put, setOnChange, sleep };
+  /* ── 일별 보관함 (js/safety.js) — 같은 autosync 폴더 안: bkindex(목록 1개) + bk{날짜}c{번호}(조각 문서) ── */
+  const bkId = (day, i) => `bk${day}c${i}`;
+  const bkN = (len) => Math.max(1, Math.ceil((len || 0) / CHUNK));
+  /** 올라가 있는 보관본 목록 [{ day, t, score, gz, len, device }] */
+  function bkList(u) { return wrap(async () => { const s = await col(u).doc('bkindex').get(); return s.exists ? (s.data().items || []) : []; }); }
+  /** 한 날짜의 보관본 글자 (len = 목록에 적힌 길이) */
+  function bkGet(u, day, len) {
+    return wrap(async () => {
+      const c = col(u), snaps = await Promise.all(Array.from({ length: bkN(len) }, (_, i) => c.doc(bkId(day, i)).get()));
+      if (snaps.some(s => !s.exists)) throw new Error('보관본 조각이 빠져 있습니다.');
+      return snaps.map(s => s.data().t).join('');
+    });
+  }
+  /** 보관본 올리기: 새 조각 → 새 목록(items) → 오래된 것(drop) 지우기 순서 (도중에 끊겨도 옛 보관본은 남음) */
+  function bkPut(u, day, text, items, drop) {
+    return wrap(async () => {
+      const c = col(u), parts = [];
+      for (let i = 0; i < text.length; i += CHUNK) parts.push(text.slice(i, i + CHUNK));
+      for (let i = 0; i < parts.length; i += 20) { const b = db.batch(); parts.slice(i, i + 20).forEach((t, j) => b.set(c.doc(bkId(day, i + j)), { day, i: i + j, t })); await b.commit(); }
+      await c.doc('bkindex').set({ items, savedAt: new Date().toISOString() });
+      const dels = [];
+      (drop || []).forEach(x => { for (let i = x.day === day ? parts.length : 0; i < bkN(x.len); i++) dels.push(c.doc(bkId(x.day, i))); });
+      for (let i = 0; i < dels.length; i += 400) { const b = db.batch(); dels.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
+    });
+  }
+
+  return { configured, load, user, current, signIn, signOut, get, put, setOnChange, sleep, bkList, bkGet, bkPut };
 })();
