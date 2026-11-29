@@ -87,7 +87,16 @@ const LandBoard = (() => {
   .lbbands { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; }
   .lbbands input { width: 62px; }
   .lbbands .sw { display: inline-block; width: 14px; height: 14px; border: 1px solid #888; vertical-align: -2px; margin-right: 3px; }
-  #lbCell tr[data-id] { cursor: pointer; }`;
+  #lbCell tr[data-id] { cursor: pointer; }
+  .lbwrap { -webkit-overflow-scrolling: touch; }
+  @media (max-width: 760px) {
+    .lbwrap { max-height: 78vh; }
+    .lbwrap .bhead { flex-direction: column; align-items: flex-start; gap: 4px; margin: 10px 10px 8px; padding: 8px 10px; min-width: 0; }
+    .lbwrap .bhead b { flex: none; width: 100%; font-size: 17px; text-align: left; letter-spacing: 0; white-space: nowrap; }
+    .lbwrap .bhead small { white-space: normal; font-size: 11.5px; line-height: 1.4; }
+    .lbwrap .legend { margin: 0 10px 8px; }
+    .lbwrap .grid { margin: 0 10px; }
+  }`;
 
   const eok = (v) => String(+(v / 10000).toFixed(2));
   const pyeong = (g) => CONFIG.toPyeong(g) + '평';
@@ -185,6 +194,7 @@ const LandBoard = (() => {
     $('lbZoomIn').onclick = () => setZoom(zoom + 0.1);
     $('lbZoomOut').onclick = () => setZoom(zoom - 0.1);
     $('lbMetro').classList.add('primary');
+    if (window.innerWidth <= 760) { zoom = 0.8; $('lbZoomTxt').textContent = '80%'; }          // 휴대폰은 처음부터 조금 작게 (＋ − 로 조절)
   }
 
   /** list = Land.all() (모든 등급). 이 중 S 만 판에 올립니다.  opts.onPick(랜드마크) = 칸·줄을 눌렀을 때,  opts.info(랜드마크) = Real 요약 */
