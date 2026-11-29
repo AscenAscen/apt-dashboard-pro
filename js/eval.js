@@ -61,33 +61,14 @@ const Eval = (() => {
 
   /* ── 교통: 체크해서 더하는 다른 역 (수도권 기준만 · 직접 입력 + 길찾기 링크, 카카오 계산 호출 없음) ──
      체크 상태는 이 화면에서만 기억합니다 (저장 안 함).  입력한 분·환승은 단지별 apt.loc.v1 (tr_min_st_역이름) 에 저장됩니다. */
-  const EXTRA_ST = [
-    { name: '시청역', lat: 37.565715, lng: 126.977088 }, { name: '여의도역', lat: 37.521624, lng: 126.924191 },
-    { name: '가디역', q: '가산디지털단지역' }, { name: '구디역', q: '구로디지털단지역' },
-    { name: 'DMC역', lat: 37.577475, lng: 126.900187 }, { name: '판교역', lat: 37.394761, lng: 127.111217 },
-    { name: '마곡나루역', q: '마곡나루역' },
-  ];
-  const stSel = new Set(), stMemo = new Map();
+  const stSel = new Set();
   let curSt = [];                                                        // 지금 그리는 표에 넣을 다른 역 [{ name, lat, lng }]
-  async function stPoint(st) {                                           // 좌표가 없는 역은 카카오 검색으로 한 번만 찾음 (이번 접속 동안만 기억)
-    if (st.lat != null) return { lat: st.lat, lng: st.lng };
-    if (stMemo.has(st.q)) return stMemo.get(st.q);
-    if (!KMap.ready()) return null;
-    try {
-      await KMap.load();
-      const S = kakao.maps.services;
-      const p = await new Promise(res => new S.Places().keywordSearch(st.q, (r, t) => res(t === S.Status.OK && r.length ? { lat: +r[0].y, lng: +r[0].x } : null)));
-      if (p) stMemo.set(st.q, p);
-      return p;
-    } catch (e) { return null; }
-  }
   function stBox(mode, n) {
     let b = $('evStn');
     if (!b) { b = document.createElement('section'); b.id = 'evStn'; b.className = 'panel'; const w = $('evTable').closest('.panel'); w.parentNode.insertBefore(b, w);
       b.onchange = (e) => { const t = e.target; if (!t.dataset.st) return; if (t.checked) stSel.add(t.dataset.st); else stSel.delete(t.dataset.st); draw(); }; }
     b.hidden = !(mode === 'metro' && n > 0);
-    if (!b.hidden) b.innerHTML = `<b>🚇 교통에 더할 역</b> <span class="hint" style="margin:0">체크한 역만 줄이 생깁니다. 분·환승은 직접 적고 🔗로 카카오맵 길찾기를 엽니다.</span><div class="chks">` +
-      EXTRA_ST.map(st => `<label class="chk"><input type="checkbox" data-st="${esc(st.name)}" ${stSel.has(st.name) ? 'checked' : ''}> ${esc(st.name)}</label>`).join('') + '</div>';
+    if (!b.hidden) b.innerHTML = Loc.stBoxHtml(stSel);
     return b;
   }
 
@@ -166,7 +147,7 @@ const Eval = (() => {
     const ready = KMap.ready();
     const autos = await Promise.all(cols.map(c => (ready ? autoOf(c).catch(() => null) : Promise.resolve(null))));
     const areas = await Promise.all(cols.map(c => Finder.areas(c.code, c.key).catch(() => ({ html: '' }))));
-    curSt = mode === 'metro' ? await Promise.all(EXTRA_ST.filter(st => stSel.has(st.name)).map(async st => ({ name: st.name, ...(await stPoint(st) || {}) }))) : [];
+    curSt = mode === 'metro' ? await Loc.stations(stSel) : [];
     if (my !== seq) return;
 
     const rows = [...ROWS, ...s.custom.map(c => ({ k: c.k, kind: 'input', scope: c.scope, label: c.label, ph: '' }))]

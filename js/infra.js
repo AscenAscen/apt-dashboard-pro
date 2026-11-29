@@ -2,13 +2,27 @@
    infra.js — [입지 분석] 탭 (카카오맵)
    ① 반경 500m·1km 인프라 개수   ② 3대 업무지구 직선거리
    ③ 지도 + 로드뷰 나란히 보기    ④ 가장 가까운 초등학교 연결
-   + 입지 정리표(교통·학군·환경·호재, js/locinfo.js) — 단지 비교 탭과 같은 표, 직접 입력 값 공유
+   + 입지 정리표(위치·교통·학군·환경·호재, js/locinfo.js) · 교통에 더할 역 체크(시청·여의도·가디·구디·DMC·판교·마곡나루) — 단지 비교 탭과 같은 표, 직접 입력 값 공유
    항목·기준점은 js/config.js 의 INFRA, HUBS 에서 바꿉니다.
    ───────────────────────────────────────────────────────── */
 const Infra = (() => {
   const $ = (id) => document.getElementById(id);
   let regions = [], idx = { c: {} };
   let map = null, rv = null, rvClient = null, shapes = [], cur = null, hybrid = false, rvLayer = false, seq = 0;
+
+  /** 입지 정리표 + 교통에 더할 역 체크 줄 (체크 상태는 이 화면에서만 기억, 저장 안 함) */
+  const stSel = new Set();
+  async function fillLoc(r) {
+    let b = $('inStn');
+    if (!b) {
+      b = document.createElement('div'); b.id = 'inStn'; b.style.margin = '6px 0';
+      const w = $('inLoc').closest('.tablewrap'); w.parentNode.insertBefore(b, w);
+      b.onchange = (e) => { const t = e.target; if (!t.dataset.st) return; if (t.checked) stSel.add(t.dataset.st); else stSel.delete(t.dataset.st); if (cur && cur.r) fillLoc(cur.r); };
+    }
+    b.innerHTML = Loc.stBoxHtml(stSel);
+    const extra = await Loc.stations(stSel);
+    Loc.fill($('inLoc'), [{ r, title: r.name }], undefined, { stations: extra });
+  }
 
   async function init() {
     if (document.getElementById('inMap')) LabelKit.mount('infra', { el: document.getElementById('inMap') });     // 🏷 라벨: 크기·글자·글꼴
@@ -95,7 +109,7 @@ const Infra = (() => {
       }
       cur = { r, pos, infra: [], school: null };
       road(pos);
-      Loc.fill($('inLoc'), [{ r, title: r.name }]);      // 입지 정리표 (교통·학군·환경·호재) — 직접 입력 칸 포함
+      fillLoc(r);                                        // 입지 정리표 (위치·교통·학군·환경·호재) — 직접 입력 칸 포함
 
       // ① 인프라: 항목마다 500m·1km 두 번 검색
       const rows = [];

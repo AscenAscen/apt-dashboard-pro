@@ -95,6 +95,36 @@ const Loc = (() => {
   }
   SchoolKit.onLoad(() => { try { refreshAll(); } catch (e) { console.error(e); } });
 
+  /* ── 교통에 더할 다른 역 (비교 평가 · 입지 분석 탭 공용: 체크한 역만 직접 입력 줄 + 길찾기 링크, 카카오 계산 호출 없음) ──
+     좌표가 없는 역은 카카오 검색으로 한 번만 찾음 (이번 접속 동안만 기억, 저장 안 함) */
+  const EXTRA_ST = [
+    { name: '시청역', lat: 37.565715, lng: 126.977088 }, { name: '여의도역', lat: 37.521624, lng: 126.924191 },
+    { name: '가디역', q: '가산디지털단지역' }, { name: '구디역', q: '구로디지털단지역' },
+    { name: 'DMC역', lat: 37.577475, lng: 126.900187 }, { name: '판교역', lat: 37.394761, lng: 127.111217 },
+    { name: '마곡나루역', q: '마곡나루역' },
+  ];
+  const stMemo = new Map();
+  async function stPoint(st) {
+    if (st.lat != null) return { lat: st.lat, lng: st.lng };
+    if (stMemo.has(st.q)) return stMemo.get(st.q);
+    if (!KMap.ready()) return null;
+    try {
+      await KMap.load();
+      const S = kakao.maps.services;
+      const p = await new Promise(res => new S.Places().keywordSearch(st.q, (r, t) => res(t === S.Status.OK && r.length ? { lat: +r[0].y, lng: +r[0].x } : null)));
+      if (p) stMemo.set(st.q, p);
+      return p;
+    } catch (e) { return null; }
+  }
+  /** 체크한 역 이름들 → trCell 의 opts.stations 로 넘길 [{ name, lat, lng }] */
+  async function stations(names) {
+    const on = new Set(names || []);
+    return Promise.all(EXTRA_ST.filter(st => on.has(st.name)).map(async st => ({ name: st.name, ...(await stPoint(st) || {}) })));
+  }
+  /** 역 체크 줄 HTML (체크 상태는 부르는 쪽이 기억) */
+  const stBoxHtml = (sel) => `<b>🚇 교통에 더할 역</b> <span class="hint" style="margin:0">체크한 역만 줄이 생깁니다. 분·환승은 직접 적고 🔗로 카카오맵 길찾기를 엽니다.</span><div class="chks">` +
+    EXTRA_ST.map(st => `<label class="chk"><input type="checkbox" data-st="${U.esc(st.name)}" ${sel.has(st.name) ? 'checked' : ''}> ${U.esc(st.name)}</label>`).join('') + '</div>';
+
   /* ── 환경(반경 1km): 백화점 · 대형마트 · 종합병원 (단지 비교 탭과 같은 표시) ──
      종류마다 한 줄 (개수) + ▸ 로 이름·거리 전부 펼침 · 0개는 회색 · 줄마다 ✎ 로 고치면 📌 (저장 이름 = ov_env_dept|mart|hosp, 비교 평가 탭과 같음) */
   const ENV_KINDS = [['dept', '백화점'], ['mart', '대형마트'], ['hosp', '종합병원']];
@@ -327,5 +357,5 @@ const Loc = (() => {
       : '<div class="locsum"><small>입지 메모가 없습니다. [단지 비교]·[입지 분석] 탭의 "입지 비교" 표에 적으면 여기에도 보입니다.</small></div>';
   }
 
-  return { SECTIONS, auto, fill, meters, walk, summary, trCell, trAct, trStart, trRefresh: refreshAll, hasTyped, GN };
+  return { SECTIONS, auto, fill, meters, walk, summary, trCell, trAct, trStart, trRefresh: refreshAll, hasTyped, GN, EXTRA_ST, stations, stBoxHtml };
 })();
