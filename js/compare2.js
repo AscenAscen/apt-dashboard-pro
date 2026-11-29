@@ -95,10 +95,21 @@ const Cmp2 = (() => {
     if (!n) return `${nm}(0개) 1km 안에 없음`;
     return `${nm}(${n}개)\n${g.list.map(o => `· ${o.name} ${Loc.meters(o.m)}`).join('\n')}${g.capped ? '\n(카카오가 보여주는 최대 45곳까지)' : ''}`;
   };
-  const envText = (a, c) => {
+  /** 투자사례 지도 말풍선용 짧은 글자: 백화점 1 · 대형마트 4 · 종합병원 1  (이름은 표·PPT 표에 있음) */
+  const envShort = (a, c, rid) => {
+    const gs = envGroups(a); if (!gs) return null;
+    const id = c ? cid(c) : null, parts = [];
+    gs.forEach(({ k, nm, g }) => {
+      const ov = id && valOf(id, `${rid || 'r_fac'}.${k}`);
+      if (ov) parts.push(String(ov).split('\n')[0]);
+      else if (g.list.length) parts.push(`${nm} ${g.list.length}`);
+    });
+    return parts.length ? parts.join(' · ') : '1km 안에 없음';
+  };
+  const envText = (a, c, rid) => {
     const gs = envGroups(a); if (!gs) return null;
     const id = c ? cid(c) : null;
-    return gs.map(({ k, nm, g }) => { const ov = id && valOf(id, 'r_fac.' + k); return ov || envBlock(nm, g); }).join('\n');
+    return gs.map(({ k, nm, g }) => { const ov = id && valOf(id, `${rid || 'r_fac'}.${k}`); return ov || envBlock(nm, g); }).join('\n');
   };
   const MID_NOTE = '중학교(학업성취도, 특목고 진학률): 2016년 기준(아실) · 특목고 = 과학고·외고·국제고 · 2016년 이후 신설교는 자료없음';
   const hasMid = () => form().rows.some(r => r.type === 'auto' && r.src === 'mid2');
@@ -110,7 +121,7 @@ const Cmp2 = (() => {
     mid: { name: '가까운 중학교', get: (a) => L(a, l => near(l.mid) || '2km 안에서 찾지 못함') },
     mid2: { name: '가까운 중학교 (성취도·특목고)', get: (a) => L(a, l => midText(l.mid)) },
     academy: { name: '학원 수 (1km 안)', get: (a) => L(a, l => `${l.counts.AC5}곳`) },
-    env1: { name: '환경 (1km 안 백화점·대형마트·종합병원)', get: (a, c) => envText(a, c) },
+    env1: { name: '환경 (1km 안 백화점·대형마트·종합병원)', get: (a, c, x, row) => envText(a, c, row && row.id) },
     fac: { name: '주변 시설 (1km 안 마트·병원·공원 개수)', get: (a) => L(a, l => `마트 ${l.counts.MT1} · 병원 ${l.counts.HP8} · 공원 ${l.counts.park}`) },
     mart: { name: '가까운 대형마트', get: (a) => L(a, l => near(l.mart) || '3km 안에서 찾지 못함') },
     dept: { name: '가까운 백화점', get: (a) => L(a, l => near(l.dept) || '5km 안에서 찾지 못함') },
@@ -146,14 +157,14 @@ const Cmp2 = (() => {
       { id: 'j_dist', label: '물리적거리(강남역)', group: '현재입지가치', type: 'auto', src: 'dist' },
       { id: 'j_tr', label: '교통', group: '현재입지가치', type: 'trn' },
       { id: 'j_job', label: '직장', group: '현재입지가치', type: 'input' },
-      { id: 'j_env', label: '환경', group: '현재입지가치', type: 'input' },
+      { id: 'j_env', label: '환경', sub: '(1km 안 백화점·대형마트·종합병원)', group: '현재입지가치', type: 'auto', src: 'env1' },
       { id: 'j_sch', label: '학군', sub: '(학업성취도, 특목고 진학률)', group: '현재입지가치', type: 'auto', src: 'mid2' },
       { id: 'j_fu', label: '호재', group: '미래가치', type: 'input' },
       { id: 'j_pref', label: '생활권 내 선호도', type: 'choice', opts: DEF_OPTS.slice() }] },
     { id: 'f_cases', name: '투자사례 (지도+순위)', layout: 'cases', title: '아파트 투자의 기준 : 수도권 투자 사례', rows: [
       { id: 'k_time', label: '물리적거리(강남역)', type: 'auto', src: 'dist' },
       { id: 'k_loc', label: '교통', sub: '(강남&한강에 얼마나 가깝나)', type: 'trn', rk: 1 },
-      { id: 'k_env', label: '환경', sub: '(있을 것 있고 없을 것 없나)', type: 'input', rk: 1, callout: 1 },
+      { id: 'k_env', label: '환경', sub: '(있을 것 있고 없을 것 없나)', type: 'auto', src: 'env1', rk: 1, callout: 1 },
       { id: 'k_job', label: '직장', type: 'input', rk: 1, callout: 1 },
       { id: 'k_sch', label: '학군', sub: '(학업성취도, 특목고 진학률)', type: 'auto', src: 'mid2', rk: 1 },
       { id: 'k_etc', label: '+@ 기타', sub: '급지 및 개발호재', type: 'input', rk: 1, callout: 1, gray: 1 }] },
@@ -162,7 +173,7 @@ const Cmp2 = (() => {
       { id: 'fr_dist', label: '물리적거리(강남역)', type: 'auto', src: 'dist2' },
       { id: 'fr_tr', label: '교통', type: 'trn' },
       { id: 'fr_sch', label: '학군', type: 'auto', src: 'mid2' },
-      { id: 'fr_env', label: '환경', type: 'text' },
+      { id: 'fr_env', label: '환경', sub: '(1km 안)', type: 'auto', src: 'env1' },
       { id: 'fr_think', label: '생각', type: 'long' }] },
   ];
 
@@ -291,6 +302,18 @@ const Cmp2 = (() => {
         }
       });
       S.mig.push('school1'); added = true;
+    }
+    if (!S.mig.includes('env2')) {                                    // 비교평가 · 투자사례 · 앞마당: 환경 직접 입력 → 1km 안 백화점·대형마트·종합병원 (적어 둔 글은 📌 값으로 그대로 남음)
+      S.forms.forEach((f) => {
+        f.rows.forEach((r) => {
+          if (!((f.id === 'f_judge' && r.id === 'j_env') || (f.id === 'f_cases' && r.id === 'k_env') || (f.id === 'f_front' && r.id === 'fr_env'))) return;
+          if (r.type !== 'input' && r.type !== 'text') return;
+          r.type = 'auto'; r.src = 'env1';
+          if (f.id === 'f_judge') r.sub = '(1km 안 백화점·대형마트·종합병원)';
+          if (f.id === 'f_front') r.sub = '(1km 안)';
+        });
+      });
+      S.mig.push('env2'); added = true;
     }
     if (!S.mig.includes('env1')) {                                    // 환경: 주변 시설(개수) → 1km 안 백화점·대형마트·종합병원 (이름·거리). 직접 고쳐 둔 값(📌)은 그대로
       S.forms.forEach((f) => {
@@ -427,6 +450,7 @@ const Cmp2 = (() => {
     const inner = [st, a.rooms && a.rooms !== '-' ? a.rooms : ''].filter(Boolean).join(' ');
     return `${CONFIG.toPyeong(c.g)}평${inner ? `(${inner})` : ''}`;
   };
+  const calloutText = (row, c, x) => (row.type === 'auto' && row.src === 'env1' && !valOf(cid(c), row.id) ? (envShort(x.a[cid(c)], c, row.id) || '') : cellText(row, c, x));      // 투자사례 지도 말풍선: 환경은 짧게
   const cellText = (row, c, x) => {                                   // 화면·PPT 공통 글자
     const id = cid(c), ov = valOf(id, row.id);
     if (row.type === 'input' || row.type === 'choice' || row.type === 'text') {
@@ -437,7 +461,7 @@ const Cmp2 = (() => {
     if (row.type === 'trn') return trLines(c).join('\n');         // 자동 계산 값은 넣지 않음 — 직접 적은 값만
     if (ov) return ov;
     const src = AUTO[row.src];
-    return src ? src.get(x.a[id], c, x) : '';
+    return src ? src.get(x.a[id], c, x, row) : '';
   };
 
   /* ═════════ 대중교통 (서울·경기·인천 단지: 강남역까지 자동 계산 · 임시값) ═════════
@@ -611,7 +635,8 @@ const Cmp2 = (() => {
       return `<input class="c2-in" style="width:min(100%,${ui.items.length >= 3 ? 120 : 200}px)" data-v="${esc(row.id)}" data-cid="${esc(id)}" value="${esc(ov || '')}" placeholder="직접 입력">${url ? ` <a class="btn mini" target="_blank" rel="noopener" href="${url}" title="카카오맵 길찾기">${ui.items.length >= 3 ? '🔗' : '🔗 길찾기'}</a>` : ' <small>(위치 확인 중)</small>'}${ckb}`;
     }
     if (row.type === 'auto' && row.src === 'env1' && !ov && envGroups(x.a[id])) return `<div${ckb ? ' style="padding-right:18px"' : ''}>${envCell(row, c, x)}</div>${ckb}`;
-    const src = AUTO[row.src], auto = src ? src.get(x.a[id], c, x) : null, autoTxt = auto == null ? '' : auto;
+    const src = AUTO[row.src], auto = src ? src.get(x.a[id], c, x, row) : null, autoTxt = auto == null ? '' : auto;
+    if (ov && row.src === 'env1') return `<div class="c2-ov" style="align-items:flex-start"><textarea class="c2-in c2-tx" style="flex:1 1 auto;min-width:0" rows="${Math.min(8, Math.max(2, String(ov).split('\n').length))}" data-v="${esc(row.id)}" data-cid="${esc(id)}">${esc(ov)}</textarea><button class="c2-pin" data-unpin="${esc(row.id)}" data-cid="${esc(id)}" title="📌 직접 고친 값입니다. 누르면 자동 값으로 되돌립니다">📌</button></div><small class="c2-auto">자동:\n${esc(autoTxt || '-')}</small>${ckb}`;
     if (ov) return `<div class="c2-ov"><input class="c2-in" data-v="${esc(row.id)}" data-cid="${esc(id)}" value="${esc(ov)}"><button class="c2-pin" data-unpin="${esc(row.id)}" data-cid="${esc(id)}" title="📌 직접 고친 값입니다. 누르면 자동 값으로 되돌립니다">📌</button></div><small class="c2-auto">자동: ${esc(autoTxt || '-')}</small>${ckb}`;
     const shown = !src ? '<small>(없는 자동 항목 — 양식 편집에서 바꾸세요)</small>' : auto == null ? `<small>${x.loading ? '불러오는 중…' : KMap.ready() ? '위치를 찾지 못했습니다' : '카카오 키를 넣으면 표시'}</small>` : `<span class="c2-t">${esc(auto)}</span>`;
     return `${shown}${auto != null ? ` <button class="c2-pin off" data-edit="${esc(row.id)}" data-cid="${esc(id)}" data-auto="${esc(autoTxt)}" title="값을 직접 고치고 📌 고정합니다">✎</button>` : ''}${ckb}`;
@@ -1098,7 +1123,7 @@ const Cmp2 = (() => {
     const cards = items.map((c, i) => {
       const a = x.a[cid(c)], km = x.km[cid(c)];
       const hasCk = n >= 3 && f.rows.some(r => valOf(cid(c), 'ck_' + r.id));
-      const ln = [{ t: c.name, fs: sz.nm, b: 1, ck: hasCk }, { t: yyLabel(a), fs: sz.yy, b: 0 }, { t: km != null ? `${x.refName}까지 ${km.toFixed(1)}km` : (dm(c) ? `${x.refName}까지 ${dm(c)}` : ''), fs: sz.ln, b: 1 }, ...trLines(c).map(t => ({ t, fs: sz.ln, b: 1 })), ...co.map(r => ({ t: cellText(r, c, x) || '', fs: sz.ln, b: 1 }))].filter(l => l.t);
+      const ln = [{ t: c.name, fs: sz.nm, b: 1, ck: hasCk }, { t: yyLabel(a), fs: sz.yy, b: 0 }, { t: km != null ? `${x.refName}까지 ${km.toFixed(1)}km` : (dm(c) ? `${x.refName}까지 ${dm(c)}` : ''), fs: sz.ln, b: 1 }, ...trLines(c).map(t => ({ t, fs: sz.ln, b: 1 })), ...co.map(r => ({ t: calloutText(r, c, x) || '', fs: sz.ln, b: 1 }))].filter(l => l.t);
       return { i, ln, w: Math.min(MW * 0.62, Math.max(2.0, ...ln.map(l => pWIn(l.t, l.fs) + 0.35))), h: ln.reduce((a2, l) => a2 + l.fs * 1.3 / 72, 0) + 0.22 };
     });
     const placed = [], ref = m.pts.find(q => q.ref);
