@@ -84,16 +84,21 @@ const Cmp2 = (() => {
     const o = midFind(p);
     return o ? `${p.name}(${pc(o[3])},${pc(o[4])})` : `${p.name}(자료없음)`;
   };
-  /* 환경: 반경 1km 안 백화점 · 대형마트 · 종합병원 (카카오맵, js/locinfo.js 의 env1).  이름은 가까운 순 2곳까지, 더 있으면 "외 N곳" */
-  const envText = (e) => {
-    if (!e) return null;
-    const one = (nm, g, always) => {
-      const n = Math.max(g.count || 0, g.list.length);
-      if (!n) return always ? `${nm}(0개) 1km 안에 없음` : null;            // 백화점은 없으면 줄 자체를 만들지 않음
-      const shown = g.list.slice(0, 2), more = n - shown.length;
-      return `${nm}(${n}개) ${shown.map(o => `${o.name} ${Loc.meters(o.m)}`).join(' · ')}${more > 0 ? ` 외 ${more}곳` : ''}`;
-    };
-    return [one('백화점', e.dept, false), one('대형마트', e.mart, true), one('종합병원', e.hosp, true)].filter(Boolean).join('\n');
+  /* 환경: 반경 1km 안 백화점 · 대형마트 · 종합병원 (카카오맵, js/locinfo.js 의 env1).
+     화면: 종류마다 한 줄 (개수) + ▸ 를 누르면 찾은 곳 전부(가까운 순, 한 줄에 한 곳) · 줄마다 ✎ 로 고치면 📌 (저장 이름 = 줄 id + '.' + dept|mart|hosp)
+     PPT·글자: 접힘과 상관없이 이름·거리를 모두 넣음 */
+  const ENV_KINDS = [['dept', '백화점'], ['mart', '대형마트'], ['hosp', '종합병원']];
+  const envOpen = new Set();                                          // 펼친 줄 (이번 화면에서만, 저장 안 함)
+  const envGroups = (a) => (a && a.loc && a.loc.env1 ? ENV_KINDS.map(([k, nm]) => ({ k, nm, g: a.loc.env1[k] })) : null);
+  const envBlock = (nm, g) => {                                       // 한 종류의 전체 글자 (고치기 입력칸 · PPT 에 들어가는 글자)
+    const n = g.list.length;
+    if (!n) return `${nm}(0개) 1km 안에 없음`;
+    return `${nm}(${n}개)\n${g.list.map(o => `· ${o.name} ${Loc.meters(o.m)}`).join('\n')}${g.capped ? '\n(카카오가 보여주는 최대 45곳까지)' : ''}`;
+  };
+  const envText = (a, c) => {
+    const gs = envGroups(a); if (!gs) return null;
+    const id = c ? cid(c) : null;
+    return gs.map(({ k, nm, g }) => { const ov = id && valOf(id, 'r_fac.' + k); return ov || envBlock(nm, g); }).join('\n');
   };
   const MID_NOTE = '중학교(학업성취도, 특목고 진학률): 2016년 기준(아실) · 특목고 = 과학고·외고·국제고 · 2016년 이후 신설교는 자료없음';
   const hasMid = () => form().rows.some(r => r.type === 'auto' && r.src === 'mid2');
@@ -105,7 +110,7 @@ const Cmp2 = (() => {
     mid: { name: '가까운 중학교', get: (a) => L(a, l => near(l.mid) || '2km 안에서 찾지 못함') },
     mid2: { name: '가까운 중학교 (성취도·특목고)', get: (a) => L(a, l => midText(l.mid)) },
     academy: { name: '학원 수 (1km 안)', get: (a) => L(a, l => `${l.counts.AC5}곳`) },
-    env1: { name: '환경 (1km 안 백화점·대형마트·종합병원)', get: (a) => L(a, l => envText(l.env1)) },
+    env1: { name: '환경 (1km 안 백화점·대형마트·종합병원)', get: (a, c) => envText(a, c) },
     fac: { name: '주변 시설 (1km 안 마트·병원·공원 개수)', get: (a) => L(a, l => `마트 ${l.counts.MT1} · 병원 ${l.counts.HP8} · 공원 ${l.counts.park}`) },
     mart: { name: '가까운 대형마트', get: (a) => L(a, l => near(l.mart) || '3km 안에서 찾지 못함') },
     dept: { name: '가까운 백화점', get: (a) => L(a, l => near(l.dept) || '5km 안에서 찾지 못함') },
@@ -578,6 +583,18 @@ const Cmp2 = (() => {
     const sel = keep[1] != null ? `[data-long="${CSS.escape(keep[1])}"]` : `[data-v="${CSS.escape(keep[0])}"][data-cid="${CSS.escape(keep[2])}"]`;
     const el = root.querySelector(sel); if (el) { el.value = keep[3]; el.focus(); try { el.setSelectionRange(keep[4], keep[4]); } catch (e) { /* 무시 */ } }
   };
+  /** 환경 칸: 종류마다 한 줄 (회색 = 0개) · ▸ 로 이름 펼침 · ✎ 로 줄마다 고침 */
+  function envCell(row, c, x) {
+    const id = cid(c);
+    return envGroups(x.a[id]).map(({ k, nm, g }) => {
+      const key = `${row.id}.${k}`, pin = valOf(id, key), n = g.list.length, tk = `${id}|${key}`, open = envOpen.has(tk);
+      if (pin) return `<div class="c2-ev"><textarea class="c2-in c2-tx" rows="${Math.min(8, Math.max(2, String(pin).split('\n').length))}" data-v="${esc(key)}" data-cid="${esc(id)}">${esc(pin)}</textarea><button class="c2-pin" data-unpin="${esc(key)}" data-cid="${esc(id)}" title="📌 직접 고친 값입니다. 누르면 자동 값으로 되돌립니다">📌</button></div>`;
+      const edit = `<button class="c2-pin off" data-edit="${esc(key)}" data-cid="${esc(id)}" data-auto="${esc(envBlock(nm, g))}" title="이 줄을 직접 고치고 📌 고정합니다">✎</button>`;
+      if (!n) return `<div class="c2-ev-h zero"><span>${esc(nm)}(0개) 1km 안에 없음</span>${edit}</div>`;
+      return `<div class="c2-ev-h"><span class="tg" data-envtog="${esc(tk)}" title="눌러서 이름·거리 ${open ? '접기' : '보기'}">${esc(nm)}(${n}개) ${open ? '▾' : '▸'}</span>${edit}</div>` +
+        (open ? `<div class="c2-ev-l">${g.list.map(o => `· ${esc(o.name)} ${esc(Loc.meters(o.m))}`).join('<br>')}${g.capped ? '<br><small>(카카오가 보여주는 최대 45곳까지)</small>' : ''}</div>` : '');
+    }).join('');
+  }
   function cellHtml(row, c, x) {
     const id = cid(c), ov = valOf(id, row.id), ck = valOf(id, 'ck_' + row.id);
     const ckb = (form().layout === 'cases' && ui.items.length < 3) ? '' : `<button class="c2-ck${ck ? ' on' : ''}" data-ck="${esc(row.id)}" data-cid="${esc(id)}" title="체크(✔) — PPT 에 노란 체크로 들어갑니다">✔</button>`;
@@ -593,6 +610,7 @@ const Cmp2 = (() => {
       const url = routeUrl(c, x);
       return `<input class="c2-in" style="width:min(100%,${ui.items.length >= 3 ? 120 : 200}px)" data-v="${esc(row.id)}" data-cid="${esc(id)}" value="${esc(ov || '')}" placeholder="직접 입력">${url ? ` <a class="btn mini" target="_blank" rel="noopener" href="${url}" title="카카오맵 길찾기">${ui.items.length >= 3 ? '🔗' : '🔗 길찾기'}</a>` : ' <small>(위치 확인 중)</small>'}${ckb}`;
     }
+    if (row.type === 'auto' && row.src === 'env1' && !ov && envGroups(x.a[id])) return `<div${ckb ? ' style="padding-right:18px"' : ''}>${envCell(row, c, x)}</div>${ckb}`;
     const src = AUTO[row.src], auto = src ? src.get(x.a[id], c, x) : null, autoTxt = auto == null ? '' : auto;
     if (ov) return `<div class="c2-ov"><input class="c2-in" data-v="${esc(row.id)}" data-cid="${esc(id)}" value="${esc(ov)}"><button class="c2-pin" data-unpin="${esc(row.id)}" data-cid="${esc(id)}" title="📌 직접 고친 값입니다. 누르면 자동 값으로 되돌립니다">📌</button></div><small class="c2-auto">자동: ${esc(autoTxt || '-')}</small>${ckb}`;
     const shown = !src ? '<small>(없는 자동 항목 — 양식 편집에서 바꾸세요)</small>' : auto == null ? `<small>${x.loading ? '불러오는 중…' : KMap.ready() ? '위치를 찾지 못했습니다' : '카카오 키를 넣으면 표시'}</small>` : `<span class="c2-t">${esc(auto)}</span>`;
@@ -1389,6 +1407,7 @@ const Cmp2 = (() => {
       if (pk) { if (locked()) return; const cur = valOf(pk.dataset.cid, pk.dataset.pick); setVal(pk.dataset.cid, pk.dataset.pick, cur === pk.dataset.val ? '' : pk.dataset.val); return redraw(); }
       const rm = t.closest('[data-rm]'); if (rm) { if (locked()) return; ui.items.splice(+rm.dataset.rm, 1); return changeItems(); }
       const ck = t.closest('[data-ck]'); if (ck) { if (locked()) return; const on = !valOf(ck.dataset.cid, 'ck_' + ck.dataset.ck); setVal(ck.dataset.cid, 'ck_' + ck.dataset.ck, on ? '1' : ''); ck.classList.toggle('on', on); if (form().layout === 'cases') redraw(); return; }
+      const tg = t.closest('[data-envtog]'); if (tg) { const k = tg.dataset.envtog; if (envOpen.has(k)) envOpen.delete(k); else envOpen.add(k); return paint(); }
       const ed = t.closest('[data-edit]');
       if (ed) { if (locked()) return; setVal(ed.dataset.cid, ed.dataset.edit, ed.dataset.auto || '-'); paint().then(() => { const el = root.querySelector(`[data-v="${CSS.escape(ed.dataset.edit)}"][data-cid="${CSS.escape(ed.dataset.cid)}"]`); if (el) { el.focus(); el.select(); } }); return; }
       const up = t.closest('[data-unpin]'); if (up) { if (locked()) return; setVal(up.dataset.cid, up.dataset.unpin, ''); return paint(); }
