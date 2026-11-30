@@ -5718,8 +5718,18 @@ const SupplyMap = (() => {
     if (typeof Saves !== 'undefined') Saves.register('supplymap', { name: '공급지도', keys: [KD, KO, KP] });
   }
   function open() { render(!map); if (map) setTimeout(() => map.relayout(), 50); }
+  /** 자동 동기화(js/autosync.js)에서 다른 기기 기록을 받은 뒤 — 화면에 들고 있는 값을 저장된 값으로 바꾸고, 열려 있으면 다시 그림 */
+  function reload() {
+    data = Store.get(KD, { rows: [], files: [] }) || {}; if (!Array.isArray(data.rows)) data.rows = []; if (!Array.isArray(data.files)) data.files = [];
+    const left = [...new Set(data.rows.map(r => r.sido))].filter(sd => !data.files.some(f => (f.sidos || []).includes(sd)));    // 다른 기기가 올린 시도가 파일 목록에 없으면 채움 (목록에서 지울 수 있게)
+    left.forEach(sd => data.files.push({ name: '다른 기기에서 받음', at: today(), sidos: [sd], n: data.rows.filter(r => r.sido === sd).length }));
+    if (left.length) saveData();
+    opts = { ...DEF, ...(Store.get(KO, {}) || {}) }; opts.label = { ...DEF_LABEL, ...(opts.label || {}) };
+    pins = Store.get(KP, {}) || {}; pos.clear();
+    const t = $('tab-supplymap'); if (inited && t && !t.hidden) render(false);
+  }
 
-  return { init, open };
+  return { init, open, reload };
 })();
 ;
 /* ===== js/supplycmp.js ===== */
@@ -16564,7 +16574,7 @@ const FbSync = (() => {
 ;
 /* ===== js/autosync.js ===== */
 /* ─────────────────────────────────────────────────────────
-   autosync.js — 자동 동기화 (PC ↔ 휴대폰): 시세트래킹 + 1등뽑기 기록 + 앞마당 지역 판 + 지도 라벨(설정·짧은 이름·숨김·강조) + 원페이지 글 + 비교 탭 + 랜드마크 탭 + 임장지도(그린 선)
+   autosync.js — 자동 동기화 (PC ↔ 휴대폰): 시세트래킹 + 1등뽑기 기록 + 앞마당 지역 판 + 지도 라벨(설정·짧은 이름·숨김·강조) + 원페이지 글 + 비교 탭 + 랜드마크 탭 + 임장지도(그린 선) + 공급지도(올린 자료·찍은 위치·내 스타일·라벨 모양)
    · 저장소·토큰은 기존 [올리기/내려받기] 동기화(js/sync.js)와 같은 값을 씀 (나만 보는 비공개 GitHub 저장소)
    · 파일: 그 저장소의 sync/apt-autosync.json  (기존 전체 백업 파일 sync/apt-backup.json 과 따로)
    · 열 때 · 다른 앱 보다가 돌아올 때 · 5분마다 → 받아서 합침 / 고치면 30초 뒤 → 받아서 합친 뒤 올림
@@ -16593,16 +16603,20 @@ const AutoSync = (() => {
   const OPC = ['apt.onepage.v1', 'apt.cmp2.v1'];                                                // 원페이지 글 · 비교 탭(양식·적은 값·저장한 세트). 화면 설정(apt.onepageUi.v1·apt.cmp2Ui.v1)은 이 기기만
   const LAND = ['apt.land.v1', 'apt.landMonths.v1', 'apt.landboard.v1'];                       // 랜드마크 탭: 단지·시세 기록 · 판 가격 구간 (js/land.js · js/landboard.js)
   const IMM = 'apt.imjangMap.v1';                                                               // 임장지도: 그린 선(line)만 맞춤 — 지도 위치·지역·필터는 기기마다 따로 (js/imjangmap.js)
-  const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM];
-  const CV = 3;                                                                                  // 이 코드의 동기화 버전 (저장소 파일에 같이 적음 — 더 큰 값이 보이면 "새로고침하세요")
+  const SUP = ['apt.supply.v1', 'apt.supplyPins.v1', 'apt.supplyStyles.v1'];                   // 공급지도 탭: 올린 입주물량 자료 · 직접 찍은 위치 · 내 스타일 (js/supplymap.js)
+  const SUPO = 'apt.supplyOpts.v1';                                                             // 공급지도 설정: 라벨 모양(label)·적정 수요 비율(ratio)만 맞춤 — 지역·보기·지도 높이·정렬은 기기마다 따로
+  const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM, ...SUP, SUPO];
+  const CV = 4;                                                                                  // 이 코드의 동기화 버전 (저장소 파일에 같이 적음 — 더 큰 값이 보이면 "새로고침하세요")
   const LEGACY = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL];                                  // 항목 목록(keys)이 없는 예전 기기가 맡았던 것 — 나머지는 "모르는 항목"으로 취급
   const SNAP = 'autosync.snap', SNAP_N = 3;
   const NAMES = { 'apt.tracking.v1': '시세트래킹 단지', 'apt.folders.v1': '트래킹 폴더', 'apt.trkMonths.v1': '트래킹 달', 'apt.survey.v1': '전수조사 값', 'apt.trkPins.v1': '고정한 폴더',
     'apt.yard.v1': '1등뽑기 기록', 'apt.yardSurveys.v1': '1등뽑기 조사', 'apt.yardPicks.v1': '1등뽑기 선택', 'apt.yardOpts.v1': '1등뽑기 설정', 'apt.yardmap.v1': '앞마당 지역 판',
     'apt.labels.v1': '지도 라벨 설정', 'apt.labelEdits.v1': '라벨 고친 이름', 'apt.labelPresets.v1': '라벨 프리셋', 'apt.olFix.v1': '단지 경계 고친 필지',
-    'apt.onepage.v1': '원페이지 글', 'apt.cmp2.v1': '비교 탭 기록', 'apt.land.v1': '랜드마크 단지', 'apt.landMonths.v1': '랜드마크 시세 달', 'apt.landboard.v1': '랜드마크 판 설정', 'apt.imjangMap.v1': '임장지도 선' };
+    'apt.onepage.v1': '원페이지 글', 'apt.cmp2.v1': '비교 탭 기록', 'apt.land.v1': '랜드마크 단지', 'apt.landMonths.v1': '랜드마크 시세 달', 'apt.landboard.v1': '랜드마크 판 설정', 'apt.imjangMap.v1': '임장지도 선',
+    'apt.supply.v1': '공급지도 자료', 'apt.supplyPins.v1': '공급지도 찍은 위치', 'apt.supplyStyles.v1': '공급지도 내 스타일', 'apt.supplyOpts.v1': '공급지도 라벨 모양' };
   const nm = (k) => NAMES[k] || k;
-  const cnt = (v) => (v == null ? 0 : Array.isArray(v) ? v.length : (v && typeof v === 'object') ? Object.keys(v).length : 1);   // 항목 개수 (비었나 보려는 용도)
+  const cnt = (v) => (v == null ? 0 : Array.isArray(v) ? v.length : (v && typeof v === 'object' && Array.isArray(v.rows)) ? v.rows.length :   // 공급지도 자료는 단지(rows) 개수로 셈 → 통째로 비워지면 물어봄·되돌리기 보관
+       (v && typeof v === 'object') ? Object.keys(v).length : 1);   // 항목 개수 (비었나 보려는 용도)
   const DELAY = 30000, POLL = 10000, REMOTE_EVERY = 5 * 60000, MIN_GAP = 15000;
   let cfg = { on: 1, last: 0 }, newer = false, needLogin = false, busy = false, again = false, lastTry = 0, err = '', dirtyTimer = null, retryTimer = null, localHash = '', inited = false;
 
@@ -16673,13 +16687,14 @@ const AutoSync = (() => {
     KEYS.forEach(k => {
       let v = Store.get(k, undefined);
       if (k === IMM) v = v && isObj(v) && v.line ? { line: v.line } : undefined;     // 임장지도는 그린 선만
+      if (k === SUPO) v = v && isObj(v) && (v.label || v.ratio != null) ? { label: v.label, ratio: v.ratio } : undefined;   // 공급지도 설정은 라벨 모양·수요 비율만
       if (v !== undefined && v !== null) o[k] = v;
     });
     return o;
   }
   function editing() {
     const a = document.activeElement;
-    return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.closest('#tab-tracking, #tab-yard, #tab-survey, #tab-onepage, #tab-cmp2, #tab-land');
+    return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !!a.closest('#tab-tracking, #tab-yard, #tab-survey, #tab-onepage, #tab-cmp2, #tab-land, #tab-supplymap');
   }
   /** 받은 변경을 이 기기에 적용 — 안전 보관(js/safety.js)이 있으면 "급감 경고 배너"는 끄고(이미 확인을 거침) 보관·기록만 함 */
   const applyLocal = (m, msg) => (typeof Safety !== 'undefined' && Safety.quiet ? Safety.quiet(() => applyLocalRaw(m, msg)) : applyLocalRaw(m, msg));
@@ -16714,7 +16729,18 @@ const AutoSync = (() => {
       if (typeof ImjangMap !== 'undefined' && ImjangMap.reload) ImjangMap.reload();
       n++;
     }
-    if (n) U.toast(msg || '☁ 다른 기기에서 고친 시세트래킹·1등뽑기·앞마당·지도 라벨·원페이지·비교·랜드마크·임장지도 기록을 받아 왔습니다.');
+    if (chg(SUP) || !same(m[SUPO], cur[SUPO])) {    // 공급지도 (올린 자료 · 찍은 위치 · 내 스타일 · 라벨 모양)
+      if (chg(SUP)) SUP.forEach(put);
+      if (!same(m[SUPO], cur[SUPO])) {              // 설정은 라벨 모양·수요 비율만 바꾸고 지역·보기·지도 높이는 이 기기 것을 그대로 둠
+        const next = Object.assign({}, Store.get(SUPO, {}) || {}), r = m[SUPO] || {};
+        if (r.label) next.label = r.label; else delete next.label;
+        if (r.ratio != null) next.ratio = r.ratio; else delete next.ratio;
+        Store.set(SUPO, next);
+      }
+      if (typeof SupplyMap !== 'undefined' && SupplyMap.reload) SupplyMap.reload();
+      n++;
+    }
+    if (n) U.toast(msg || '☁ 다른 기기에서 고친 시세트래킹·1등뽑기·앞마당·지도 라벨·원페이지·비교·랜드마크·임장지도·공급지도 기록을 받아 왔습니다.');
   }
 
   /* ── GitHub ── */
@@ -16850,7 +16876,7 @@ const AutoSync = (() => {
     else if (dirtyTimer) t = '☁ 고친 내용 곧 올림';
     else t = `☁ 동기화됨 · ${ago(cfg.last) || '아직'}`;
     b.textContent = t; b.className = 'hbtn' + (cls ? ' ' + cls : '');
-    b.title = err ? `실패 이유: ${err} (눌러서 확인)` : newer ? '다른 기기가 더 새 버전입니다. 이 화면을 새로고침(Ctrl+Shift+R)해 주세요.' : `시세트래킹·1등뽑기·앞마당·랜드마크·임장지도 자동 동기화${mode() === 'google' ? ' · Google' : mode() === 'github' ? ' · GitHub' : ''} (눌러서 설정)`;
+    b.title = err ? `실패 이유: ${err} (눌러서 확인)` : newer ? '다른 기기가 더 새 버전입니다. 이 화면을 새로고침(Ctrl+Shift+R)해 주세요.' : `시세트래킹·1등뽑기·앞마당·랜드마크·임장지도·공급지도 자동 동기화${mode() === 'google' ? ' · Google' : mode() === 'github' ? ' · GitHub' : ''} (눌러서 설정)`;
     if ($('asModal') && !$('asModal').hidden) renderModal();
   }
 
@@ -16860,7 +16886,7 @@ const AutoSync = (() => {
     if (m) return m;
     m = document.createElement('div'); m.className = 'modal'; m.id = 'asModal'; m.hidden = true;
     m.innerHTML = `<div class="modalbox" style="width:min(560px,100%);max-height:90vh;overflow:auto">
-      <div class="bar"><strong>☁ 자동 동기화 · 시세트래킹 + 1등뽑기 + 앞마당 + 랜드마크 + 임장지도</strong><span class="grow"></span><button id="asClose">닫기</button></div>
+      <div class="bar"><strong>☁ 자동 동기화 · 시세트래킹 + 1등뽑기 + 앞마당 + 랜드마크 + 임장지도 + 공급지도</strong><span class="grow"></span><button id="asClose">닫기</button></div>
       <p id="asState" class="hint" style="margin:6px 0"></p>
       <div class="bar" style="margin:4px 0"><button id="asSafe">🛟 안전 보관 (지워진 기록 되돌리기)</button></div>
       <div style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px">

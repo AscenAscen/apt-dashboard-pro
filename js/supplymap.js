@@ -644,6 +644,16 @@ const SupplyMap = (() => {
     if (typeof Saves !== 'undefined') Saves.register('supplymap', { name: '공급지도', keys: [KD, KO, KP] });
   }
   function open() { render(!map); if (map) setTimeout(() => map.relayout(), 50); }
+  /** 자동 동기화(js/autosync.js)에서 다른 기기 기록을 받은 뒤 — 화면에 들고 있는 값을 저장된 값으로 바꾸고, 열려 있으면 다시 그림 */
+  function reload() {
+    data = Store.get(KD, { rows: [], files: [] }) || {}; if (!Array.isArray(data.rows)) data.rows = []; if (!Array.isArray(data.files)) data.files = [];
+    const left = [...new Set(data.rows.map(r => r.sido))].filter(sd => !data.files.some(f => (f.sidos || []).includes(sd)));    // 다른 기기가 올린 시도가 파일 목록에 없으면 채움 (목록에서 지울 수 있게)
+    left.forEach(sd => data.files.push({ name: '다른 기기에서 받음', at: today(), sidos: [sd], n: data.rows.filter(r => r.sido === sd).length }));
+    if (left.length) saveData();
+    opts = { ...DEF, ...(Store.get(KO, {}) || {}) }; opts.label = { ...DEF_LABEL, ...(opts.label || {}) };
+    pins = Store.get(KP, {}) || {}; pos.clear();
+    const t = $('tab-supplymap'); if (inited && t && !t.hidden) render(false);
+  }
 
-  return { init, open };
+  return { init, open, reload };
 })();
