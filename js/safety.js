@@ -288,7 +288,7 @@ const Safety = (() => {
   /** X-GitHub-Api-Version 같은 덧붙임 머리글은 일부 환경에서 브라우저 사전 검사(CORS)에 막힐 수 있어 쓰지 않음 */
   const ghFetch = async (cfg, path, init = {}) => {
     try { return await fetch(`https://api.github.com/repos/${cfg.repo}/${path}`, { ...init, headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(init.headers || {}) } }); }
-    catch (e) { throw new Error('GitHub에 연결하지 못했어요. 인터넷 연결, 광고·보안 차단 프로그램, 회사/학교 네트워크를 확인해 주세요.'); }
+    catch (e) { console.warn('GitHub 요청 실패', e); throw new Error(`GitHub에 연결하지 못했어요. 인터넷 연결, 광고·보안 차단 프로그램, 회사/학교 네트워크를 확인해 주세요. (${String((e && e.message) || e).slice(0, 80)})`); }
   };
   async function ghErr(r) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) { /* 무시 */ } return new Error(`GitHub ${r.status}${m ? ' · ' + m : ''}`); }
   /** 연결 확인: 저장소가 있고, 비공개이고, 쓸 수 있어야 통과 */
@@ -559,6 +559,7 @@ const Safety = (() => {
         const old = await ghCfg(), repo = ($('sfGhRepo').value || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, ''), token = ($('sfGhToken').value || '').trim() || (old && old.token) || '';
         if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('저장소 이름은 "아이디/저장소이름" 모양으로 적어 주세요. 예: myid/apt-backup');
         if (!token) return toast('토큰을 붙여 넣어 주세요.');
+        if (!/^[A-Za-z0-9_]{20,}$/.test(token)) return toast('토큰 모양이 달라요. 영문·숫자로만 된 긴 글자(github_pat_…)를 GitHub 화면에서 복사해 붙여 넣어 주세요. (점이나 공백, 한글이 섞이면 안 돼요)');
         b.disabled = true; toast('연결을 확인하는 중…');
         try { await ghCheck({ repo, token }); } catch (err) { b.disabled = false; return toast('연결 실패: ' + (err.message || err)); }
         await kvSet('gh', { repo, token }); await kvSet('gitDay', ''); await kvSet('errGit', null);
