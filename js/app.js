@@ -179,6 +179,7 @@ const App = (() => {
     if (back) { sessionStorage.removeItem('apt.openTab'); if (okTab(back)) showTab(back); }
     else if (again && again !== document.querySelector('#tabs button.on')?.dataset.tab && okTab(again)) showTab(again);   // 새로고침 전에 보던 탭
     else { const cur = document.querySelector('#tabs button.on')?.dataset.tab; if (cur) { lazyOpen(cur); TabTools.open(cur); } }
+    if (typeof AtlasUI !== 'undefined') AtlasUI.afterInit();     // 휴대폰 새 디자인 (js/atlasui.js)
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

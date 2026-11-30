@@ -1,0 +1,416 @@
+/* ─────────────────────────────────────────────────────────
+   atlasui.js — 휴대폰 새 디자인 ("단지 아틀라스 UI")
+   · 휴대폰(너비 760px 이하)에서만 동작합니다. PC·태블릿은 아무것도 바뀌지 않습니다.
+   · 기존 화면·기능·저장값은 고치지 않고, 위에 새 모양을 얹습니다 (css/atlasui.css 와 짝).
+   · 1단계: 홈 = "오늘의 브리핑"(내 트래킹 변동·전수조사·안전 보관) + 둥근 하단 메뉴(홈·지도·＋·트래킹·전수조사)
+            + 슬림한 위쪽 줄(제목 · 🔍 · ☰ 전체 메뉴 · ⚙ 설정) + ☰ 전체 메뉴 시트 + ＋ 빠른 동작 시트
+   · 끄기: ☰ → "예전 화면으로 되돌리기" 또는 [가이드·설정] 아래 체크. 주소 뒤에 ?aui=0 (켜기: ?aui=1)
+   · 저장: apt.aui.v1 (이 기기에만) { on: 1|0 }
+   ───────────────────────────────────────────────────────── */
+const AtlasUI = (() => {
+  const KEY = 'apt.aui.v1';
+  const MQ = window.matchMedia('(max-width: 760px)');
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let st = { on: 1 }, inited = false, curId = '', obs = null, healthSeq = 0;
+  const load = () => { const v = Store.get(KEY, {}) || {}; st = { on: v.on === 0 ? 0 : 1 }; };
+  const save = () => Store.set(KEY, st);
+  const active = () => !!st.on && MQ.matches;
+  const TR = () => (typeof Tracking !== 'undefined' ? Tracking : null);
+
+  /* ── 아이콘 (선 그림) ── */
+  const P = {
+    home: '<path d="M4 11l8-7 8 7v8.5a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>',
+    pin: '<path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
+    star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9L3.5 9.7l5.9-.8z"/>',
+    clip: '<rect x="6" y="4.5" width="12" height="16" rx="2"/><path d="M9 4.5h6v2.5H9zM9 12h6M9 15.5h4"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    next: '<path d="M9 6l6 6-6 6"/>',
+    bars: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  };
+  const ic = (n, s = 22, sw = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+
+  /* ── 지금 보이는 탭 ── */
+  const cur = () => { const m = document.querySelector('main.tab:not([hidden])'); return m ? m.id.replace(/^tab-/, '') : ''; };
+  function go(id) {
+    closeSheet();
+    if (typeof App !== 'undefined') App.showTab(id);
+    try { window.scrollTo(0, 0); } catch (e) { /* 무시 */ }
+  }
+
+  /* ───────────── 하단 둥근 메뉴 ───────────── */
+  const NAV = [['today', 'home', '홈'], ['start', 'pin', '지도'], ['+', 'plus', ''], ['tracking', 'star', '트래킹'], ['survey', 'clip', '전수조사']];
+  function nav() {
+    let n = $('auiNav');
+    if (!n) {
+      n = document.createElement('nav'); n.id = 'auiNav'; n.className = 'aui-nav'; n.setAttribute('aria-label', '하단 메뉴');
+      n.addEventListener('click', (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        if (b.hasAttribute('data-add')) return openAdd();
+        if (b.dataset.go) go(b.dataset.go);
+      });
+      document.body.appendChild(n);
+    }
+    return n;
+  }
+  function drawNav() {
+    const tc = $('trackCount'), cnt = tc ? (tc.textContent || '').trim() : '';
+    nav().innerHTML = NAV.map(([id, icon, label]) => id === '+'
+      ? `<button type="button" class="aui-plus" data-add aria-label="단지 담기 · 빠른 동작">${ic('plus', 26, 2.4)}</button>`
+      : `<button type="button" class="aui-ni${id === curId ? ' on' : ''}" data-go="${id}">${ic(icon, 22, id === curId ? 2.1 : 1.7)}<span>${label}</span>${id === 'tracking' && cnt && cnt !== '0' ? `<em>${esc(cnt)}</em>` : ''}</button>`).join('');
+  }
+
+  /* ───────────── 위쪽 줄 (제목 · 🔍 · ☰) ───────────── */
+  /* ☀/🌙 밝기 빠른 전환 — 밝은 배경(흰색)과 어두운 배경(검정)을 오가며, 직전에 쓰던 배경을 기억해 돌아감 */
+  const LIGHTS = ['white', 'cream', 'mint'];
+  const theme = () => String(Store.get('apt.theme', '') || '');
+  const isLight = () => LIGHTS.includes(theme());
+  function flipTheme() {
+    const t = theme();
+    if (isLight()) { Store.set('apt.aui.light', t); Store.set('apt.theme', Store.get('apt.aui.dark', '') || ''); }
+    else { Store.set('apt.aui.dark', t); Store.set('apt.theme', Store.get('apt.aui.light', '') || 'white'); }
+    location.reload();
+  }
+  const themeBtn = () => `<button type="button" data-theme aria-label="${isLight() ? '어두운 화면으로' : '밝은 화면으로'}">${ic(isLight() ? 'moon' : 'sun', 20)}</button>`;
+  function header() {
+    const top = document.querySelector('header.top'); if (!top || $('auiHbtns')) return;
+    const h = document.createElement('div'); h.id = 'auiHbtns'; h.className = 'aui-hbtns';
+    h.innerHTML = `<button type="button" data-find aria-label="단지 찾기">${ic('search', 20)}</button>${themeBtn()}<button type="button" data-menu aria-label="전체 메뉴">${ic('menu', 20)}</button>`;
+    h.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-find')) { if (typeof CmdK !== 'undefined') CmdK.open(); }
+      else if (b.hasAttribute('data-theme')) flipTheme();
+      else openMenu();
+    });
+    top.appendChild(h);
+    const h1 = top.querySelector('h1'); if (h1) h1.addEventListener('click', () => { if (active()) go('today'); });
+  }
+
+  /* ───────────── 시트 (☰ 전체 메뉴 · ＋ 빠른 동작) ───────────── */
+  function sheet() {
+    let s = $('auiSheet');
+    if (!s) {
+      s = document.createElement('div'); s.id = 'auiSheet'; s.className = 'aui-sheet'; s.hidden = true;
+      s.innerHTML = '<div class="aui-back" data-close></div><div class="aui-panel"><div class="aui-grip"></div><div class="aui-pbody" id="auiPBody"></div></div>';
+      s.addEventListener('click', (e) => {
+        const t = e.target.closest('[data-close],[data-go],[data-act],[data-off],[data-flip]'); if (!t) return;
+        if (t.hasAttribute('data-close')) return closeSheet();
+        if (t.hasAttribute('data-flip')) return flipTheme();
+        if (t.hasAttribute('data-off')) { setOn(false); return closeSheet(); }
+        if (t.dataset.act) return act(t.dataset.act);
+        if (t.dataset.go) go(t.dataset.go);
+      });
+      s.addEventListener('input', (e) => { if (e.target.id === 'auiQ') drawMenuList(e.target.value); });
+      document.body.appendChild(s);
+    }
+    return s;
+  }
+  function closeSheet() { const s = $('auiSheet'); if (s) s.hidden = true; document.body.classList.remove('aui-lock'); }
+  function showSheet(html) { const s = sheet(); $('auiPBody').innerHTML = html; s.hidden = false; document.body.classList.add('aui-lock'); }
+
+  /* ＋ 빠른 동작 */
+  function openAdd() {
+    const row = (a, icon, t, d) => `<button type="button" class="aui-act" data-act="${a}"><span class="aui-ai">${ic(icon, 22)}</span><span class="aui-at"><b>${t}</b><small>${d}</small></span><span class="aui-an">${ic('next', 18)}</span></button>`;
+    showSheet('<div class="aui-ph"><b>무엇을 할까요?</b><button type="button" data-close aria-label="닫기">' + ic('x', 20) + '</button></div>' +
+      row('find', 'search', '단지 찾아서 트래킹에 담기', '이름으로 찾아 내 폴더에 추가해요') +
+      row('quote', 'star', '이번 달 호가 적기', '내가 담은 단지의 매매·전세 호가를 입력해요') +
+      row('survey', 'clip', '지역 전수조사 하기', '한 지역의 모든 단지 호가를 한꺼번에 적어요') +
+      row('map', 'pin', '지도에서 단지 찾기', '지도를 보며 단지와 실거래를 확인해요'));
+  }
+  function act(a) {
+    closeSheet();
+    if (a === 'find') { go('tracking'); setTimeout(() => { const i = $('trkFind'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } }, 220); }
+    else if (a === 'quote') go('tracking');
+    else if (a === 'survey') go('survey');
+    else if (a === 'map') { go('start'); setTimeout(() => { const i = document.querySelector('.st-search input'); if (i) i.focus(); }, 300); }
+  }
+
+  /* ☰ 전체 메뉴 */
+  const GROUPS = [
+    ['시세 · 단지', ['start', 'yardmap', 'yard', 'tracking', 'alerts', 'land', 'survey', 'grouping']],
+    ['비교 · 분석', ['onepage', 'cmp2', 'compare', 'eval', 'infra', 'my', 'invest']],
+    ['지도 · 현장', ['imjangmap', 'imjang', 'cxmap', 'map', 'supplymap', 'sat', 'v3d']],
+    ['시장 · 통계', ['home', 'search', 'trends', 'supply', 'migration', 'market', 'count']],
+    ['설정', ['guide']],
+  ];
+  const tabNames = () => {
+    const m = new Map(), n = $('tabs');
+    if (n) n.querySelectorAll('button[data-tab]').forEach(b => {
+      const t = [...b.childNodes].filter(x => x.nodeType === 3).map(x => x.textContent).join('').trim();
+      m.set(b.dataset.tab, (t || b.dataset.tab).replace(/^[^\p{L}\p{N}]+/u, ''));
+    });
+    m.set('start', '지도');                                 // 예전 이름 '홈' 은 이제 첫 화면(오늘의 브리핑)이 가져감
+    return m;
+  };
+  const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, '');
+  function drawMenuList(q) {
+    const box = $('auiList'); if (!box) return;
+    const nm = tabNames(), c = curId, nq = norm(q), used = new Set();
+    const secs = GROUPS.map(([g, ids]) => [g, ids.filter(id => nm.has(id))]);
+    secs.forEach(([, ids]) => ids.forEach(id => used.add(id)));
+    const rest = [...nm.keys()].filter(id => !used.has(id) && id !== 'today');
+    if (rest.length) secs.push(['기타', rest]);
+    const html = secs.map(([g, ids]) => {
+      const list = ids.filter(id => !nq || norm(nm.get(id)).includes(nq));
+      if (!list.length) return '';
+      return `<div class="aui-gh">${esc(g)}</div><div class="aui-grid">${list.map(id => `<button type="button" data-go="${esc(id)}" class="${id === c ? 'on' : ''}">${esc(nm.get(id))}</button>`).join('')}</div>`;
+    }).join('');
+    box.innerHTML = html || '<p class="aui-none">찾는 메뉴가 없습니다.</p>';
+  }
+  function openMenu() {
+    showSheet('<div class="aui-ph"><b>전체 메뉴</b><button type="button" data-close aria-label="닫기">' + ic('x', 20) + '</button></div>' +
+      '<input type="search" id="auiQ" class="aui-q" placeholder="메뉴 검색 (예: 임장, 비교, 공급)" autocomplete="off"><div id="auiList"></div>' +
+      '<div class="aui-foot"><button type="button" data-flip>' + (isLight() ? '🌙 어두운 화면으로 (집·밤)' : '☀ 밝은 화면으로 (야외·낮)') + '</button><button type="button" data-off>예전 화면으로 되돌리기</button></div>');
+    drawMenuList('');
+  }
+
+  /* ───────────── 홈 = 오늘의 브리핑 ───────────── */
+  const eok = (v) => (v == null ? '-' : `${+(v / 10000).toFixed(2)}억`);
+  const sgn = (v, d = 1) => (v == null || !isFinite(v) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(d)}%`);
+  function spark(vals, w, h, sw = 2, dot = true) {
+    if (!vals || vals.length < 2) return '';
+    const mn = Math.min(...vals), mx = Math.max(...vals), n = vals.length;
+    const pts = vals.map((v, i) => [2 + i * (w - 4) / (n - 1), h - 4 - (v - mn) / ((mx - mn) || 1) * (h - 10)]);
+    const d = 'M' + pts.map(p => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L');
+    const id = 'auig' + Math.random().toString(36).slice(2, 7);
+    return `<svg class="aui-spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>` +
+      `<path d="${d} L${w - 2} ${h} L2 ${h} Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>` +
+      (dot ? `<circle cx="${pts[n - 1][0].toFixed(1)}" cy="${pts[n - 1][1].toFixed(1)}" r="3.2" fill="currentColor"/>` : '') + '</svg>';
+  }
+  function ring(size, pct, sw, label) {
+    const r = (size - sw) / 2, c = 2 * Math.PI * r, p = Math.max(0, Math.min(100, pct || 0));
+    return `<span class="aui-ring" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="currentColor" stroke-opacity=".14" stroke-width="${sw}"/>` +
+      `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="url(#auiGrad)" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${(c * p / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg><b>${label}</b></span>`;
+  }
+  /** 내 트래킹 단지들의 호가 변동 (최근 기록 달 vs 바로 앞 기록 달) */
+  function briefing() {
+    const T = TR(); if (!T) return null;
+    const ext = T.ext(), items = T.all(), months = (ext.months || []).slice();      // months: 최신이 앞
+    const rows = items.map(it => {
+      const qs = months.map(m => (it.quotes && it.quotes[m] ? it.quotes[m].s : null)).map(v => (v == null ? null : v));
+      const i0 = qs.findIndex(v => v != null), i1 = i0 < 0 ? -1 : qs.findIndex((v, i) => i > i0 && v != null);
+      const c = ext.compute(it), now = i0 >= 0 ? qs[i0] : c.base;
+      const ch = i0 >= 0 && i1 >= 0 && qs[i1] > 0 ? (qs[i0] - qs[i1]) / qs[i1] * 100 : null;
+      return { it, price: now, ch, series: qs.slice().reverse().filter(v => v != null), have: i0 >= 0 };
+    });
+    // 달마다 "둘 다 적은 단지"끼리의 평균 변동을 이어 붙인 지수
+    const asc = months.slice().reverse(); let idx = [100];
+    for (let k = 1; k < asc.length; k++) {
+      const a = asc[k - 1], b = asc[k], d = [];
+      for (const it of items) { const x = it.quotes && it.quotes[a] && it.quotes[a].s, y = it.quotes && it.quotes[b] && it.quotes[b].s; if (x > 0 && y != null) d.push((y - x) / x); }
+      if (d.length) idx.push(idx[idx.length - 1] * (1 + d.reduce((s, v) => s + v, 0) / d.length));
+    }
+    const chs = rows.filter(r => r.ch != null);
+    const avgCh = chs.length ? chs.reduce((s, r) => s + r.ch, 0) / chs.length : null;
+    const priced = rows.filter(r => r.price != null);
+    const avgP = priced.length ? priced.reduce((s, r) => s + r.price, 0) / priced.length : null;
+    const m0 = months[0] || null, m1 = months[1] || null;
+    const empty = m0 ? items.filter(it => !(it.quotes && it.quotes[m0] && it.quotes[m0].s != null)).length : items.length;
+    // 전수조사: 시세트래킹에 담지 않은 조사 기록
+    let svTotal = 0, svDone = 0;
+    try { for (const r of T.allRecords()) { if (r.tracked) continue; svTotal++; const q = m0 && r.rec && r.rec.quotes && r.rec.quotes[m0]; if (q && (q.s != null || q.r != null)) svDone++; } } catch (e) { /* 무시 */ }
+    return { T, rows, chs, avgCh, avgP, idx: idx.length >= 2 ? idx : [], up: chs.filter(r => r.ch > 0).length, down: chs.filter(r => r.ch < 0).length, m0, m1, empty, svTotal, svDone, n: items.length };
+  }
+  const monthLabel = (T, ym) => (ym ? `${ym % 100}월` : '');
+  function moverCard(r) {
+    const cls = r.ch == null ? '' : r.ch > 0 ? 'up' : r.ch < 0 ? 'down' : '';
+    const arrow = r.ch == null ? '' : r.ch > 0 ? '▲' : r.ch < 0 ? '▼' : '';
+    const it = r.it;
+    return `<button type="button" class="aui-card aui-mv" data-focus="${esc(it.id)}"><b class="aui-mn">${esc(it.name)}</b><small>${esc(`${it.g}㎡ · ${it.sgg || ''} ${it.dong || ''}`.trim())}</small>` +
+      `<span class="aui-mp">${eok(r.price)}</span><span class="aui-mr"><i class="aui-chip ${cls}">${r.ch == null ? '—' : arrow + Math.abs(r.ch).toFixed(1) + '%'}</i><span class="${cls}">${spark(r.series.slice(-6), 56, 26, 1.8, false)}</span></span></button>`;
+  }
+  function renderToday() {
+    const root = $('tab-today'); if (!root) return;
+    const d = briefing(), now = new Date();
+    const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+    const greet = `<div class="aui-greet"><small>${now.getMonth() + 1}월 ${now.getDate()}일 ${DOW[now.getDay()]}요일</small><b>오늘의 단지</b></div>`;
+    const defs = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="auiGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B7CFF"/><stop offset="1" stop-color="#4CC9F0"/></linearGradient></defs></svg>';
+    if (!d) { root.innerHTML = defs + greet + '<p class="aui-none">데이터를 불러오는 중입니다…</p>'; return; }
+    let hero;
+    if (!d.n) {
+      hero = `<section class="aui-card aui-hero"><span class="aui-hl">내 트래킹</span><b class="aui-empty">아직 담은 단지가 없어요</b><span class="aui-hs">단지를 담으면 호가가 어떻게 변했는지 여기서 바로 볼 수 있어요.</span><button type="button" class="aui-cta" data-act="find">단지 담으러 가기</button></section>`;
+    } else {
+      const cc = d.avgCh == null ? '' : d.avgCh > 0 ? 'up' : d.avgCh < 0 ? 'down' : '';
+      const sub = d.avgCh == null
+        ? '두 달 이상 호가를 적으면 변동이 여기에 보여요'
+        : `평균 ${eok(d.avgP)} · ${monthLabel(d.T, d.m1)} → ${monthLabel(d.T, d.m0)} 호가 기준`;
+      hero = `<section class="aui-card aui-hero"><div class="aui-hrow"><span class="aui-hl">내 트래킹 ${d.n}단지 · 평균 호가 변동</span></div>` +
+        `<b class="aui-big">${sgn(d.avgCh)}</b><span class="aui-hs">${sub}${d.chs.length ? ` · <span class="up">▲ ${d.up}</span> <span class="down">▼ ${d.down}</span>` : ''}</span>` +
+        (d.idx.length >= 2 ? `<div class="aui-hspark ${cc}">${spark(d.idx, 326, 72, 2.4)}</div>` : '') + '</section>';
+    }
+    const list = d.chs.length ? d.chs.slice().sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, 5) : d.rows.slice(0, 5);
+    const movers = d.n ? `<div class="aui-sect"><b>${d.chs.length ? '이번 달 많이 움직인 단지' : '내가 담은 단지'}</b><a data-go="tracking">전체 보기 ›</a></div><div class="aui-movers">${list.map(moverCard).join('')}</div>` : '';
+    const pct = d.svTotal ? Math.round(d.svDone / d.svTotal * 100) : 0;
+    const t1 = `<button type="button" class="aui-card aui-tile" data-go="survey"><span class="aui-tl">전수조사</span><span class="aui-tb">${ring(66, pct, 7, d.svTotal ? pct + '%' : '–')}<span class="aui-tt"><b>${d.svTotal ? `${d.svDone} / ${d.svTotal}` : '기록 없음'}</b><small>${d.svTotal ? `${monthLabel(d.T, d.m0)} 호가 입력` : '지역을 불러와 시작'}</small></span></span></button>`;
+    const t2 = `<button type="button" class="aui-card aui-tile" data-safe><span class="aui-tl">안전 보관</span><span class="aui-sf" id="auiSafe"><i class="aui-dot off"></i><b>확인 중…</b></span><span class="aui-sd" id="auiSafeDots"></span><small id="auiSafeTxt"></small></button>`;
+    let banner;
+    if (!d.n) banner = `<button type="button" class="aui-card aui-banner" data-act="find"><span class="aui-bt"><b>첫 단지를 담아 보세요</b><small>이름만 검색하면 실거래와 호가를 한곳에서 볼 수 있어요</small></span><span class="aui-bn">${ic('next', 20, 2.4)}</span></button>`;
+    else if (d.empty > 0) banner = `<button type="button" class="aui-card aui-banner" data-go="tracking"><span class="aui-bt"><b>이번 달 호가 이어서 적기</b><small>${d.m0 ? monthLabel(d.T, d.m0) : '이번 달'} 호가가 비어 있는 단지 ${d.empty}개</small></span><span class="aui-bn">${ic('next', 20, 2.4)}</span></button>`;
+    else banner = `<button type="button" class="aui-card aui-banner" data-go="tracking"><span class="aui-bt"><b>이번 달 호가를 모두 적었어요</b><small>${d.n}단지 · 시세트래킹에서 변화를 확인해 보세요</small></span><span class="aui-bn">${ic('next', 20, 2.4)}</span></button>`;
+    root.innerHTML = defs + greet + hero + movers + `<div class="aui-tiles">${t1}${t2}</div>` + banner;
+    safeTile();
+  }
+  async function safeTile() {
+    const seq = ++healthSeq;
+    try {
+      if (typeof Safety === 'undefined' || !Safety.health) return;
+      const h = await Safety.health(); if (seq !== healthSeq || !$('auiSafe')) return;
+      const lv = h.level === 'ok' ? 'ok' : h.level === 'warn' ? 'warn' : 'bad';
+      $('auiSafe').innerHTML = `<i class="aui-dot ${lv}"></i><b>${h.level === 'ok' ? '정상' : h.level === 'warn' ? '점검 필요' : '멈춤'}</b>`;
+      $('auiSafeDots').innerHTML = (h.items || []).map(x => `<i class="aui-dot ${x.level}" title="${esc(x.name)}"></i>`).join('');
+      $('auiSafeTxt').textContent = h.level === 'ok' ? '오늘도 안전하게 저장됐어요' : (h.items.find(x => x.level === 'bad' || x.level === 'warn') || {}).name + ' 확인이 필요해요';
+    } catch (e) { /* 무시 */ }
+  }
+  function todayClick(e) {
+    const f = e.target.closest('[data-focus]');
+    if (f) { go('tracking'); const T = TR(); if (T && T.focus) setTimeout(() => { try { T.focus(f.dataset.focus); } catch (x) { /* 무시 */ } }, 250); return; }
+    const a = e.target.closest('[data-act]'); if (a) return act(a.dataset.act);
+    if (e.target.closest('[data-safe]')) { if (typeof Safety !== 'undefined') Safety.open(); return; }
+    const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go);
+  }
+
+
+  /* ───────────── 2단계: 시세트래킹 ───────────── */
+  const TRK_FILTERS = ['trkRegion', 'trkBand', 'trkShow', 'trkSort', 'trkHH', 'trkPy', 'trkSt', 'trkRm', 'trkBa'];
+  function trkBadge() {
+    const b = $('auiFltBtn'); if (!b) return;
+    const n = TRK_FILTERS.filter(id => { const el = $(id); return el && el.value; }).length;
+    b.querySelector('i').textContent = n ? String(n) : '';
+  }
+  function trkSub() { const s = $('auiTrkSub'), c = $('trackCount'); if (s && c) s.textContent = `${(c.textContent || '0').trim()}단지`; }
+  function decorateTracking() {
+    const t = $('tab-tracking'); if (!t) return;
+    if (!$('auiTrkHead')) {
+      const h = document.createElement('div'); h.id = 'auiTrkHead'; h.className = 'aui-title'; h.innerHTML = '<b>시세트래킹</b><small id="auiTrkSub"></small>';
+      t.insertBefore(h, t.firstChild);
+    }
+    if (!$('auiFltBtn')) {
+      const trk = t.querySelector('.trkbar'), bar = trk && trk.parentElement.querySelector(':scope > .bar');
+      if (bar) {
+        const b = document.createElement('button'); b.type = 'button'; b.id = 'auiFltBtn'; b.className = 'aui-flt'; b.innerHTML = '필터 · 정렬<i></i>';
+        b.addEventListener('click', () => { const on = t.classList.toggle('aui-fopen'); b.classList.toggle('on', on); });
+        bar.insertBefore(b, bar.firstChild);
+        t.addEventListener('change', trkBadge);
+      }
+    }
+    const f = $('trkFind'); if (f) { if (!f.dataset.auiPh) f.dataset.auiPh = f.placeholder; f.placeholder = '단지 이름이나 별칭'; }
+    trkSub(); trkBadge();
+  }
+  function undecorate() { const f = $('trkFind'); if (f && f.dataset.auiPh) f.placeholder = f.dataset.auiPh; }
+
+
+  /* ───────────── 3단계: 전수조사 ───────────── */
+  const SV_COLS = ['chk', 'cand', 'status', 'band', 'si', 'gu', 'dong', 'zone', 'name', 'year', 'age', 'hh', 'area', 'struct', 'rooms', 'baths', 'link', 'peak', 'drop', 'trough', 'rise', 'ask',
+    's', 'sn', 'sd', 'r', 'rn', 'rd', 'gap', 'gd', 'ratio', 'rtd', 'sale', 'rent', 'memo', 'map'];
+  const SV_LABELS = { s: '매매(억)', sn: '매물 수', r: '전세(억)', rn: '매물 수', sd: '매매 전월', rd: '전세 전월', ratio: '전세가율', gap: '투자금(매-전)', drop: '전고점 대비', sale: '최근 매매 실거래', rent: '최근 전세 실거래' };
+  const SV_FILTERS = ['svDong', 'svFind', 'svMin', 'svMax', 'svYear', 'svHouse', 'svHouseMax', 'svZone', 'svStatus', 'svAreaMin', 'svAreaMax'];
+  let svRaf = 0, svHistClosed = false;
+  function svCards() {
+    svRaf = 0;
+    const tb = $('svTable'); if (!tb || !active()) return;
+    const rows = [...tb.querySelectorAll('tbody > tr')];
+    const ok = rows.length && rows.every(tr => tr.children.length === SV_COLS.length);
+    tb.classList.toggle('aui-cards', !!ok);
+    if (!ok) return;
+    rows.forEach(tr => { [...tr.children].forEach((td, i) => { const k = SV_COLS[i]; if (td.dataset.k !== k) { td.dataset.k = k; if (SV_LABELS[k]) td.dataset.l = SV_LABELS[k]; } }); });
+  }
+  function svBadge() {
+    const b = $('auiSvFlt'); if (!b) return;
+    let n = SV_FILTERS.filter(id => { const el = $(id); return el && String(el.value || '').trim(); }).length;
+    n += ['svOnlyQuoted', 'svUnfilled', 'svCand'].filter(id => $(id) && $(id).checked).length + ($('svRecent') && !$('svRecent').checked ? 1 : 0);
+    const sum = $('svAreaSum'); if (sum && sum.textContent.trim() && sum.textContent.trim() !== '전체') n++;
+    b.querySelector('i').textContent = n ? String(n) : '';
+  }
+  function svSub() {
+    const s = $('auiSvSub'); if (!s) return;
+    const p = $('svTitle'); s.textContent = p && p.textContent ? p.textContent.replace(/^[^—]*—\s*/, '') : '';
+  }
+  function decorateSurvey() {
+    const t = $('tab-survey'); if (!t) return;
+    if (!$('auiSvHead')) {
+      const h = document.createElement('div'); h.id = 'auiSvHead'; h.className = 'aui-title'; h.innerHTML = '<b>전수조사</b><small id="auiSvSub"></small>';
+      t.insertBefore(h, t.firstChild);
+    }
+    if (!$('auiSvFlt')) {
+      const bar = t.querySelector('#svBody .bar + .bar') || t.querySelector('#svBody .bar');
+      if (bar) {
+        const b = document.createElement('button'); b.type = 'button'; b.id = 'auiSvFlt'; b.className = 'aui-flt'; b.innerHTML = '필터<i></i>';
+        b.addEventListener('click', () => { const on = t.classList.toggle('aui-fopen'); b.classList.toggle('on', on); if (on) b.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+        const a = document.createElement('button'); a.type = 'button'; a.id = 'auiSvAll'; a.textContent = '보이는 단지 전체 선택';
+        a.addEventListener('click', () => { const x = $('svAll'); if (x) x.click(); });
+        bar.insertBefore(a, bar.firstChild); bar.insertBefore(b, bar.firstChild);
+        t.addEventListener('change', svBadge); t.addEventListener('input', svBadge);
+      }
+    }
+    if (!svHistClosed) { svHistClosed = true; const d = $('svHistBox'); if (d) d.open = false; }      // 내 조사 기록은 처음엔 접어 둠 (길어서)
+    const tb = $('svTable');
+    if (tb && !tb._auiObs) {
+      tb._auiObs = new MutationObserver(() => { if (!svRaf) svRaf = requestAnimationFrame(() => { svCards(); svSub(); svBadge(); }); });
+      tb._auiObs.observe(tb, { childList: true });
+    }
+    const ti = $('svTitle'); if (ti && !ti._auiObs) { ti._auiObs = new MutationObserver(svSub); ti._auiObs.observe(ti, { childList: true, characterData: true, subtree: true }); }
+    svCards(); svSub(); svBadge();
+  }
+
+  /* ───────────── 켜기/끄기 · 적용 ───────────── */
+  function onTab() {
+    curId = cur();
+    document.body.dataset.auiTab = curId;
+    if (!active()) return;
+    drawNav();
+    if (curId === 'today') renderToday();
+    if (curId === 'tracking') decorateTracking();
+    if (curId === 'survey') decorateSurvey();
+  }
+  function apply() {
+    const on = active();
+    document.body.classList.toggle('aui', on);
+    if (on) { header(); drawNav(); curId = cur(); document.body.dataset.auiTab = curId; if (curId === 'today') renderToday(); decorateTracking(); decorateSurvey(); }
+    else {
+      closeSheet(); undecorate();
+      if (curId === 'today' && typeof App !== 'undefined') App.showTab('start');      // 꺼졌는데 홈(오늘)에 있으면 예전 홈(지도)로
+    }
+    try { window.dispatchEvent(new Event('resize')); } catch (e) { /* 무시 */ }
+  }
+  function setOn(v) { st.on = v ? 1 : 0; save(); apply(); const g = $('auiGuideOn'); if (g) g.checked = !!st.on; }
+
+  function guidePanel() {
+    const tab = $('tab-guide'); if (!tab || $('auiGuide')) return;
+    const s = document.createElement('section'); s.className = 'panel'; s.id = 'auiGuide';
+    s.innerHTML = '<div class="bar"><strong>✨ 휴대폰 새 디자인</strong></div>' +
+      '<label class="inline"><input type="checkbox" id="auiGuideOn"> 휴대폰에서 새 디자인(오늘의 브리핑 · 둥근 하단 메뉴) 사용</label>' +
+      '<p class="hint" style="margin:6px 0 0">끄면 예전 화면(위쪽 탭 · 하단 탭바)으로 돌아갑니다. PC·태블릿은 원래대로이고 이 설정과 상관없어요.</p>';
+    tab.appendChild(s);
+    const c = $('auiGuideOn'); c.checked = !!st.on; c.addEventListener('change', () => setOn(c.checked));
+  }
+
+  function init() {
+    if (inited) return; inited = true;
+    load();
+    try { const q = new URLSearchParams(location.search).get('aui'); if (q === '0' || q === '1') { st.on = +q; save(); } } catch (e) { /* 무시 */ }
+    const root = $('tab-today'); if (root) root.addEventListener('click', todayClick);
+    obs = new MutationObserver(onTab);
+    document.querySelectorAll('main.tab').forEach(el => obs.observe(el, { attributes: true, attributeFilter: ['hidden'] }));
+    const tc = $('trackCount'); if (tc) new MutationObserver(() => { if (active()) { drawNav(); trkSub(); } }).observe(tc, { childList: true, characterData: true, subtree: true });
+    let kbT = 0;
+    document.addEventListener('focusin', (e) => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.target.closest('#auiSheet')) { clearTimeout(kbT); document.body.classList.add('aui-kb'); } });
+    document.addEventListener('focusout', () => { clearTimeout(kbT); kbT = setTimeout(() => document.body.classList.remove('aui-kb'), 150); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+    (MQ.addEventListener ? MQ.addEventListener('change', apply) : MQ.addListener(apply));
+    apply();
+  }
+  /** app.js 의 init 맨 끝에서 불림: 새로 열었으면 홈(오늘)부터 보여 줌 */
+  function afterInit() {
+    init(); guidePanel();
+    if (!active()) return;
+    let last = null; try { last = sessionStorage.getItem('apt.curTab'); } catch (e) { /* 무시 */ }
+    if ((!last || last === 'today') && !sessionStorage.getItem('apt.openTab') && typeof App !== 'undefined') App.showTab('today');
+    else onTab();
+  }
+  return { init, afterInit, apply, setOn, active, refresh: () => { if (active() && curId === 'today') renderToday(); }, go };
+})();

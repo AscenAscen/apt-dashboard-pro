@@ -1024,7 +1024,7 @@ const Start = (() => {
   function fitHeight() {
     const w = $('stWrap'); if (!w || !visible()) return;
     const top = w.getBoundingClientRect().top + window.scrollY;
-    w.style.height = Math.max(420, window.innerHeight - top - 6 - (document.body.classList.contains('mnav-open') ? 70 : 0)) + 'px';
+    w.style.height = Math.max(420, window.innerHeight - top - 6 - (document.body.classList.contains('aui') && !full ? 96 : document.body.classList.contains('mnav-open') ? 70 : 0)) + 'px';     // 새 디자인(atlasui): 둥근 하단 메뉴 자리
     if (map) map.relayout();
   }
 
