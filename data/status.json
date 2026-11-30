@@ -1,18 +1,18 @@
 {
- "updatedAt": "2026-11-30 22:52",
+ "updatedAt": "2026-12-01 00:39",
  "lastUpdate": "2026-11-27",
  "progress": {
   "sale": {
-   "done": 57137,
-   "total": 64005,
-   "priorityDone": 11537,
-   "priorityTotal": 11537
+   "done": 57392,
+   "total": 64260,
+   "priorityDone": 11676,
+   "priorityTotal": 11676
   },
   "rent": {
-   "done": 48705,
-   "total": 48705,
-   "priorityDone": 11537,
-   "priorityTotal": 11537
+   "done": 48960,
+   "total": 48960,
+   "priorityDone": 11676,
+   "priorityTotal": 11676
   }
  },
  "lastRun": {
@@ -20,7 +20,7 @@
    "sale": 450,
    "rent": 450
   },
-  "savedMonths": 851,
+  "savedMonths": 861,
   "failed": 0,
   "stop": "",
   "closed": {
@@ -28,15 +28,15 @@
    "sale": "이번 실행 호출 한도(450) 도달"
   },
   "months": {
-   "sale": 431,
-   "rent": 420
+   "sale": 444,
+   "rent": 417
   },
   "cooldowns": 0,
-  "minutes": 25,
+  "minutes": 24,
   "usedToday": {
-   "date": "2026-11-30",
-   "sale": 2250,
-   "rent": 2250
+   "date": "2026-12-01",
+   "sale": 450,
+   "rent": 450
   },
   "warnings": []
  },
