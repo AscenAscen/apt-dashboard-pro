@@ -7525,6 +7525,7 @@ const Tracking = (() => {
       save();
     } finally {
       btn.disabled = false; btn.textContent = '실거래 불러오기';
+      try { if (typeof AtlasUI !== 'undefined' && AtlasUI.onReal) AtlasUI.onReal(); } catch (e) { /* 무시 */ }   // 홈 카드(새 실거래 알림)가 최신 결과를 기억하게
     }
     if (!popup && $('tab-tracking').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])')) return;   // 입력 중이면 다시 그리지 않음
     render();
@@ -7878,7 +7879,25 @@ const Tracking = (() => {
   }
 
   const ext = () => ({ get items() { return items; }, checked, folders, get months() { return months; }, real, save, render, compute, gapPct, GAPLIM, ymLabel, pyeong, folderList: () => folders, setFolders: (f) => { folders = f; Store.set(FKEY, folders); if (!folders.includes(curFolder)) { curFolder = ''; Store.set('apt.curFolder', ''); } fillSelects(); render(); } });
-  return { ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
+  /** 홈 카드(새 실거래 알림)용 — 이미 불러온 실거래만 읽음. checked < total 이면 아직 다 안 불러온 것 */
+  function freshInfo() {
+    const list = items.filter(isNew).map(it => {
+      const rl = real.get(it.id), c = compute(it), s = rl.sale && rl.sale.d > it.seenSale ? rl.sale : null, r = rl.rent && rl.rent.d > it.seenRent ? rl.rent : null;
+      return { id: it.id, name: it.name, g: it.g, loc: `${it.sgg || ''} ${it.dong || ''}`.trim(), sp: s ? s.price : null, sd: s ? s.d : null, rp: r ? r.price : null, rd: r ? r.d : null,
+        hi: !!(s && c.peakAuto && s.d === c.peakAuto.d && s.price === c.peakAuto.price), low: !!(s && c.groups[0]?.s != null && s.price < c.groups[0].s) };
+    });
+    return { list, checked: items.filter(it => real.has(it.id)).length, total: items.length };
+  }
+  /** 아직 실거래를 안 불러온 단지만 불러옴 (화면은 그대로) */
+  async function ensureReal() { const need = items.filter(it => !real.has(it.id)); if (need.length) await load(false, need); }
+  /** 담은 단지 전체의 실거래를 처음부터 다시 읽음 (홈의 [다시 확인]) */
+  async function recheck() { real.clear(); await load(false, items.slice()); }
+  /** "확인했어요": 지금 보이는 새 거래를 모두 본 것으로 표시 */
+  function markSeen() {
+    items.forEach(it => { const rl = real.get(it.id); if (rl?.sale) it.seenSale = rl.sale.d; if (rl?.rent) it.seenRent = rl.rent.d; });
+    save(); if ($('trkShow').value === 'new') $('trkShow').value = ''; render();
+  }
+  return { freshInfo, ensureReal, recheck, markSeen, ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
 })();
 ;
 /* ===== js/survey.js ===== */
@@ -20442,8 +20461,10 @@ const AtlasUI = (() => {
   };
   const DEF_ACTS = ['find', 'quote', 'survey', 'map'];
   const DEF_OPTS = { title: '오늘의 단지', movers: 5, sort: 'abs', chart: 1 };
-  const CARDS = [['hero', '내 트래킹 요약 (평균 호가 변동)'], ['movers', '이번 달 많이 움직인 단지'], ['survey', '전수조사 진행'], ['safe', '안전 보관 상태'], ['banner', '이번 달 안내'], ['shortcuts', '바로가기 타일 (★ 자주 쓰는 탭)', 1]];
+  const CARDS = [['hero', '내 트래킹 요약 (평균 호가 변동)'], ['movers', '이번 달 많이 움직인 단지'], ['survey', '전수조사 진행'], ['safe', '안전 보관 상태'], ['banner', '이번 달 안내'], ['shortcuts', '바로가기 타일 (★ 자주 쓰는 탭)', 1],
+    ['fresh', '새 실거래 알림', 1], ['hogaprog', '이번 달 호가 입력 진행', 1], ['oneline', '오늘의 한 줄 요약', 1], ['backup', '백업·동기화 상태', 1]];
   const isOpt = (id) => { const c = CARDS.find(x => x[0] === id); return !!(c && c[2]); };   // 처음엔 안 보이고 [＋ 카드 추가]로 넣는 카드
+  const isShown = (id) => (isOpt(id) ? st.cards.added.includes(id) : !st.cards.off.includes(id));   // 모든 카드: ✕ 로 빼고, ＋ 로 다시 넣음
   let st = { on: 1, nav: DEF_NAV.slice(), pins: [], acts: DEF_ACTS.slice(), opts: Object.assign({}, DEF_OPTS), cards: { order: CARDS.map(c => c[0]), off: [], added: [] } }, inited = false, curId = '', obs = null, healthSeq = 0;
   const load = () => {
     const v = Store.get(KEY, {}) || {};
@@ -20558,8 +20579,8 @@ const AtlasUI = (() => {
         if (t.hasAttribute('data-edit')) return openEdit();
         if (t.hasAttribute('data-back')) return openMenu();
         if (t.hasAttribute('data-edreset')) return editReset();
-        if (t.dataset.crm) { st.cards.added = st.cards.added.filter(x => x !== t.dataset.crm); save(); drawEditCards(); if (curId === 'today') renderToday(); return; }
-        if (t.hasAttribute('data-cadd')) { const v = $('auiAddCard').value; if (v && isOpt(v) && !st.cards.added.includes(v)) { st.cards.added.push(v); const k = st.cards.off.indexOf(v); if (k >= 0) st.cards.off.splice(k, 1); save(); if (curId === 'today') renderToday(); } return drawEditCards(); }
+        if (t.dataset.crm) { removeCard(t.dataset.crm); return; }
+        if (t.hasAttribute('data-cadd')) { const v = $('auiAddCard').value; if (v) addCard(v); return; }
         if (t.dataset.aup) return moveAct(t.dataset.aup, -1);
         if (t.dataset.adn) return moveAct(t.dataset.adn, 1);
         if (t.dataset.arm) { st.acts = st.acts.filter(x => x !== t.dataset.arm); save(); return drawEditActs(); }
@@ -20580,7 +20601,6 @@ const AtlasUI = (() => {
       s.addEventListener('change', (e) => {
         const t = e.target;
         if (t.matches && t.matches('select[data-slotsel]')) { setSlot(+t.dataset.slotsel, t.value, false); drawEditSlots(); }
-        else if (t.matches && t.matches('input[data-con]')) { toggleCard(t.dataset.con, t.checked); }
         else if (t.matches && t.matches('[data-opt]')) { setOpt(t); }
       });
       /* 메뉴 칸을 길게 누르면: 아래 메뉴 칸 고르기 / ★ 자주 쓰는 탭 */
@@ -20709,7 +20729,7 @@ const AtlasUI = (() => {
   function openEdit() {
     showSheet(`<div class="aui-ph"><b>홈 화면 꾸미기</b><button type="button" data-close aria-label="닫기">${ic('x', 20)}</button></div>` +
       '<div class="aui-gh">아래 메뉴 (가운데 ＋ 는 고정)</div><div id="auiEdSlots"></div>' +
-      '<div class="aui-gh">홈 카드 — 켜고 끄기 · 순서</div><div id="auiEdCards"></div>' +
+      '<div class="aui-gh">홈 카드 — 순서 · ✕ 로 빼기</div><div id="auiEdCards"></div>' +
       '<div class="aui-gh">홈 화면에 보이는 정보</div><div id="auiEdOpts"></div>' +
       '<div class="aui-gh">＋ 버튼 빠른 동작 — 넣고 빼기 · 순서</div><div id="auiEdActs"></div>' +
       '<div class="aui-gh">자주 쓰는 탭</div><div id="auiEdPins"></div>' +
@@ -20722,14 +20742,14 @@ const AtlasUI = (() => {
     const nm = tabNames(), ids = ['today', ...allIds(nm).filter(id => id !== 'today')];
     box.innerHTML = [0, 1, 2, 3].map(i => `<label class="aui-slot"><span>${i + 1}번 칸</span><select data-slotsel="${i}">${ids.map(id => `<option value="${esc(id)}"${id === slotId(i) ? ' selected' : ''}>${esc(tabLabel(id, nm))}</option>`).join('')}</select></label>`).join('');
   }
-  const shownCards = () => st.cards.order.filter(id => !isOpt(id) || st.cards.added.includes(id));
+  const shownCards = () => st.cards.order.filter(isShown);
   function drawEditCards() {
     const box = $('auiEdCards'); if (!box) return;
     const nmOf = new Map(CARDS.map(c => [c[0], c[1]])), ord = shownCards();
-    const left = CARDS.filter(c => c[2] && !st.cards.added.includes(c[0]));
-    box.innerHTML = ord.map((id, i) => `<div class="aui-crow"><label><input type="checkbox" data-con="${id}"${st.cards.off.includes(id) ? '' : ' checked'}> <span>${esc(nmOf.get(id))}</span></label>` +
+    const left = CARDS.filter(c => !isShown(c[0]));
+    box.innerHTML = (ord.length ? ord.map((id, i) => `<div class="aui-crow"><span class="aui-cn">${esc(nmOf.get(id))}</span>` +
       `<button type="button" data-cup="${id}" aria-label="위로"${i === 0 ? ' disabled' : ''}>▲</button><button type="button" data-cdn="${id}" aria-label="아래로"${i === ord.length - 1 ? ' disabled' : ''}>▼</button>` +
-      (isOpt(id) ? `<button type="button" data-crm="${id}" aria-label="카드 빼기">✕</button>` : '') + '</div>').join('') +
+      `<button type="button" data-crm="${id}" aria-label="카드 빼기">✕</button></div>`).join('') : '<p class="aui-none" style="margin:4px 0">홈에 카드가 하나도 없어요. 아래에서 다시 넣을 수 있어요.</p>') +
       (left.length ? `<div class="aui-addrow"><select id="auiAddCard"><option value="">＋ 추가할 카드 고르기</option>${left.map(c => `<option value="${c[0]}">${esc(c[1])}</option>`).join('')}</select><button type="button" data-cadd>추가</button></div>` : '');
   }
   function drawEditOpts() {
@@ -20768,10 +20788,16 @@ const AtlasUI = (() => {
     else if (k === 'sort') st.opts.sort = t.value;
     save(); if (curId === 'today') renderToday();
   }
-  function toggleCard(id, on) {
-    const k = st.cards.off.indexOf(id);
-    if (on && k >= 0) st.cards.off.splice(k, 1); else if (!on && k < 0) st.cards.off.push(id);
-    save(); if (curId === 'today') renderToday();
+  function addCard(id) {
+    if (!CARDS.some(c => c[0] === id)) return;
+    if (isOpt(id)) { if (!st.cards.added.includes(id)) st.cards.added.push(id); }
+    else st.cards.off = st.cards.off.filter(x => x !== id);
+    save(); drawEditCards(); if (curId === 'today') renderToday();
+  }
+  function removeCard(id) {
+    if (isOpt(id)) st.cards.added = st.cards.added.filter(x => x !== id);
+    else if (!st.cards.off.includes(id)) st.cards.off.push(id);
+    save(); drawEditCards(); if (curId === 'today') renderToday();
   }
   function moveCard(id, d) {
     const vis = shownCards(), vi = vis.indexOf(id), vj = vi + d;
@@ -20842,6 +20868,93 @@ const AtlasUI = (() => {
     return `<button type="button" class="aui-card aui-mv" data-focus="${esc(it.id)}"><b class="aui-mn">${esc(it.name)}</b><small>${esc(`${it.g}㎡ · ${it.sgg || ''} ${it.dong || ''}`.trim())}</small>` +
       `<span class="aui-mp">${eok(r.price)}</span><span class="aui-mr"><i class="aui-chip ${cls}">${r.ch == null ? '—' : arrow + Math.abs(r.ch).toFixed(1) + '%'}</i><span class="${cls}">${spark(r.series.slice(-6), 56, 26, 1.8, false)}</span></span></button>`;
   }
+  /* ── 1차 추가 카드: 새 실거래 알림 · 호가 입력 진행 · 오늘의 한 줄 요약 · 백업·동기화 상태 ── */
+  const FKEY = 'apt.aui.fresh';                          // 마지막으로 확인한 새 실거래 (이 브라우저에만 — 동기화·백업 대상 아님)
+  let freshAt = 0, freshBusy = false, bkSeq = 0, bkBusy = false;
+  const agoTxt = (t) => { if (!t) return ''; const m = Math.floor((Date.now() - t) / 60000); if (m < 1) return '방금'; if (m < 60) return `${m}분 전`; const h = Math.floor(m / 60); return h < 24 ? `${h}시간 전` : `${Math.floor(h / 24)}일 전`; };
+  const getFresh = () => { try { const o = JSON.parse(localStorage.getItem(FKEY) || 'null'); return o && Array.isArray(o.list) ? o : null; } catch (e) { return null; } };
+  const putFresh = (o) => { try { localStorage.setItem(FKEY, JSON.stringify(o)); } catch (e) { /* 무시 */ } };
+  const md = (d) => (d ? `${+String(d).slice(4, 6)}.${String(d).slice(6, 8)}` : '');
+  /** 새 실거래 상태: 담은 단지를 모두 읽었으면 지금 값, 아니면 지난번에 기억해 둔 값. 둘 다 없으면 null */
+  function freshState() {
+    const T = TR(); if (!T || !T.freshInfo) return null;
+    const items = new Map(T.all().map(it => [it.id, it])), fi = T.freshInfo();
+    let o, live = false;
+    if (fi.total && fi.checked >= fi.total) { if (!freshAt) freshAt = Date.now(); o = { t: freshAt, list: fi.list }; putFresh(o); live = true; }
+    else o = getFresh();
+    if (!o) return null;
+    const list = o.list.filter(x => { const it = items.get(x.id); return it && ((x.sd && x.sd > (it.seenSale || 0)) || (x.rd && x.rd > (it.seenRent || 0))); });   // 이미 확인했거나 지운 단지는 뺌
+    return { t: o.t, live, list };
+  }
+  function onReal() { freshAt = Date.now(); freshState(); if (curId === 'today' && active() && !freshBusy) renderToday(); }
+  async function freshCheck() {
+    const T = TR(); if (!T || freshBusy) return;
+    freshBusy = true; renderToday();
+    try { const fi = T.freshInfo(); if (fi.total && fi.checked >= fi.total) await T.recheck(); else await T.ensureReal(); } catch (e) { /* 무시 */ }
+    freshBusy = false; freshAt = Date.now(); freshState(); if (curId === 'today') renderToday();
+  }
+  function freshCard(d) {
+    const head = (r) => `<div class="aui-fh"><b>새 실거래 알림</b>${r || ''}</div>`;
+    if (!d.n) return `<section class="aui-card aui-fresh">${head()}<p class="aui-fn">단지를 담으면 새 실거래가 생겼을 때 여기서 알려 드려요.</p></section>`;
+    const fs = freshState(), btn = (t) => `<button type="button" class="aui-mini" data-fresh-check${freshBusy ? ' disabled' : ''}>${freshBusy ? '확인 중…' : t}</button>`;
+    if (!fs) return `<section class="aui-card aui-fresh">${head()}<p class="aui-fn">${freshBusy ? '담은 단지의 실거래를 읽고 있어요…' : '아직 새 거래를 확인하지 않았어요.'}</p>${btn('새 거래 확인하기')}</section>`;
+    if (!fs.list.length) return `<section class="aui-card aui-fresh">${head()}<p class="aui-fn">새 실거래가 없어요 · ${agoTxt(fs.t)} 확인</p>${btn('다시 확인')}</section>`;
+    const rows = fs.list.slice(0, 5).map(x => {
+      const tag = x.hi ? ' <i class="aui-chip up">신고가</i>' : x.low ? ' <i class="aui-chip">호가보다 낮음</i>' : '';
+      return `<button type="button" class="aui-fr" data-focus="${esc(x.id)}"><span class="aui-frn"><b>${esc(x.name)}</b><small>${esc(`${x.g}㎡ ${x.loc}`.trim())}</small></span>` +
+        `<span class="aui-frp">${x.sp ? `<span>매매 <b>${eok(x.sp)}</b> <em>${md(x.sd)}</em>${tag}</span>` : ''}${x.rp ? `<span>전세 <b>${eok(x.rp)}</b> <em>${md(x.rd)}</em></span>` : ''}</span></button>`;
+    }).join('');
+    return `<section class="aui-card aui-fresh">${head(`<span class="aui-fc">${fs.list.length}곳</span>`)}<div class="aui-frs">${rows}</div>` +
+      (fs.list.length > 5 ? `<p class="aui-fn">그 밖에 ${fs.list.length - 5}곳</p>` : '') +
+      `<div class="aui-fb"><small>${agoTxt(fs.t)} 확인</small><span><button type="button" class="aui-mini" data-fresh-all>전체 보기</button> <button type="button" class="aui-mini on" data-fresh-seen>확인했어요</button></span></div></section>`;
+  }
+  function hogaCard(d) {
+    const tt = d.n, td = d.n - d.empty, st2 = d.svTotal, sd = d.svDone, tot = tt + st2, done = td + sd, pct = tot ? Math.round(done / tot * 100) : 0;
+    const mn = d.m0 ? monthLabel(d.T, d.m0) : '이번 달', ym = new Date().getFullYear() * 100 + new Date().getMonth() + 1;
+    if (!tot) return `<section class="aui-card aui-hp"><div class="aui-fh"><b>${mn} 호가 입력 진행</b></div><p class="aui-fn">단지를 담거나 전수조사를 시작하면 호가를 얼마나 적었는지 여기서 보여 드려요.</p></section>`;
+    const bar = (nm, a, b) => `<div class="aui-hb"><span>${nm}</span><b>${a}<small> / ${b}</small></b><i><u style="width:${b ? Math.round(a / b * 100) : 0}%"></u></i></div>`;
+    const note = d.m0 && d.m0 !== ym ? `<small class="aui-fn">이번 달(${ym % 100}월) 칸은 아직 없어요. 지금은 ${mn} 기록 기준이에요.</small>` : '';
+    const act = tt - td > 0 ? `<button type="button" class="aui-mini on" data-hp-empty>비어 있는 단지 이어서 적기 (${tt - td}곳)</button>` : (st2 - sd > 0 ? `<button type="button" class="aui-mini on" data-go="survey">전수조사 이어서 적기 (${st2 - sd}곳)</button>` : '<small class="aui-fn">모두 적었어요. 수고하셨어요.</small>');
+    return `<section class="aui-card aui-hp"><div class="aui-fh"><b>${mn} 호가 입력 진행</b></div><div class="aui-hpb">${ring(86, pct, 9, pct + '%')}<div class="aui-hbs">${tt ? bar('내 트래킹', td, tt) : ''}${st2 ? bar('전수조사', sd, st2) : ''}</div></div>${note}<div class="aui-fb">${act}</div></section>`;
+  }
+  function onelineCard(d) {
+    if (!d.n) return `<button type="button" class="aui-card aui-one" data-act="find"><span class="aui-ol">오늘의 한 줄 요약</span><b>아직 담은 단지가 없어요</b><small>단지를 담으면 오늘의 변화를 한 문장으로 알려 드려요.</small></button>`;
+    const fs = freshState(), same = d.chs.length - d.up - d.down;
+    const main = d.chs.length ? `담은 ${d.n}단지 중 <span class="up">${d.up}곳 올랐고</span> <span class="down">${d.down}곳 내렸어요</span>${same > 0 ? ` <span class="aui-sm">(${same}곳은 그대로)</span>` : ''}.` : `담은 ${d.n}단지 — 두 달 이상 호가를 적으면 오르고 내린 곳을 알려 드려요.`;
+    const bits = [];
+    if (d.chs.length) bits.push(`${monthLabel(d.T, d.m1)} → ${monthLabel(d.T, d.m0)} 호가 기준`);
+    if (fs) bits.push(fs.list.length ? `새 실거래 ${fs.list.length}곳${fs.live ? '' : ` (${agoTxt(fs.t)} 확인)`}` : '새 실거래 없음');
+    if (d.empty > 0 && d.m0) bits.push(`${monthLabel(d.T, d.m0)} 호가 빈 단지 ${d.empty}곳`);
+    return `<button type="button" class="aui-card aui-one" data-go="tracking"><span class="aui-ol">오늘의 한 줄 요약</span><b>${main}</b>${bits.length ? `<small>${bits.join(' · ')}</small>` : ''}</button>`;
+  }
+  const backupCard = () => '<section class="aui-card aui-bk"><div class="aui-fh"><b>백업·동기화 상태</b><span id="auiBkLv" class="aui-fc"></span></div><div id="auiBkRows" class="aui-bkrows"><p class="aui-fn">확인 중…</p></div>' +
+    '<div class="aui-bkb"><button type="button" class="aui-mini on" data-bk-now>지금 백업</button><button type="button" class="aui-mini" data-bk-sync>동기화 설정</button><button type="button" class="aui-mini" data-bk-open>안전 보관 열기</button></div></section>';
+  async function backupFill() {
+    const seq = ++bkSeq; if (!$('auiBkRows')) return;
+    try {
+      const h = (typeof Safety !== 'undefined' && Safety.health) ? await Safety.health() : { level: 'off', label: '', items: [] };
+      if (seq !== bkSeq || !$('auiBkRows')) return;
+      const rows = (h.items || []).map(x => ({ name: x.name, level: x.level, text: x.text }));
+      let c = null; try { c = Store.get('autosync.cfg', null); } catch (e) { /* 무시 */ }
+      if (!c || (!c.last && !c.mode)) rows.push({ name: '기기 간 자동 동기화', level: 'off', text: '아직 연결하지 않았어요 (선택)' });
+      else if (c.on === 0) rows.push({ name: '기기 간 자동 동기화', level: 'warn', text: '꺼져 있어요' });
+      else if (!c.last) rows.push({ name: '기기 간 자동 동기화', level: 'warn', text: '아직 동기화한 적이 없어요' });
+      else { const dd = (Date.now() - c.last) / 864e5; rows.push({ name: '기기 간 자동 동기화', level: dd > 7 ? 'bad' : dd > 2 ? 'warn' : 'ok', text: `마지막 ${agoTxt(c.last)}` }); }
+      $('auiBkLv').innerHTML = `<i class="aui-dot ${h.level === 'ok' ? 'ok' : h.level === 'warn' ? 'warn' : h.level === 'bad' ? 'bad' : ''}"></i> ${esc(h.label || '')}`;
+      $('auiBkRows').innerHTML = rows.map(r => `<div class="aui-bkr"><i class="aui-dot ${r.level}"></i><span><b>${esc(r.name)}</b><small>${esc(r.text)}</small></span></div>`).join('') || '<p class="aui-fn">확인할 곳이 없어요.</p>';
+    } catch (e) { /* 무시 */ }
+  }
+  async function backupNow() {
+    if (bkBusy || typeof Safety === 'undefined' || !Safety.snapshot) return;
+    bkBusy = true; const b = document.querySelector('[data-bk-now]'); if (b) { b.disabled = true; b.textContent = '저장 중…'; }
+    try { await Safety.snapshot(); } catch (e) { /* 무시 */ }
+    bkBusy = false; if (curId === 'today') renderToday();
+  }
+  function openTrackingShow(v) {
+    go('tracking');
+    setTimeout(() => { try { const sel = $('trkShow'); if (sel && [...sel.options].some(o => o.value === v)) { sel.value = v; if (typeof Tracking !== 'undefined') Tracking.render(); } } catch (e) { /* 무시 */ } }, 250);
+  }
+
   function renderToday() {
     const root = $('tab-today'); if (!root) return;
     const d = briefing(), now = new Date();
@@ -20879,8 +20992,8 @@ const AtlasUI = (() => {
     let sc = st.pins.filter(id => nmAll.has(id)), scNote = '';
     if (!sc.length) { sc = rec.filter(id => nmAll.has(id)).slice(0, 4); scNote = sc.length ? '최근에 연 탭이에요. ☰ 메뉴에서 탭을 길게 눌러 ★로 담으면 여기에 고정돼요.' : '☰ 메뉴에서 탭을 길게 눌러 ★로 담으면 여기에 나타나요.'; }
     const shortcuts = `<div class="aui-sect"><b>바로가기</b></div>` + (sc.length ? `<div class="aui-short">${sc.slice(0, 8).map(id => `<button type="button" class="aui-card aui-st" data-go="${esc(id)}">${ic(iconOf(id), 22)}<b>${esc(tabLabel(id, nmAll))}</b></button>`).join('')}</div>` : '') + (scNote ? `<p class="aui-hint" style="margin:6px 4px 0">${scNote}</p>` : '');
-    const parts = { hero, movers, survey: t1, safe: t2, banner, shortcuts };
-    const ord = st.cards.order.filter(id => !st.cards.off.includes(id) && (!isOpt(id) || st.cards.added.includes(id)));
+    const parts = { hero, movers, survey: t1, safe: t2, banner, shortcuts, fresh: freshCard(d), hogaprog: hogaCard(d), oneline: onelineCard(d), backup: backupCard() };
+    const ord = st.cards.order.filter(isShown);
     let out = '';
     for (let k = 0; k < ord.length; k++) {
       const id = ord[k];
@@ -20890,9 +21003,9 @@ const AtlasUI = (() => {
         else out += `<div class="aui-tiles one">${parts[id]}</div>`;
       } else out += parts[id] || '';
     }
-    if (!ord.length) out = '<p class="aui-none">표시할 카드가 모두 꺼져 있어요.<br>☰ 메뉴 → 홈 화면 꾸미기에서 켤 수 있어요.</p>';
+    if (!ord.length) out = '<p class="aui-none">표시할 카드가 없어요.<br>☰ 메뉴 → 홈 화면 꾸미기에서 다시 넣을 수 있어요.</p>';
     root.innerHTML = defs + greet + out;
-    safeTile();
+    safeTile(); if ($('auiBkRows')) backupFill();
   }
   async function safeTile() {
     const seq = ++healthSeq;
@@ -20906,6 +21019,13 @@ const AtlasUI = (() => {
     } catch (e) { /* 무시 */ }
   }
   function todayClick(e) {
+    if (e.target.closest('[data-fresh-check]')) return freshCheck();
+    if (e.target.closest('[data-fresh-seen]')) { const T = TR(); if (T && T.markSeen) { T.markSeen(); try { localStorage.removeItem(FKEY); } catch (x) { /* 무시 */ } freshAt = 0; renderToday(); } return; }
+    if (e.target.closest('[data-fresh-all]')) return openTrackingShow('new');
+    if (e.target.closest('[data-hp-empty]')) return openTrackingShow('empty');
+    if (e.target.closest('[data-bk-now]')) return backupNow();
+    if (e.target.closest('[data-bk-sync]')) { if (typeof AutoSync !== 'undefined' && AutoSync.open) AutoSync.open(); return; }
+    if (e.target.closest('[data-bk-open]')) { if (typeof Safety !== 'undefined') Safety.open(); return; }
     const f = e.target.closest('[data-focus]');
     if (f) { go('tracking'); const T = TR(); if (T && T.focus) setTimeout(() => { try { T.focus(f.dataset.focus); } catch (x) { /* 무시 */ } }, 250); return; }
     const a = e.target.closest('[data-act]'); if (a) return act(a.dataset.act);
@@ -21052,7 +21172,7 @@ const AtlasUI = (() => {
     if ((!last || last === 'today') && !sessionStorage.getItem('apt.openTab') && typeof App !== 'undefined') App.showTab('today');
     else onTab();
   }
-  return { init, afterInit, apply, setOn, active, refresh: () => { if (active() && curId === 'today') renderToday(); }, go };
+  return { init, afterInit, apply, setOn, active, onReal, refresh: () => { if (active() && curId === 'today') renderToday(); }, go };
 })();
 ;
 /* ===== js/app.js ===== */

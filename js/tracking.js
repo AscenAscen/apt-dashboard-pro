@@ -423,6 +423,7 @@ const Tracking = (() => {
       save();
     } finally {
       btn.disabled = false; btn.textContent = '실거래 불러오기';
+      try { if (typeof AtlasUI !== 'undefined' && AtlasUI.onReal) AtlasUI.onReal(); } catch (e) { /* 무시 */ }   // 홈 카드(새 실거래 알림)가 최신 결과를 기억하게
     }
     if (!popup && $('tab-tracking').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])')) return;   // 입력 중이면 다시 그리지 않음
     render();
@@ -776,5 +777,23 @@ const Tracking = (() => {
   }
 
   const ext = () => ({ get items() { return items; }, checked, folders, get months() { return months; }, real, save, render, compute, gapPct, GAPLIM, ymLabel, pyeong, folderList: () => folders, setFolders: (f) => { folders = f; Store.set(FKEY, folders); if (!folders.includes(curFolder)) { curFolder = ''; Store.set('apt.curFolder', ''); } fillSelects(); render(); } });
-  return { ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
+  /** 홈 카드(새 실거래 알림)용 — 이미 불러온 실거래만 읽음. checked < total 이면 아직 다 안 불러온 것 */
+  function freshInfo() {
+    const list = items.filter(isNew).map(it => {
+      const rl = real.get(it.id), c = compute(it), s = rl.sale && rl.sale.d > it.seenSale ? rl.sale : null, r = rl.rent && rl.rent.d > it.seenRent ? rl.rent : null;
+      return { id: it.id, name: it.name, g: it.g, loc: `${it.sgg || ''} ${it.dong || ''}`.trim(), sp: s ? s.price : null, sd: s ? s.d : null, rp: r ? r.price : null, rd: r ? r.d : null,
+        hi: !!(s && c.peakAuto && s.d === c.peakAuto.d && s.price === c.peakAuto.price), low: !!(s && c.groups[0]?.s != null && s.price < c.groups[0].s) };
+    });
+    return { list, checked: items.filter(it => real.has(it.id)).length, total: items.length };
+  }
+  /** 아직 실거래를 안 불러온 단지만 불러옴 (화면은 그대로) */
+  async function ensureReal() { const need = items.filter(it => !real.has(it.id)); if (need.length) await load(false, need); }
+  /** 담은 단지 전체의 실거래를 처음부터 다시 읽음 (홈의 [다시 확인]) */
+  async function recheck() { real.clear(); await load(false, items.slice()); }
+  /** "확인했어요": 지금 보이는 새 거래를 모두 본 것으로 표시 */
+  function markSeen() {
+    items.forEach(it => { const rl = real.get(it.id); if (rl?.sale) it.seenSale = rl.sale.d; if (rl?.rent) it.seenRent = rl.rent.d; });
+    save(); if ($('trkShow').value === 'new') $('trkShow').value = ''; render();
+  }
+  return { freshInfo, ensureReal, recheck, markSeen, ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
 })();
