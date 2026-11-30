@@ -2544,7 +2544,7 @@ body.aui #tab-start .lk-btn b { color: var(--text); }
 .aui-slots button b { font-size: 12px; font-weight: 800; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aui-slots button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .aui-slot { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
-.aui-slot span { flex: none; width: 54px; font-size: 13px; font-weight: 800; color: var(--sub); }
+.aui-slot > span:first-child { flex: none; width: 54px; font-size: 13px; font-weight: 800; color: var(--sub); }
 .aui-slot select { flex: 1; min-width: 0; height: 46px; border-radius: 16px; font-size: 15px; }
 .aui-crow { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 6px 8px 6px 14px; border-radius: 16px; border: 1px solid var(--aui-line); background: var(--aui-soft); }
 .aui-crow label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 700; color: var(--text); }
@@ -2574,6 +2574,8 @@ body.aui #tab-start .st-side > button { position: relative; min-height: 0; heigh
 body.aui #tab-start .st-side > button span { font-size: 18px; line-height: 1; }
 body.aui #tab-start .st-side > button[data-p="filter"] small { position: absolute; top: 2px; left: 50%; margin-left: 6px; display: block; padding: 0 5px; border-radius: 8px; background: var(--aui-grad); color: var(--aui-on-grad); font-size: 9px; font-weight: 800; line-height: 14px; }
 body.aui #tab-start .st-side > button[data-p="filter"] small:empty { display: none; }
+
+.aui-ver { margin: 14px 0 0; text-align: center; font-size: 11.5px; color: var(--sub); opacity: .8; }
 
 /* 지도 화면: 높이는 js/start.js 의 fitHeight 가 하단 둥근 메뉴 자리를 빼고 맞춤 */
 body.aui #tab-start .st-wrap { border-radius: 0; }

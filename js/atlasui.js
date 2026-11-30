@@ -245,7 +245,8 @@ const AtlasUI = (() => {
     showSheet('<div class="aui-ph"><b>전체 메뉴</b><button type="button" data-close aria-label="닫기">' + ic('x', 20) + '</button></div>' +
       '<input type="search" id="auiQ" class="aui-q" placeholder="메뉴 검색 (예: 임장, 비교, 공급)" autocomplete="off"><div id="auiFav"></div><div id="auiList"></div>' +
       '<p class="aui-hint">💡 메뉴를 <b>길게 누르면</b> 아래 메뉴 칸에 넣거나 ★ 자주 쓰는 탭에 담을 수 있어요.</p>' +
-      '<div class="aui-foot"><button type="button" data-edit>⚙ 홈 화면 꾸미기 (아래 메뉴 · 카드)</button><button type="button" data-flip>' + (isLight() ? '🌙 어두운 화면으로 (집·밤)' : '☀ 밝은 화면으로 (야외·낮)') + '</button><button type="button" data-off>예전 화면으로 되돌리기</button></div>');
+      '<div class="aui-foot"><button type="button" data-edit>⚙ 홈 화면 꾸미기 (아래 메뉴 · 카드)</button><button type="button" data-flip>' + (isLight() ? '🌙 어두운 화면으로 (집·밤)' : '☀ 밝은 화면으로 (야외·낮)') + '</button><button type="button" data-off>예전 화면으로 되돌리기</button></div>' +
+      `<p class="aui-ver">화면 버전 ${typeof BUILD !== 'undefined' ? esc(BUILD) : '-'}</p>`);
     drawMenuList('');
   }
   function drawFav(q) {
