@@ -1,5 +1,5 @@
 {
- "asOf": "2026-11-24 17:26",
+ "asOf": "2026-12-01 05:22",
  "ok": true,
  "errors": [],
  "notes": [
@@ -11,7 +11,7 @@
    "tblId": "DT_1B26001_A01",
    "name": "시군구별 이동자수",
    "objL": 1,
-   "latest": 202609,
+   "latest": 202610,
    "items": [
     "순이동",
     "시도간전입",
@@ -24,25 +24,6 @@
    ],
    "dims": {},
    "sample": [
-    {
-     "C1_OBJ_NM": "행정구역(시군구)별",
-     "DT": "480857",
-     "C1": "00",
-     "PRD_SE": "M",
-     "UNIT_NM_ENG": "Person",
-     "ITM_ID": "T10",
-     "TBL_ID": "DT_1B26001_A01",
-     "ITM_NM": "총전입",
-     "TBL_NM": "시군구별 이동자수",
-     "PRD_DE": "202606",
-     "LST_CHN_DE": "2026-07-06",
-     "C1_NM_ENG": "Whole Country",
-     "C1_NM": "전국",
-     "UNIT_NM": "명",
-     "ITM_NM_ENG": "Total in-migrants",
-     "ORG_ID": "101",
-     "C1_OBJ_NM_ENG": "By administrative divisions(si gun gu)"
-    },
     {
      "C1_OBJ_NM": "행정구역(시군구)별",
      "DT": "467840",
@@ -80,16 +61,35 @@
      "ITM_NM_ENG": "Total in-migrants",
      "ORG_ID": "101",
      "C1_OBJ_NM_ENG": "By administrative divisions(si gun gu)"
+    },
+    {
+     "C1_OBJ_NM": "행정구역(시군구)별",
+     "DT": "443766",
+     "C1": "00",
+     "PRD_SE": "M",
+     "UNIT_NM_ENG": "Person",
+     "ITM_ID": "T10",
+     "TBL_ID": "DT_1B26001_A01",
+     "ITM_NM": "총전입",
+     "TBL_NM": "시군구별 이동자수",
+     "PRD_DE": "202609",
+     "LST_CHN_DE": "2026-10-15",
+     "C1_NM_ENG": "Whole Country",
+     "C1_NM": "전국",
+     "UNIT_NM": "명",
+     "ITM_NM_ENG": "Total in-migrants",
+     "ORG_ID": "101",
+     "C1_OBJ_NM_ENG": "By administrative divisions(si gun gu)"
     }
    ],
-   "rows": 9472
+   "rows": 9728
   },
   "od": {
    "orgId": "101",
    "tblId": "DT_1B26003_A01",
    "name": "전출지/전입지(시도)별 이동자수",
    "objL": 2,
-   "latest": 202609,
+   "latest": 202610,
    "items": [
     "순이동자수",
     "이동자수"
@@ -114,30 +114,6 @@
     {
      "C1_OBJ_NM": "전출지별",
      "C2_NM": "전국",
-     "DT": "480857",
-     "C2": "00",
-     "C1": "00",
-     "PRD_SE": "M",
-     "UNIT_NM_ENG": "Person",
-     "ITM_ID": "T70",
-     "TBL_ID": "DT_1B26003_A01",
-     "ITM_NM": "이동자수",
-     "TBL_NM": "전출지/전입지(시도)별 이동자수",
-     "PRD_DE": "202606",
-     "LST_CHN_DE": "2026-07-06",
-     "C1_NM_ENG": "Whole Country",
-     "C1_NM": "전국",
-     "UNIT_NM": "명",
-     "ITM_NM_ENG": "Migrants",
-     "C2_OBJ_NM_ENG": "By district to move-in",
-     "C2_NM_ENG": "Whole Country",
-     "ORG_ID": "101",
-     "C1_OBJ_NM_ENG": "By district to move-out",
-     "C2_OBJ_NM": "전입지별"
-    },
-    {
-     "C1_OBJ_NM": "전출지별",
-     "C2_NM": "전국",
      "DT": "467840",
      "C2": "00",
      "C1": "00",
@@ -182,21 +158,45 @@
      "ORG_ID": "101",
      "C1_OBJ_NM_ENG": "By district to move-out",
      "C2_OBJ_NM": "전입지별"
+    },
+    {
+     "C1_OBJ_NM": "전출지별",
+     "C2_NM": "전국",
+     "DT": "443766",
+     "C2": "00",
+     "C1": "00",
+     "PRD_SE": "M",
+     "UNIT_NM_ENG": "Person",
+     "ITM_ID": "T70",
+     "TBL_ID": "DT_1B26003_A01",
+     "ITM_NM": "이동자수",
+     "TBL_NM": "전출지/전입지(시도)별 이동자수",
+     "PRD_DE": "202609",
+     "LST_CHN_DE": "2026-10-15",
+     "C1_NM_ENG": "Whole Country",
+     "C1_NM": "전국",
+     "UNIT_NM": "명",
+     "ITM_NM_ENG": "Migrants",
+     "C2_OBJ_NM_ENG": "By district to move-in",
+     "C2_NM_ENG": "Whole Country",
+     "ORG_ID": "101",
+     "C1_OBJ_NM_ENG": "By district to move-out",
+     "C2_OBJ_NM": "전입지별"
     }
    ],
-   "rows": 2814
+   "rows": 2888
   }
  },
  "months": [
   202310,
-  202609
+  202610
  ],
  "regions": 229,
  "newMonths": [
-  202606,
   202607,
   202608,
-  202609
+  202609,
+  202610
  ],
  "odMonths": 36
 }
