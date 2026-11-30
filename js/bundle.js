@@ -20498,7 +20498,8 @@ const AtlasUI = (() => {
   const CARDS = [['hero', '내 트래킹 요약 (평균 호가 변동)'], ['movers', '이번 달 많이 움직인 단지'], ['survey', '전수조사 진행'], ['safe', '안전 보관 상태'], ['banner', '이번 달 안내'], ['shortcuts', '바로가기 타일 (★ 자주 쓰는 탭)', 1],
     ['fresh', '새 실거래 알림', 1], ['hogaprog', '이번 달 호가 입력 진행', 1], ['oneline', '오늘의 한 줄 요약', 1], ['backup', '백업·동기화 상태', 1],
     ['watch', '관심 단지 실거래 (최대 5개)', 1], ['graph', '관심 단지 그래프 (1개)', 1], ['landmark', '랜드마크 현황', 1], ['rise', '전저점 대비 상승 TOP', 1], ['recent', '최근 거래 소식', 1],
-    ['memo', '빠른 메모', 1], ['todo', '오늘 할 일 체크', 1], ['term', '오늘의 부동산 용어', 1], ['week', '이번 주 일정표', 1], ['tmap', '오늘 임장 지도', 1]];
+    ['memo', '빠른 메모', 1], ['todo', '오늘 할 일 체크', 1], ['term', '오늘의 부동산 용어', 1], ['week', '이번 주 일정표', 1], ['tmap', '오늘 임장 지도', 1],
+    ['qry', '조건별 거래 조회', 1], ['hinew', '신고가 경신 단지', 1], ['rcov', '전고점 회복률', 1], ['rdist', '전저점 대비 상승률 분포', 1]];
   const isOpt = (id) => { const c = CARDS.find(x => x[0] === id); return !!(c && c[2]); };   // 처음엔 안 보이고 [＋ 카드 추가]로 넣는 카드
   const isShown = (id) => (isOpt(id) ? st.cards.added.includes(id) : !st.cards.off.includes(id));   // 모든 카드: ✕ 로 빼고, ＋ 로 다시 넣음
   let st = { on: 1, nav: DEF_NAV.slice(), pins: [], acts: DEF_ACTS.slice(), opts: Object.assign({}, DEF_OPTS), cards: { order: CARDS.map(c => c[0]), off: [], added: [] }, watch: [], wopt: { kind: 'sale', range: 3 }, graph: null, notes: [], todos: [], events: [] }, inited = false, curId = '', obs = null, healthSeq = 0;
@@ -20520,7 +20521,7 @@ const AtlasUI = (() => {
     const todos = (Array.isArray(v.todos) ? v.todos : []).filter(t => t && t.t).slice(0, 50).map(t => ({ id: String(t.id || uid()), t: String(t.t).slice(0, 60), done: t.done ? 1 : 0 }));
     const events = (Array.isArray(v.events) ? v.events : []).filter(e => e && +e.d && e.title).slice(-300).map(e => ({ id: String(e.id || uid()), d: +e.d, tm: String(e.tm || '').slice(0, 5), k: EVK.some(x => x[0] === e.k) ? e.k : 'etc', title: String(e.title).slice(0, 30), memo: String(e.memo || '').slice(0, 60),
       cx: e.cx && e.cx.code && e.cx.key ? { code: String(e.cx.code), key: String(e.cx.key), name: String(e.cx.name || ''), sido: String(e.cx.sido || ''), sgg: String(e.cx.sgg || ''), dong: String(e.cx.dong || ''), jibun: String(e.cx.jibun || '') } : null, done: e.done ? 1 : 0 }));
-    st = { on: v.on === 0 ? 0 : 1, acts, opts: o, nav, watch, wopt, graph, notes, todos, events, pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [], added: v.cards && Array.isArray(v.cards.added) ? v.cards.added.filter(id => isOpt(id)) : [] } };
+    st = { on: v.on === 0 ? 0 : 1, acts, opts: o, nav, watch, wopt, graph, notes, todos, events, q: qNorm(v.q), rg: rgNorm(v.rg), pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [], added: v.cards && Array.isArray(v.cards.added) ? v.cards.added.filter(id => isOpt(id)) : [] } };
   };
   /* 최근 연 탭은 기록(Store)에 넣지 않고 이 브라우저에만 적어 둠 — 탭을 옮길 때마다 동기화·백업이 돌지 않게 */
   const getRecent = () => { try { const a = JSON.parse(localStorage.getItem('apt.aui.recent') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
@@ -21385,6 +21386,237 @@ const AtlasUI = (() => {
   function memoAdd() { const i = $('auiMemoIn'); const x = i ? i.value.trim() : ''; if (!x) return; st.notes.unshift({ t: Date.now(), x: x.slice(0, 80) }); st.notes = st.notes.slice(0, 30); i.value = ''; save(); renderToday(); }
   function tdAdd() { const i = $('auiTdIn'); const x = i ? i.value.trim() : ''; if (!x) return; st.todos.push({ id: uid(), t: x.slice(0, 60), done: 0 }); st.todos = st.todos.slice(-50); i.value = ''; save(); renderToday(); }
 
+  /* ═════ 4차: 조건별 거래 조회 · 신고가 경신 단지 · 전고점 회복률 · 전저점 대비 상승률 분포 ═════
+     실거래 파일로 계산합니다. 처음 열 때는 아무것도 불러오지 않고, [조회]를 눌렀을 때만 그 지역 파일을 읽어요.
+     결과는 이 기기에 저장해 두어서, 다음에 열면 바로 보여 줍니다 (apt.aui.q · apt.aui.rg — 기기에만 저장). */
+  const QKEY = 'apt.aui.q', RKEY = 'apt.aui.rg', PYG = [['59', 55, 65], ['74', 66, 79], ['84', 80, 89]];      // 평형 그룹은 1등뽑기 기본값(전용㎡ 정수 기준)과 같음
+  const qNow = () => { const t = new Date(); return t.getFullYear() * 100 + t.getMonth() + 1; };
+  const ymAdd = (ym, n) => { let y = Math.floor(ym / 100), m = (ym % 100) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y * 100 + m + 1; };
+  const ymSpan = (a, b) => (Math.floor(b / 100) - Math.floor(a / 100)) * 12 + (b % 100) - (a % 100) + 1;
+  const ymTxt = (ym) => `${String(Math.floor(ym / 100)).slice(2)}.${String(ym % 100).padStart(2, '0')}`;
+  const ymIn = (ym) => `${Math.floor(ym / 100)}-${String(ym % 100).padStart(2, '0')}`;
+  const inYm = (s) => { const m = /^(\d{4})-(\d{2})$/.exec(s || ''); return m ? +m[1] * 100 + +m[2] : 0; };
+  const qMd = (d) => `${Math.floor(d / 100) % 100}.${d % 100}`;
+  const qAgo = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
+  const qDef = () => ({ regs: [], from: ymAdd(qNow(), -6), to: ymAdd(qNow(), -1), lo: 0, hi: 0, g: 'all', kind: 'sale', nd: 1 });
+  function qNorm(o) {
+    const d = qDef(); o = o && typeof o === 'object' ? o : {};
+    const rs = (Array.isArray(o.regs) ? o.regs : []).map(String).filter((c, i, a) => /^\d{5}$/.test(c) && a.indexOf(c) === i).slice(0, 3), now = qNow();
+    let from = +o.from || d.from, to = +o.to || d.to, lo = Math.min(60, Math.max(0, Math.floor(+o.lo) || 0)), hi = Math.min(60, Math.max(0, Math.floor(+o.hi) || 0));
+    if (to > now) to = now; if (from > to) from = to; if (ymSpan(from, to) > 24) from = ymAdd(to, -23);
+    if (lo && hi && lo > hi) { const x = lo; lo = hi; hi = x; }
+    return { regs: rs, from, to, lo, hi, g: ['all', '59', '74', '84'].includes(o.g) ? o.g : 'all', kind: o.kind === 'rent' ? 'rent' : 'sale', nd: o.nd === 0 ? 0 : 1 };
+  }
+  const rgNorm = (o) => { o = o && typeof o === 'object' ? o : {}; return { code: /^\d{5}$/.test(String(o.code || '')) ? String(o.code) : '', g: ['all', '59', '74', '84'].includes(o.g) ? o.g : '84', days: [30, 90, 180].includes(+o.days) ? +o.days : 30 }; };
+  const Q = () => st.q || (st.q = qNorm(null));
+  const RG = () => st.rg || (st.rg = rgNorm(null));
+  let regP = null, regBy = new Map(), regAsk = false, qBusy = false, qMsg = '', qMore = false, rgBusy = false, rgMsg = '', rgMore = false;
+  const regNames = new Map();
+  const regs = () => regP || (regP = Data.regions().then(l => ({ list: l, by: new Map(l.map(r => [r[0], r])) })));
+  const regLbl = (r) => { const [si, gu] = U.siGu(r[1], r[2]); return [si, gu].filter(Boolean).join(' '); };
+  function regFill() {
+    if (regNames.size || regAsk) return; regAsk = true;
+    regs().then(rg => { rg.list.forEach(r => regNames.set(r[0], regLbl(r))); regBy = rg.by; if (curId === 'today') renderToday(); }).catch(() => { regAsk = false; });
+  }
+  const cxOf = (code, key) => { const p = Data.parseKey(key), r = regBy.get(code); return { code, key, name: p.name, sido: r ? r[1] : '', sgg: r ? r[2] : '', dong: p.dong, jibun: p.jibun }; };
+  function openCx(code, key) { go('home'); setTimeout(() => { try { Search.openComplex(cxOf(code, key)); } catch (x) { /* 무시 */ } }, 250); }
+  const qPrice = (q) => (!q.lo && !q.hi ? '가격 전체' : q.lo && q.hi ? (q.lo === q.hi ? `${q.lo}억대` : `${q.lo}~${q.hi}억대`) : q.lo ? `${q.lo}억대 이상` : `${q.hi}억대 이하`);
+  const qSig = (q) => [q.regs.join(','), q.from, q.to, q.lo, q.hi, q.g, q.kind, q.nd].join('|');
+  const rgSig = () => { const r = RG(); return `${r.code}|${r.g}|${r.days}`; };
+
+  /* ── 막대 그림 ── */
+  function colsSvg(rows) {                                                         // 세로 막대 (달별 건수) — 24개월까지 한 줄에 들어가게
+    const W = 320, H = 104, top = 14, bot = 14, n = rows.length, bw = W / n, mx = Math.max(1, ...rows.map(r => r[1])), many = n > 12;
+    const bars = rows.map((r, i) => {
+      const h = Math.round((H - top - bot) * r[1] / mx), x = i * bw + bw * 0.16, w = bw * 0.68, y = H - bot - h, cx = (x + w / 2).toFixed(1), isTop = r[1] === mx && r[1] > 0;
+      return `<rect class="${isTop ? 'top' : ''}" x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${r[1] ? Math.max(h, 2) : 0}" rx="3"/>` +
+        ((!many || isTop) && r[1] ? `<text class="v" x="${cx}" y="${y - 3}" text-anchor="middle">${r[1]}</text>` : '') +
+        (!many || i % 3 === 0 || (i === n - 1 && (n - 1) % 3 === 2) ? `<text class="l" x="${cx}" y="${H - 2}" text-anchor="middle">${esc(r[0])}</text>` : '');
+    }).join('');
+    return `<svg class="aui-qcols" viewBox="0 0 ${W} ${H}" role="img" aria-label="달별 거래 건수">${bars}</svg>`;
+  }
+  const hbars = (rows, attr) => { const mx = Math.max(1, ...rows.map(r => r[1])); return `<div class="aui-qbs">${rows.map(([lb, n, k]) => { const w = Math.round(n / mx * 100), inner = `<span>${esc(lb)}</span><i><u style="width:${w}%"></u></i><b>${n}</b>`; return attr ? `<button type="button" class="aui-qb" ${attr}="${k}">${inner}</button>` : `<div class="aui-qb">${inner}</div>`; }).join('')}</div>`; };
+  const tableOf = (rows, unit) => `<details class="aui-qd"><summary>표로 보기</summary><table>${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${r[1]}${unit}</td></tr>`).join('')}</table></details>`;
+  const crow = (cls, i, attr, x, sub) => { const p = Data.parseKey(x[0]); return `<button type="button" class="aui-qr" ${attr}="${i}"><span class="aui-rn">${i + 1}</span><span class="aui-qt"><b>${esc(p.name)}${x[1] ? ` <em>${esc(x[1])}㎡</em>` : ''}</b><small>${esc(p.dong)} · ${sub}</small></span></button>`; };
+
+  /* ── ① 조건별 거래 조회 ── */
+  async function qRun() {
+    const q = Q(); if (!q.regs.length || qBusy) return; qBusy = true; qMsg = ''; renderToday();
+    try {
+      const y0 = Math.floor(q.from / 100), y1 = Math.floor(q.to / 100), lo = q.lo ? q.lo * 10000 : 0, hi = q.hi ? (q.hi + 1) * 10000 : 0, gr = q.g === 'all' ? null : PYG.find(p => p[0] === q.g);
+      const mon = new Map(), band = new Map(), cx = new Map(); let n = 0, sum = 0, mx = 0, mn = Infinity;
+      for (const code of q.regs) {
+        const data = await Data.loadYears(code, y0, y1);
+        Data.eachTrade(data[q.kind], null, (key, t) => {
+          const ym = Math.floor(t.d / 100); if (ym < q.from || ym > q.to) return;
+          if (q.nd && t.direct) return; if (gr && (t.g < gr[1] || t.g > gr[2])) return;
+          if (lo && t.price < lo) return; if (hi && t.price >= hi) return;
+          n++; sum += t.price; if (t.price > mx) mx = t.price; if (t.price < mn) mn = t.price;
+          mon.set(ym, (mon.get(ym) || 0) + 1); const b = Math.floor(t.price / 10000); band.set(b, (band.get(b) || 0) + 1);
+          const id = code + '|' + key; let c = cx.get(id); if (!c) cx.set(id, c = { c: code, k: key, n: 0, d: 0, p: 0, g: 0, mx: 0 });
+          c.n++; if (t.price > c.mx) c.mx = t.price; if (t.d >= c.d) { c.d = t.d; c.p = t.price; c.g = t.g; }
+        });
+      }
+      const months = []; for (let m = q.from; m <= q.to; m = ymAdd(m, 1)) months.push([m, mon.get(m) || 0]);
+      lsPut(QKEY, { sig: qSig(q), t: Date.now(), res: { n, avg: n ? Math.round(sum / n) : 0, mx: n ? mx : 0, mn: n ? mn : 0, months, bands: [...band.entries()].sort((a, b) => a[0] - b[0]), cn: cx.size,
+        top: [...cx.values()].sort((a, b) => b.n - a.n || b.p - a.p).slice(0, 30) } });
+    } catch (e) { qMsg = '불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.'; }
+    qBusy = false; renderToday();
+  }
+  function qCard() {
+    regFill();
+    const q = Q(), head = '<div class="aui-fh"><b>조건별 거래 조회</b><button type="button" class="aui-mini" data-q-edit>조건 변경</button></div>';
+    if (!q.regs.length) return `<section class="aui-card aui-qc">${head}<p class="aui-fn">지역·기간·가격·평형을 정하면, 그 조건의 거래를 달별 막대와 단지 목록으로 보여 드려요.</p><button type="button" class="aui-mini on" data-q-edit>조건 정하기</button></section>`;
+    const sum = `${q.regs.map(c => regNames.get(c) || c).join('·')} · ${ymTxt(q.from)}~${ymTxt(q.to)} · ${qPrice(q)} · ${q.g === 'all' ? '평형 전체' : q.g + '㎡'} · ${q.kind === 'rent' ? '전세' : '매매'}${q.nd ? '' : ' · 직거래 포함'}`;
+    const c = lsGet(QKEY, null), ok = c && c.sig === qSig(q) ? c : null, sm = `<div class="aui-qs">${esc(sum)}</div>`;
+    if (qBusy) return `<section class="aui-card aui-qc">${head}${sm}<p class="aui-fn">실거래 파일을 읽는 중이에요… (처음엔 조금 걸려요)</p></section>`;
+    if (!ok) return `<section class="aui-card aui-qc">${head}${sm}${qMsg ? `<p class="aui-fn">${qMsg}</p>` : ''}<button type="button" class="aui-mini on" data-q-run>조회</button><small class="aui-fn">누를 때만 불러와요.</small></section>`;
+    const r = ok.res, byBand = !q.lo && !q.hi, noteNow = q.to >= qNow() ? '<small class="aui-fn">이번 달은 신고가 아직 덜 들어와 있어서 건수가 적을 수 있어요.</small>' : '';
+    if (!r.n) return `<section class="aui-card aui-qc">${head}${sm}<p class="aui-fn">조건에 맞는 거래가 없어요. 가격이나 평형을 넓혀 보세요.</p>${noteNow}<div class="aui-qf"><small>${qAgo(ok.t)} 조회</small><button type="button" data-q-run>다시 조회</button></div></section>`;
+    const span = ymSpan(q.from, q.to), mrows = r.months.map(([m, n]) => [span <= 12 ? `${m % 100}월` : ymTxt(m), n]), brows = []; let big = 0; r.bands.forEach(([b, n]) => { if (b >= 20) big += n; else brows.push([b === 0 ? '1억 미만' : `${b}억대`, n]); }); if (big) brows.push(['20억 이상', big]);   // 20억 넘는 가격대는 한 줄로 묶어 길어지지 않게
+    const chart = byBand ? hbars(brows) + tableOf(brows, '건') : colsSvg(mrows) + tableOf(mrows, '건');
+    const show = qMore ? 15 : 3, list = r.top.slice(0, show).map((x, i) => crow('q', i, 'data-qcx', [x.k, x.g], `${x.n}건 · 최근 ${eok(x.p)}${q.regs.length > 1 ? ' · ' + esc(regNames.get(x.c) || '') : ''} · 최고 ${eok(x.mx)}`)).join('');
+    return `<section class="aui-card aui-qc">${head}${sm}<p class="aui-qst">총 <b>${r.n.toLocaleString()}건</b> · 평균 <b>${eok(r.avg)}</b><br><span class="aui-sm">최저 ${eok(r.mn)} ~ 최고 ${eok(r.mx)}</span></p>` +
+      `<div class="aui-qh">${byBand ? '가격대별 거래 건수' : '달별 거래 건수'}</div>${chart}<div class="aui-qh">많이 거래된 단지 <small>(${r.cn.toLocaleString()}곳 중)</small></div><div class="aui-qrs">${list}</div>` +
+      (r.top.length > 3 ? `<button type="button" class="aui-mini" data-q-more>${qMore ? '접기' : '더 보기'}</button>` : '') + noteNow + `<div class="aui-qf"><small>${qAgo(ok.t)} 조회</small><button type="button" data-q-run>다시 조회</button></div></section>`;
+  }
+  /* 지역 고르기 (시도 → 시군구) — 조건 창 · 지역 창이 같이 씀 */
+  const regSel = (rg, sido) => `<select id="auiRSi">${[...new Set(rg.list.map(x => x[1]))].map(s => `<option value="${esc(s)}"${s === sido ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select><select id="auiRSg">${rg.list.filter(x => x[1] === sido).map(x => `<option value="${x[0]}">${esc(x[2])}</option>`).join('')}</select>`;
+  const regFillSg = (rg, sido, cur) => { const s = $('auiRSg'); if (!s) return; s.innerHTML = rg.list.filter(x => x[1] === sido).map(x => `<option value="${x[0]}"${x[0] === cur ? ' selected' : ''}>${esc(x[2])}</option>`).join(''); };
+  async function openQ() {
+    const rg = await regs(); regFill(); const q = Object.assign({}, Q(), { regs: Q().regs.slice() }), cur0 = q.regs[0] ? rg.by.get(q.regs[0]) : null, si0 = cur0 ? cur0[1] : rg.list[0][1];
+    const eopt = (first, cur) => `<option value="0"${!cur ? ' selected' : ''}>${first}</option>` + Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}"${cur === i + 1 ? ' selected' : ''}>${i + 1}억대</option>`).join('');
+    showSheet('<div class="aui-ph"><b>조건 정하기</b><button type="button" data-close aria-label="닫기">' + ic('x', 20) + '</button></div>' +
+      '<div class="aui-gh">지역 (최대 3곳)</div><div id="auiQR"></div><div class="aui-two">' + regSel(rg, si0) + '<button type="button" class="aui-mini" data-q-radd>추가</button></div>' +
+      '<div class="aui-gh">기간 (최대 24개월)</div>' +
+      `<label class="aui-slot"><span>시작</span><input type="month" id="auiQF" value="${ymIn(q.from)}"></label><label class="aui-slot"><span>끝</span><input type="month" id="auiQT" value="${ymIn(q.to)}"></label>` +
+      '<div class="aui-sw"><span class="aui-seg"><button type="button" data-q-per="1">지난달</button><button type="button" data-q-per="3">3개월</button><button type="button" data-q-per="6">6개월</button><button type="button" data-q-per="12">1년</button></span></div>' +
+      `<div class="aui-gh">가격 (억대)</div><div class="aui-two"><select id="auiQLo">${eopt('전체', q.lo)}</select><span class="aui-wave">~</span><select id="auiQHi">${eopt('상한 없음', q.hi)}</select></div>` +
+      '<div class="aui-gh">평형 (전용면적)</div><div class="aui-sw" id="auiQG"></div><div class="aui-gh">종류</div><div class="aui-sw" id="auiQK"></div>' +
+      `<div class="aui-crow"><label><input type="checkbox" id="auiQD"${q.nd ? ' checked' : ''}> 직거래 제외</label></div>` +
+      '<div class="aui-foot"><button type="button" class="aui-mini on" data-q-go>저장하고 조회</button><button type="button" data-close>닫기</button></div>');
+    const body = $('auiPBody'), draw = () => {
+      $('auiQR').innerHTML = q.regs.length ? q.regs.map(c => `<div class="aui-crow"><span class="aui-cn">${esc(regNames.get(c) || c)}</span><button type="button" data-q-rrm="${c}" aria-label="빼기">✕</button></div>`).join('') : '<p class="aui-none" style="margin:4px 0">아직 없어요. 아래에서 골라 추가하세요.</p>';
+      $('auiQG').innerHTML = seg('data-q-g', q.g, [['all', '전체'], ['59', '59㎡'], ['74', '74㎡'], ['84', '84㎡']]);
+      $('auiQK').innerHTML = seg('data-q-k', q.kind, [['sale', '매매'], ['rent', '전세']]);
+    };
+    draw();
+    body.onchange = (e) => { if (e.target.id === 'auiRSi') regFillSg(rg, e.target.value, ''); };
+    body.onclick = (e) => {
+      const per = e.target.closest('[data-q-per]');
+      if (per) { const to = ymAdd(qNow(), -1), n = +per.dataset.qPer; $('auiQT').value = ymIn(to); $('auiQF').value = ymIn(ymAdd(to, -(n - 1))); return; }
+      const g = e.target.closest('[data-q-g]'); if (g) { q.g = g.dataset.qG; return draw(); }
+      const k = e.target.closest('[data-q-k]'); if (k) { q.kind = k.dataset.qK; return draw(); }
+      const rm = e.target.closest('[data-q-rrm]'); if (rm) { q.regs = q.regs.filter(c => c !== rm.dataset.qRrm); return draw(); }
+      if (e.target.closest('[data-q-radd]')) {
+        const c = $('auiRSg').value; if (!c || q.regs.includes(c)) return;
+        if (q.regs.length >= 3) { U.toast('지역은 3곳까지 고를 수 있어요. 하나를 먼저 빼 주세요'); return; }
+        q.regs.push(c); return draw();
+      }
+      if (e.target.closest('[data-q-go]')) {
+        if (!q.regs.length) { U.toast('지역을 하나 이상 추가해 주세요'); return; }
+        let from = inYm($('auiQF').value), to = inYm($('auiQT').value); if (!from || !to) { U.toast('기간을 골라 주세요'); return; }
+        if (from > to) { const x = from; from = to; to = x; }
+        const cut = ymSpan(from, to) > 24; if (cut) from = ymAdd(to, -23);
+        st.q = qNorm({ regs: q.regs, from, to, lo: +$('auiQLo').value, hi: +$('auiQHi').value, g: q.g, kind: q.kind, nd: $('auiQD').checked ? 1 : 0 });
+        save(); closeSheet(); if (cut) U.toast('기간은 최대 24개월이라 시작을 맞췄어요'); qMore = false; qRun();
+      }
+    };
+  }
+
+  /* ── ②③④ 지역 분석: 신고가 경신 · 전고점 회복률 · 전저점 대비 상승률 분포 ──
+     기준은 대시보드 전체와 같아요: 전고점 = 2020년 이후 가장 비싼 거래, 전저점 = 전고점 뒤 가장 싼 거래 (직거래 제외, 전용면적 평형 그룹별) */
+  const rgCache = new Map();
+  function rgSeries(code, g) {
+    const k = code + '|' + g;
+    if (!rgCache.has(k)) rgCache.set(k, (async () => {
+      const data = await Data.loadYears(code, Math.floor(CONFIG.PEAK_FROM / 10000), new Date().getFullYear()), m = new Map();
+      Data.eachTrade(data.sale, null, (key, t) => {
+        if (t.direct || t.d < CONFIG.PEAK_FROM) return;
+        const gp = PYG.find(p => t.g >= p[1] && t.g <= p[2]); if (!gp || (g !== 'all' && gp[0] !== g)) return;
+        const id = key + '#' + gp[0]; let s = m.get(id); if (!s) m.set(id, s = { k: key, g: gp[0], t: [] });
+        s.t.push([t.d, t.price, t.floor]);
+      });
+      const out = [...m.values()]; out.forEach(s => s.t.sort((a, b) => a[0] - b[0] || a[1] - b[1])); return out;
+    })().catch(e => { rgCache.delete(k); throw e; }));
+    return rgCache.get(k);
+  }
+  const RCL = ['전고점 이상 (신고가 중)', '전고점의 95~100%', '전고점의 90~95%', '전고점의 80~90%', '전고점의 80% 미만'], RSL = ['0~10%', '10~20%', '20~30%', '30~50%', '50% 이상', '전저점 없음 (신고가 중)'];
+  async function rgRun() {
+    const r = RG(); if (!r.code || rgBusy) return; rgBusy = true; rgMsg = ''; renderToday();
+    try {
+      const ser = await rgSeries(r.code, r.g), now = Date.now(), cut = ymdOf(new Date(now - r.days * 864e5)), yAgo = ymdOf(new Date(now - 365 * 864e5));
+      const hi = [], rcL = [[], [], [], [], []], rsL = [[], [], [], [], [], []], ups = []; let few = 0, old = 0;
+      for (const s of ser) {
+        if (s.t.length < 3) { few++; continue; }
+        const arr = s.t.map(x => ({ d: x[0], price: x[1], floor: x[2] })), last = arr[arr.length - 1], pt = Data.peakTrough(arr), pk = pt.peak, tr = pt.trough;
+        if (pk && pk.d >= cut) { let pv = 0; for (const x of arr) if (x.d < pk.d && x.price > pv) pv = x.price; if (pv && pk.price > pv) hi.push([s.k, s.g, pk.price, pv, pk.d, pk.floor]); }
+        if (!pk || last.d < yAgo) { old++; continue; }                          // 최근 1년 거래가 없으면 지금 위치를 말하기 어려워 뺌
+        const ratio = last.price / pk.price, bi = ratio >= 1 ? 0 : ratio >= 0.95 ? 1 : ratio >= 0.9 ? 2 : ratio >= 0.8 ? 3 : 4;
+        rcL[bi].push([s.k, s.g, last.price, pk.price, (ratio - 1) * 100, last.d]);
+        if (!tr) rsL[5].push([s.k, s.g, last.price, 0, null, last.d]);
+        else { const up = (last.price / tr.price - 1) * 100, ri = up < 10 ? 0 : up < 20 ? 1 : up < 30 ? 2 : up < 50 ? 3 : 4; ups.push(up); rsL[ri].push([s.k, s.g, last.price, tr.price, up, last.d]); }
+      }
+      hi.sort((a, b) => b[2] / b[3] - a[2] / a[3]);
+      const cap = (L, f) => L.map(l => l.slice().sort(f).slice(0, 40)), med = ups.length ? ups.slice().sort((a, b) => a - b)[Math.floor(ups.length / 2)] : null;
+      lsPut(RKEY, { sig: rgSig(), t: Date.now(), hi: { n: hi.length, l: hi.slice(0, 40) },
+        rc: { b: rcL.map(l => l.length), l: cap(rcL, (a, b) => (a[4] - b[4]) || (b[5] - a[5])), few, old },
+        rs: { b: rsL.map(l => l.length), l: cap(rsL, (a, b) => (b[4] == null ? 0 : b[4]) - (a[4] == null ? 0 : a[4]) || (b[5] - a[5])), med } });
+    } catch (e) { rgMsg = '불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.'; }
+    rgBusy = false; renderToday();
+  }
+  function rgWrap(cls, title, body, sub) { return `<section class="aui-card aui-rg ${cls}"><div class="aui-fh"><b>${title}</b><button type="button" class="aui-mini" data-rg-edit>지역·평형</button></div>${sub ? `<div class="aui-qs">${esc(sub)}</div>` : ''}${body}</section>`; }
+  function rgCard(cls, title, intro, render) {
+    regFill(); const r = RG();
+    if (!r.code) return rgWrap(cls, title, `<p class="aui-fn">${intro}</p><button type="button" class="aui-mini on" data-rg-edit>지역 정하기</button>`, '');
+    const sub = `${regNames.get(r.code) || r.code} · ${r.g === 'all' ? '평형 전체' : r.g + '㎡'}`, c = lsGet(RKEY, null), ok = c && c.sig === rgSig() ? c : null;
+    if (rgBusy) return rgWrap(cls, title, '<p class="aui-fn">실거래 파일을 읽는 중이에요… (처음엔 조금 걸려요)</p>', sub);
+    if (!ok) return rgWrap(cls, title, `${rgMsg ? `<p class="aui-fn">${rgMsg}</p>` : ''}<button type="button" class="aui-mini on" data-rg-run>조회</button><small class="aui-fn">누를 때만 불러와요. 이 세 카드(신고가·회복률·상승률)가 함께 갱신돼요.</small>`, sub);
+    return rgWrap(cls, title, render(ok) + `<div class="aui-qf"><small>${qAgo(ok.t)} 조회</small><button type="button" data-rg-run>다시 조회</button></div>`, sub);
+  }
+  const hiCard = () => rgCard('aui-rhi', '신고가 경신 단지', '지역과 평형을 정하면, 최근 새 최고가를 쓴 단지를 찾아 드려요.', (c) => {
+    const r = RG(), L = c.hi.l, show = rgMore ? 12 : 3, segs = `<div class="aui-sw">${seg('data-rg-days', r.days, [[30, '30일'], [90, '90일'], [180, '180일']])}</div>`;
+    const rows = L.slice(0, show).map((x, i) => crow('h', i, 'data-rgcx', x, `새 최고가 <b>${eok(x[2])}</b> (이전 ${eok(x[3])} → <span class="up">+${eok(x[2] - x[3])} · +${((x[2] / x[3] - 1) * 100).toFixed(1)}%</span>) · ${qMd(x[4])}${x[5] ? ` · ${x[5]}층` : ''}`)).join('');
+    return segs + `<p class="aui-qst">최근 ${r.days}일 안에 <b>새 최고가</b>를 쓴 단지·평형 <b>${c.hi.n}곳</b></p>` +
+      (L.length ? `<div class="aui-qrs">${rows}</div>${L.length > 3 ? `<button type="button" class="aui-mini" data-rg-more>${rgMore ? '접기' : '더 보기'}</button>` : ''}` : '<p class="aui-fn">이 기간에는 전고점을 새로 넘은 거래가 없어요.</p>') +
+      '<small class="aui-fn">2020년 이후 최고가를 넘은 거래만 세요. 직거래 제외 · 거래 3건 이상인 단지·평형 기준이에요.</small>';
+  });
+  const rcCard = () => rgCard('aui-rrc', '전고점 회복률', '지역과 평형을 정하면, 단지들이 전고점의 몇 %까지 회복했는지 보여 드려요.', (c) => {
+    const b = c.rc.b, tot = b.reduce((a, x) => a + x, 0);
+    if (!tot) return '<p class="aui-fn">최근 1년 안에 거래가 있고 거래가 3건 이상인 단지·평형이 없어요.</p>';
+    const rec = b[0] + b[1], pct = Math.round(rec / tot * 100);
+    return `<div class="aui-rcg">${ring(86, pct, 9, pct + '%')}<p class="aui-qst"><b>${tot}곳</b> 중 <b>${rec}곳</b>이<br>전고점의 95% 이상으로<br>회복했어요</p></div>` +
+      hbars(b.map((n, i) => [RCL[i], n, 'rc:' + i]), 'data-rgb') + `<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 최근 거래가 ÷ 전고점(2020년 이후 최고가) 기준 · 최근 1년 거래 없는 ${c.rc.old}곳, 거래 3건 미만 ${c.rc.few}곳은 뺐어요.</small>`;
+  });
+  const rsCard = () => rgCard('aui-rrs', '전저점 대비 상승률 분포', '지역과 평형을 정하면, 단지들이 바닥(전저점)에서 얼마나 올랐는지 구간별로 보여 드려요.', (c) => {
+    const b = c.rs.b, tot = b.reduce((a, x) => a + x, 0);
+    if (!tot) return '<p class="aui-fn">최근 1년 안에 거래가 있고 거래가 3건 이상인 단지·평형이 없어요.</p>';
+    return `<p class="aui-qst"><b>${tot}곳</b>${c.rs.med != null ? `<br><span class="aui-sm">전저점이 있는 ${tot - b[5]}곳의 중간값 +${c.rs.med.toFixed(1)}%</span>` : ''}</p>` + hbars(b.map((n, i) => [RSL[i], n, 'rs:' + i]), 'data-rgb') +
+      '<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 전저점 = 전고점 뒤 가장 싼 거래 · 최근 거래가 기준이에요.</small>';
+  });
+  function openBucket(kind, i) {
+    const c = lsGet(RKEY, null), r = RG(); if (!c) return; const D = kind === 'rc' ? c.rc : c.rs, L = (D.l && D.l[i]) || [], nm = (kind === 'rc' ? RCL : RSL)[i], tot = D.b[i];
+    const rows = L.map((x, j) => crow('b', j, 'data-rgx', x, kind === 'rc' ? `최근 ${eok(x[2])} / 전고점 ${eok(x[3])} (${sgn(x[4])})` : (x[4] == null ? `최근 ${eok(x[2])} · 신고가 중` : `최근 ${eok(x[2])} / 전저점 ${eok(x[3])} (${sgn(x[4])})`))).join('');
+    showSheet(`<div class="aui-ph"><b>${esc(nm)} · ${tot}곳</b><button type="button" data-close aria-label="닫기">${ic('x', 20)}</button></div><p class="aui-fn">${esc(regNames.get(r.code) || '')} · ${r.g === 'all' ? '평형 전체' : r.g + '㎡'}${tot > L.length ? ` · 위쪽 ${L.length}곳만 보여요` : ''}</p>` +
+      `<div class="aui-qrs">${rows || '<p class="aui-none">없어요.</p>'}</div><div class="aui-foot"><button type="button" data-close>닫기</button></div>`);
+    $('auiPBody').onclick = (e) => { const x = e.target.closest('[data-rgx]'); if (x && L[+x.dataset.rgx]) { const k = L[+x.dataset.rgx][0]; closeSheet(); openCx(r.code, k); } };
+  }
+  async function openRg() {
+    const rg = await regs(); regFill(); const r = Object.assign({}, RG()), cur = r.code ? rg.by.get(r.code) : null, si0 = cur ? cur[1] : rg.list[0][1];
+    showSheet('<div class="aui-ph"><b>지역·평형 정하기</b><button type="button" data-close aria-label="닫기">' + ic('x', 20) + '</button></div>' +
+      '<p class="aui-fn">신고가 경신 · 전고점 회복률 · 전저점 상승률 분포 카드가 같은 지역·평형을 써요. 시군구 하나만 고를 수 있어요.</p>' +
+      '<div class="aui-gh">지역</div><div class="aui-two">' + regSel(rg, si0) + '</div><div class="aui-gh">평형 (전용면적)</div><div class="aui-sw" id="auiRG"></div>' +
+      '<div class="aui-foot"><button type="button" class="aui-mini on" data-rg-save>저장하고 조회</button><button type="button" data-close>닫기</button></div>');
+    if (r.code) regFillSg(rg, si0, r.code);
+    const body = $('auiPBody'), draw = () => { $('auiRG').innerHTML = seg('data-rg-g', r.g, [['59', '59㎡'], ['74', '74㎡'], ['84', '84㎡'], ['all', '전체']]); };
+    draw();
+    body.onchange = (e) => { if (e.target.id === 'auiRSi') regFillSg(rg, e.target.value, ''); };
+    body.onclick = (e) => {
+      const g = e.target.closest('[data-rg-g]'); if (g) { r.g = g.dataset.rgG; return draw(); }
+      if (e.target.closest('[data-rg-save]')) { const c = $('auiRSg').value; if (!c) return; st.rg = rgNorm({ code: c, g: r.g, days: RG().days }); save(); closeSheet(); rgMore = false; rgRun(); }
+    };
+  }
+
   function renderToday() {
     const root = $('tab-today'); if (!root) return;
     const d = briefing(), now = new Date();
@@ -21422,7 +21654,7 @@ const AtlasUI = (() => {
     let sc = st.pins.filter(id => nmAll.has(id)), scNote = '';
     if (!sc.length) { sc = rec.filter(id => nmAll.has(id)).slice(0, 4); scNote = sc.length ? '최근에 연 탭이에요. ☰ 메뉴에서 탭을 길게 눌러 ★로 담으면 여기에 고정돼요.' : '☰ 메뉴에서 탭을 길게 눌러 ★로 담으면 여기에 나타나요.'; }
     const shortcuts = `<div class="aui-sect"><b>바로가기</b></div>` + (sc.length ? `<div class="aui-short">${sc.slice(0, 8).map(id => `<button type="button" class="aui-card aui-st" data-go="${esc(id)}">${ic(iconOf(id), 22)}<b>${esc(tabLabel(id, nmAll))}</b></button>`).join('')}</div>` : '') + (scNote ? `<p class="aui-hint" style="margin:6px 4px 0">${scNote}</p>` : '');
-    const parts = { hero, movers, survey: t1, safe: t2, banner, shortcuts, fresh: freshCard(d), hogaprog: hogaCard(d), oneline: onelineCard(d), backup: backupCard(), watch: watchCard(), graph: graphCard(), landmark: landmarkCard(), rise: riseCard(d), recent: recentCard(d), memo: memoCard(), todo: todoCard(), term: termCard(), week: weekCard(), tmap: tmapCard() };
+    const parts = { hero, movers, survey: t1, safe: t2, banner, shortcuts, fresh: freshCard(d), hogaprog: hogaCard(d), oneline: onelineCard(d), backup: backupCard(), watch: watchCard(), graph: graphCard(), landmark: landmarkCard(), rise: riseCard(d), recent: recentCard(d), memo: memoCard(), todo: todoCard(), term: termCard(), week: weekCard(), tmap: tmapCard(), qry: qCard(), hinew: hiCard(), rcov: rcCard(), rdist: rsCard() };
     const ord = st.cards.order.filter(isShown);
     let out = '';
     for (let k = 0; k < ord.length; k++) {
@@ -21465,6 +21697,16 @@ const AtlasUI = (() => {
     const edn = e.target.closest('input[data-evdone]'); if (edn) { const ev = st.events.find(x => x.id === edn.dataset.evdone); if (ev) { ev.done = edn.checked ? 1 : 0; save(); renderToday(); } return; }
     const eed = e.target.closest('[data-ev]'); if (eed) return openEvent(eed.dataset.ev);
     const wkn = e.target.closest('[data-wk-nav]'); if (wkn) { const n = +wkn.dataset.wkNav; wkOff = n === 0 ? 0 : wkOff + n; return renderToday(); }
+    if (e.target.closest('[data-q-edit]')) return openQ();
+    if (e.target.closest('[data-q-run]')) return qRun();
+    if (e.target.closest('[data-q-more]')) { qMore = !qMore; return renderToday(); }
+    const qcx = e.target.closest('[data-qcx]'); if (qcx) { const c = lsGet(QKEY, null), x = c && c.res.top[+qcx.dataset.qcx]; if (x) openCx(x.c, x.k); return; }
+    if (e.target.closest('[data-rg-edit]')) return openRg();
+    if (e.target.closest('[data-rg-run]')) return rgRun();
+    if (e.target.closest('[data-rg-more]')) { rgMore = !rgMore; return renderToday(); }
+    const rdy = e.target.closest('[data-rg-days]'); if (rdy) { RG().days = +rdy.dataset.rgDays; save(); return rgRun(); }
+    const rcx = e.target.closest('[data-rgcx]'); if (rcx) { const c = lsGet(RKEY, null), x = c && c.hi.l[+rcx.dataset.rgcx]; if (x) openCx(RG().code, x[0]); return; }
+    const rbk = e.target.closest('[data-rgb]'); if (rbk) { const [k, i] = rbk.dataset.rgb.split(':'); return openBucket(k, +i); }
     const tcx = e.target.closest('[data-tcx]'); if (tcx) { const ev = st.events.find(x => x.id === tcx.dataset.tcx); if (ev && ev.cx) { go('home'); setTimeout(() => { try { Search.openComplex(ev.cx); } catch (x) { /* 무시 */ } }, 250); } return; }
     const wx = e.target.closest('[data-wx]'); if (wx) { const id = wx.dataset.wx; if (wExp.has(id)) wExp.delete(id); else wExp.add(id); return renderToday(); }
     const wk = e.target.closest('[data-wk]'); if (wk) { st.wopt.kind = wk.dataset.wk === 'rent' ? 'rent' : 'sale'; save(); return renderToday(); }
