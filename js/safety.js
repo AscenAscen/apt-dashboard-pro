@@ -166,7 +166,7 @@ const Safety = (() => {
   }
 
   /* ═════════ ② 매일 자동 보관 + ④ 파일 + ⑤ 클라우드 ═════════ */
-  const opts = async () => Object.assign({ cloud: 1, file: 1 }, await kvGet('opts', {}));
+  const opts = async () => Object.assign({ cloud: 1, file: 1, git: 1, saves: 0 }, await kvGet('opts', {}));
   async function dailyJob(force) {
     if (busyDaily) return; busyDaily = true;
     try {
@@ -181,6 +181,7 @@ const Safety = (() => {
       if (force || !(await index()).some(x => x.kind === 'daily' && x.day === today)) await addSnap(force ? 'manual' : 'daily', force ? '지금 보관(수동)' : '매일 자동 보관', store);
       if (o.file && (force || (await kvGet('fileDay', '')) !== today)) { const r = await fileBackup(false).catch(() => null); if (r === true) await kvSet('fileDay', today); }
       if (o.cloud && (force || (await kvGet('cloudDay', '')) !== today)) { const r = await cloudBackup(store).catch(async e => { console.warn('클라우드 보관', e); await kvSet('errCloud', { t: Date.now(), msg: String((e && e.message) || e).slice(0, 120) }); log('info', `클라우드 보관 실패: ${(e && e.message) || e}`); return null; }); if (r) await kvSet('cloudDay', today); }
+      if (o.git && (force || (await kvGet('gitDay', '')) !== today)) { const r = await ghBackup(store).catch(async e => { console.warn('GitHub 보관', e); await kvSet('errGit', { t: Date.now(), msg: String((e && e.message) || e).slice(0, 120) }); log('info', `GitHub 보관 실패: ${(e && e.message) || e}`); return null; }); if (r) await kvSet('gitDay', today); }
       await kvSet('baseScore', sc);
       await kvSet('lastDaily', Date.now());
       await trendJob(store, today);
@@ -246,9 +247,10 @@ const Safety = (() => {
   async function cloudBackup(store) {
     const u = await cloudUser(); if (!u) return false;
     const items = await FbSync.bkList(u), today = day();
-    const text = JSON.stringify({ type: 'apt-safety', v: 1, savedAt: new Date().toISOString(), store });
+    const sv = (await opts()).saves ? await savesOf() : null;
+    const text = JSON.stringify({ type: 'apt-safety', v: 1, savedAt: new Date().toISOString(), store, saves: sv || undefined });
     const z = await gz(text);
-    const entry = { day: today, t: Date.now(), score: scoreOf(store), gz: z.gz, len: z.t.length, device: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? '휴대폰' : 'PC' };
+    const entry = { day: today, t: Date.now(), score: scoreOf(store), saves: sv ? sv.items.length : 0, gz: z.gz, len: z.t.length, device: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? '휴대폰' : 'PC' };
     let next = items.filter(x => x.day !== today).concat([entry]).sort((a, b) => b.day.localeCompare(a.day));
     const peak = next.slice().sort((a, b) => b.score - a.score)[0];
     const keep = next.filter((x, i) => i < DAILY_KEEP || x === peak), drop = items.filter(x => !keep.some(k => k.day === x.day) || x.day === today);
@@ -258,20 +260,101 @@ const Safety = (() => {
     return true;
   }
   async function cloudList() { const u = await cloudUser(); return u ? FbSync.bkList(u) : null; }
-  async function cloudLoad(dayId) {
+  async function cloudLoad(dayId, full) {
     const u = await cloudUser(); if (!u) throw new Error('Google 로그인이 필요합니다.');
     const items = await FbSync.bkList(u), it = items.find(x => x.day === dayId); if (!it) throw new Error('그 날짜의 보관본이 없습니다.');
     const t = await FbSync.bkGet(u, dayId, it.len), obj = JSON.parse(await ungz(t, it.gz));
     if (!obj || !obj.store) throw new Error('보관본 형식이 다릅니다.');
-    return obj.store;
+    return full ? obj : obj.store;
+  }
+
+  /* ── 저장함(큰 저장소)도 함께 보관할지 (설정 opts.saves) ── */
+  async function savesOf() {
+    try { if (typeof Saves !== 'undefined' && Saves.exportAll) { const v = await Saves.exportAll(); if (v && Array.isArray(v.items) && v.items.length) return v; } } catch (e) { /* 무시 */ }
+    return null;
+  }
+  async function restoreSaves(sv) {
+    if (!sv || typeof Saves === 'undefined') return toast('되돌릴 저장함이 없습니다.');
+    await Saves.importAll(sv, true);                        // 합치기: 지금 저장함은 그대로 두고 보관본 항목을 더함
+    log('restore', `저장함 ${sv.items.length}개 합쳐서 되돌림`);
+    toast(`저장함 ${sv.items.length}개를 합쳐서 되돌렸습니다. 화면을 새로 고칩니다.`);
+    setTimeout(() => location.reload(), 1100);
+  }
+
+  /* ── ⑥ GitHub 비공개 저장소 (Google 과 별개인 세 번째 위치) ──
+     저장소 이름·토큰은 이 브라우저의 안전 보관함(kv)에만 있고, 백업 파일·동기화에는 들어가지 않음 */
+  const GH_KEEP = 40, GH_DIR = 'daily';
+  const ghCfg = () => kvGet('gh', null);
+  const ghFetch = (cfg, path, init = {}) => fetch(`https://api.github.com/repos/${cfg.repo}/${path}`, { ...init, headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(init.headers || {}) } });
+  async function ghErr(r) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) { /* 무시 */ } return new Error(`GitHub ${r.status}${m ? ' · ' + m : ''}`); }
+  /** 연결 확인: 저장소가 있고, 비공개이고, 쓸 수 있어야 통과 */
+  async function ghCheck(cfg) {
+    const r = await ghFetch(cfg, ''); if (!r.ok) throw r.status === 404 || r.status === 401 ? new Error('저장소를 찾지 못했어요. 이름(아이디/저장소)과 토큰 권한을 확인하세요.') : await ghErr(r);
+    const j = await r.json();
+    if (!j.private) throw new Error('이 저장소는 공개(Public)예요. 내 기록이 모두에게 보이니, 비공개(Private) 저장소를 쓰세요.');
+    if (j.permissions && j.permissions.push === false) throw new Error('이 토큰으로는 저장할 수 없어요. 토큰 권한에서 Contents 를 Read and write 로 바꿔 주세요.');
+    return j;
+  }
+  async function gzBytes(text) {
+    const raw = new TextEncoder().encode(text);
+    if (!window.CompressionStream) return { ext: 'json', buf: raw.buffer };
+    const cs = new CompressionStream('gzip'), w = cs.writable.getWriter(); w.write(raw); w.close();
+    return { ext: 'json.gz', buf: await new Response(cs.readable).arrayBuffer() };
+  }
+  const devName = () => (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'phone' : 'pc');
+  async function ghList(cfg) {
+    const r = await ghFetch(cfg, `contents/${GH_DIR}`); if (r.status === 404) return [];
+    if (!r.ok) throw await ghErr(r);
+    return (await r.json()).filter(f => /^apt-\d{8}-(pc|phone)\.json(\.gz)?$/.test(f.name)).map(f => ({ name: f.name, path: f.path, sha: f.sha, size: f.size })).sort((a, b) => b.name.localeCompare(a.name));
+  }
+  async function ghBackup(store) {
+    const cfg = await ghCfg(); if (!cfg) return false;
+    const sv = (await opts()).saves ? await savesOf() : null;
+    const z = await gzBytes(JSON.stringify({ type: 'apt-safety', v: 1, savedAt: new Date().toISOString(), store, saves: sv || undefined }));
+    const name = `${GH_DIR}/apt-${day()}-${devName()}.${z.ext}`;
+    let sha; const g = await ghFetch(cfg, `contents/${name}`); if (g.ok) sha = (await g.json()).sha; else if (g.status !== 404) throw await ghErr(g);
+    const p = await ghFetch(cfg, `contents/${name}`, { method: 'PUT', body: JSON.stringify({ message: `자동 보관 ${day()} (${devName()})`, content: b64(z.buf), ...(sha ? { sha } : {}) }) });
+    if (!p.ok) throw await ghErr(p);
+    try { for (const f of (await ghList(cfg)).slice(GH_KEEP)) await ghFetch(cfg, `contents/${f.path}`, { method: 'DELETE', body: JSON.stringify({ message: '오래된 보관본 정리', sha: f.sha }) }); } catch (e) { /* 정리 실패는 무시 */ }
+    await kvSet('lastGit', Date.now()); await kvSet('errGit', null);
+    log('info', `GitHub 보관 완료 (${name}, ${Math.round(z.buf.byteLength / 1024)}KB)`);
+    return true;
+  }
+  async function ghLoad(name) {
+    const cfg = await ghCfg(); if (!cfg) throw new Error('GitHub 저장소가 연결되어 있지 않습니다.');
+    const r = await ghFetch(cfg, `contents/${GH_DIR}/${name}`, { headers: { Accept: 'application/vnd.github.raw+json' } }); if (!r.ok) throw await ghErr(r);
+    let buf = await r.arrayBuffer(), text;
+    if (/\.gz$/.test(name)) { const ds = new DecompressionStream('gzip'), w = ds.writable.getWriter(); w.write(new Uint8Array(buf)); w.close(); text = await new Response(ds.readable).text(); } else text = new TextDecoder().decode(buf);
+    const obj = JSON.parse(text); if (!obj || !obj.store) throw new Error('보관본 형식이 다릅니다.');
+    return obj;
+  }
+
+  /* ── ④ 폰 보완: 폴더 자동 저장이 안 되는 기기에서 백업 파일을 직접 저장·공유 ── */
+  async function phoneFile() {
+    const o = (typeof Vault !== 'undefined' && Vault.packFull) ? await Vault.packFull() : { type: 'apt-full', v: 1, savedAt: new Date().toISOString(), store: gather() };
+    const name = `apt-atlas-backup_${day()}.json`, blob = new Blob([JSON.stringify(o)], { type: 'application/json' });
+    try {
+      const file = new File([blob], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: '단지 아틀라스 백업' }); await kvSet('phoneFile', Date.now()); log('info', `백업 파일 공유: ${name}`); return 'share'; }
+    } catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    await kvSet('phoneFile', Date.now()); log('info', `백업 파일 저장: ${name}`);
+    return 'download';
+  }
+  async function askPhoneFileOnce() {
+    if (fsOk()) return;
+    const [pf, ask] = await Promise.all([kvGet('phoneFile', 0), kvGet('phoneAsk', 0)]);
+    if (Date.now() - Math.max(pf, ask) < 14 * 864e5) return;
+    await kvSet('phoneAsk', Date.now());
+    banner('📱 이 기기는 폴더 자동 백업이 안 돼요. 2주에 한 번 백업 파일을 폰에 저장(또는 구글 드라이브·카톡 등으로 공유)해 두면 가장 안전해요.', [['지금 저장·공유', async () => { const r = await phoneFile(); if (r !== 'cancel') toast(r === 'share' ? '백업 파일을 공유했습니다.' : '백업 파일을 내려받았습니다. (다운로드 폴더 확인)'); healthChip(); }], ['나중에', null]]);
   }
 
   /* ═════════ 백업 신호등 — 백업이 조용히 멈추지 않았는지 지켜봄 ═════════ */
-  const DAY_MS = 864e5, DOT = { ok: '🟢', warn: '🟡', bad: '🔴' }, RANK = { ok: 0, warn: 1, bad: 2 };
+  const DAY_MS = 864e5, DOT = { ok: '🟢', warn: '🟡', bad: '🔴', off: '⚪' }, RANK = { ok: 0, off: 0, warn: 1, bad: 2 };
   const agoText = (t) => { if (!t) return '아직 없음'; const d = Math.floor((Date.now() - t) / DAY_MS); return d <= 0 ? '오늘' : `${d}일 전`; };
   /** 세 곳(이 브라우저·PC 폴더·Google 클라우드)의 최근 성공 시각으로 상태를 계산. level: ok(🟢) / warn(🟡) / bad(🔴) */
   async function health() {
-    const [o, ld, lf, lc, cd, ef, ec, dn] = await Promise.all([opts(), kvGet('lastDaily', 0), kvGet('lastFile', 0), kvGet('lastCloud', 0), kvGet('cloudDay', ''), kvGet('errFile', null), kvGet('errCloud', null), kvGet('dirName', '')]);
+    const [o, ld, lf, lc, cd, ef, ec, dn, gc, lg, eg, pf] = await Promise.all([opts(), kvGet('lastDaily', 0), kvGet('lastFile', 0), kvGet('lastCloud', 0), kvGet('cloudDay', ''), kvGet('errFile', null), kvGet('errCloud', null), kvGet('dirName', ''), ghCfg(), kvGet('lastGit', 0), kvGet('errGit', null), kvGet('phoneFile', 0)]);
     const now = Date.now(), items = [];
     const lcAt = lc || (/^\d{8}$/.test(cd) ? new Date(+cd.slice(0, 4), +cd.slice(4, 6) - 1, +cd.slice(6, 8), 12).getTime() : 0);
     const timed = (key, name, t, err, okD, badD) => {
@@ -294,12 +377,14 @@ const Safety = (() => {
         it.text = `${dn ? '“' + dn + '” ' : ''}${it.text}`; items.push(it);
       }
     }
+    else items.push(pf ? timed('pfile', '백업 파일 저장(수동)', pf, null, 30, 90) : { key: 'pfile', name: '백업 파일 저장(수동)', level: 'off', text: '아직 안 해봤어요 (선택) — 2주에 한 번 권장' });
     if (!o.cloud) items.push({ key: 'cloud', name: 'Google 클라우드 보관', level: 'warn', text: '자동 보관이 꺼져 있어요' });
     else {
       const it = timed('cloud', 'Google 클라우드 보관', lcAt, ec, 3, 7), logged = typeof FbSync !== 'undefined' && FbSync.configured && FbSync.configured() && FbSync.current && FbSync.current();
-      if (!logged && it.level !== 'bad') { if (it.level === 'ok') it.level = 'warn'; it.text += ' · Google 로그인이 필요해요'; }
+      if (!logged && it.level !== 'bad') { if (it.level === 'ok') it.level = 'warn'; it.text += ' · Google 로그인이 필요해요'; if (!fsOk() && !gc) { it.level = 'bad'; it.text += ' (이 기기엔 브라우저 안 보관뿐이에요)'; } }
       items.push(it);
     }
+    items.push(gc && o.git ? timed('git', 'GitHub 비공개 저장소', lg, eg, 3, 7) : { key: 'git', name: 'GitHub 비공개 저장소', level: 'off', text: gc ? '자동 보관이 꺼져 있어요' : '사용 안 함 (선택) — 설정하면 세 번째 안전 위치가 돼요' });
     const level = items.reduce((m, x) => (RANK[x.level] > RANK[m] ? x.level : m), 'ok');
     return { level, dot: DOT[level], items, label: level === 'ok' ? '백업 정상' : level === 'warn' ? '백업 점검 필요' : '백업 멈춤' };
   }
@@ -383,7 +468,8 @@ const Safety = (() => {
     if (view) return renderView(m);
     const [idx, lg, o, dn, lf, ld, lc] = await Promise.all([index(), logs(), opts(), kvGet('dirName', ''), kvGet('lastFile', 0), kvGet('lastDaily', 0), kvGet('cloudDay', '')]);
     const h = await dirHandle(), perm = h ? await dirPerm(h, false) : 'none';
-    const cur = countsOf(gather()), hl = await health(), tr = await trend();
+    const cur = countsOf(gather()), hl = await health(), tr = await trend(), gc = await ghCfg(), pf = await kvGet('phoneFile', 0), lgit = await kvGet('lastGit', 0);
+    let savesN = 0; try { savesN = (await Store.saves.all()).length; } catch (e) { /* 무시 */ }
     const snapRows = (list) => list.map(x => `<tr><td>${esc(when(x.t))}</td><td>${esc(x.label)}</td><td class="n">${x.counts && x.counts['apt.land.v1'] != null ? '랜드마크 ' + x.counts['apt.land.v1'] : ''}${x.counts && x.counts['apt.tracking.v1'] != null ? ' · 트래킹 ' + x.counts['apt.tracking.v1'] : ''}</td><td><button class="mini" data-open-local="${esc(x.id)}">열기</button></td></tr>`).join('');
     const ev = idx.filter(x => x.kind !== 'daily'), dl = idx.filter(x => x.kind === 'daily');
     m.innerHTML = `<div class="modalbox sfbox">
@@ -405,16 +491,35 @@ const Safety = (() => {
       <div class="sfsec"><b>② PC 폴더에 자동 파일 백업</b> <span class="hint" style="margin:0">— 브라우저 밖이라 "사이트 데이터 삭제"에도 안전</span>
         ${fsOk() ? `<p class="hint" style="margin:6px 0">${h ? `백업 폴더: <b>${esc(dn || h.name)}</b> · ${perm === 'granted' ? '접근 허용됨' : '<span class="warn">접근 허용이 필요합니다</span>'} · 마지막 저장 ${lf ? esc(when(lf)) : '아직 없음'}` : '아직 폴더를 정하지 않았습니다. 폴더를 한 번 정하면 하루 한 번 자동으로 저장합니다. (최근 ' + FILE_KEEP + '개만 남김)'}</p>
           <div class="sfrow"><button class="primary" data-pick>${h ? '폴더 바꾸기' : '폴더 정하기'}</button>${h ? '<button data-filenow>지금 저장</button><button data-cleardir>해제</button>' : ''}<label class="inline"><input type="checkbox" data-opt="file" ${o.file ? 'checked' : ''}> 자동 저장 켜기</label></div>`
-        : '<p class="hint">이 기기(브라우저)는 폴더 자동 저장을 지원하지 않습니다. PC 크롬·엣지에서 쓸 수 있어요. 폰에서는 ③ 클라우드 보관이 대신합니다.</p>'}
+        : `<p class="hint" style="margin:6px 0">이 기기(브라우저)는 폴더 자동 저장을 지원하지 않습니다. (PC 크롬·엣지에서 쓸 수 있어요) 대신 ③ 클라우드 · ④ GitHub 보관을 쓰고, 가끔 아래 버튼으로 <b>백업 파일</b>을 직접 저장해 두세요. 마지막 저장: ${pf ? esc(when(pf)) : '아직 없음'}</p>
+          <div class="sfrow"><button class="primary" data-phonefile>📱 백업 파일 저장·공유</button><span class="hint" style="margin:0">폰은 공유창에서 구글 드라이브·카톡·파일 앱을 고르면 돼요</span></div>`}
       </div>
 
       <div class="sfsec"><b>③ Google 클라우드 일별 보관</b> <span class="hint" style="margin:0">— PC·폰이 둘 다 지워져도 되살릴 수 있음 (최근 ${DAILY_KEEP}일 + 가장 많았던 날)</span>
-        <div class="sfrow"><label class="inline"><input type="checkbox" data-opt="cloud" ${o.cloud ? 'checked' : ''}> 자동 보관 켜기</label><button data-cloudlist>보관본 보기</button><span class="hint" style="margin:0">마지막 업로드: ${lc ? esc(lc) : '아직 없음'}</span></div>
+        <div class="sfrow"><label class="inline"><input type="checkbox" data-opt="cloud" ${o.cloud ? 'checked' : ''}> 자동 보관 켜기</label><label class="inline"><input type="checkbox" data-opt="saves" ${o.saves ? 'checked' : ''}> 저장함도 함께 올리기 <span class="hint" style="margin:0">(지금 ${savesN}개 · 용량이 커질 수 있어요 · ④ GitHub 에도 같이 적용)</span></label><button data-cloudlist>보관본 보기</button><span class="hint" style="margin:0">마지막 업로드: ${lc ? esc(lc) : '아직 없음'}</span></div>
         <div id="sfCloud"></div>
         <p class="hint" style="margin:6px 0 0">Google 로그인 동기화를 쓰는 기기에서만 올라가요. (☁ 단추 → Google로 로그인)</p>
       </div>
 
-      <div class="sfsec"><b>④ 변경 기록</b> <span class="hint" style="margin:0">— 중요한 기록이 줄어든 일과 자동 보관 내역 (최근 ${LOG_KEEP}건)</span>
+      <div class="sfsec"><b>④ GitHub 비공개 저장소</b> <span class="hint" style="margin:0">— Google 과 별개인 세 번째 위치 (매일 1회, 최근 ${GH_KEEP}개 파일 · 다른 회사 서버라 구글에 문제가 생겨도 안전)</span>
+        ${gc ? `<p class="hint" style="margin:6px 0">연결됨: <b>${esc(gc.repo)}</b> · 마지막 업로드 ${lgit ? esc(when(lgit)) : '아직 없음'} · 토큰은 저장돼 있어요(화면엔 안 보임)</p>` : '<p class="hint" style="margin:6px 0">아직 연결하지 않았어요. 아래 방법대로 만든 뒤 이름과 토큰을 넣어 주세요. (선택 사항)</p>'}
+        <div class="sfrow"><input id="sfGhRepo" placeholder="아이디/저장소이름" value="${esc(gc ? gc.repo : '')}" style="width:190px"><input id="sfGhToken" type="password" placeholder="${gc ? '토큰(바꿀 때만 입력)' : 'github_pat_…'}" autocomplete="off" style="width:190px"><button class="primary" data-ghsave>연결 확인하고 저장</button></div>
+        ${gc ? `<div class="sfrow"><label class="inline"><input type="checkbox" data-opt="git" ${o.git ? 'checked' : ''}> 자동 보관 켜기</label><button data-ghnow>지금 올리기</button><button data-ghlist>보관본 보기</button><button data-ghclear>연결 해제</button></div>` : ''}
+        <div id="sfGit"></div>
+        <details style="margin-top:6px"><summary class="hint" style="margin:0;cursor:pointer">처음 만드는 방법 (쉬운 순서)</summary>
+          <ol class="hint" style="margin:6px 0 0 18px;padding:0;line-height:1.6">
+            <li>github.com 로그인 → 오른쪽 위 <b>+</b> → <b>New repository</b></li>
+            <li>이름 예: <b>apt-backup</b> · <b>Private(비공개)</b> 선택 → <b>Create repository</b></li>
+            <li>오른쪽 위 프로필 → <b>Settings</b> → 맨 아래 <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Fine-grained tokens</b> → <b>Generate new token</b></li>
+            <li>Repository access: <b>Only select repositories</b> → 방금 만든 apt-backup 선택</li>
+            <li>Permissions → Repository permissions → <b>Contents: Read and write</b> → Generate token → 나온 <b>github_pat_…</b> 복사</li>
+            <li>위 칸에 <b>내아이디/apt-backup</b> 과 토큰을 붙여 넣고 [연결 확인하고 저장]</li>
+          </ol>
+          <p class="hint" style="margin:6px 0 0">⚠ 공개(Public) 저장소는 연결되지 않아요. 토큰은 이 브라우저에만 저장되며, 한 저장소에만 쓸 수 있는 토큰이라 새어 나가도 피해가 작아요.</p>
+        </details>
+      </div>
+
+      <div class="sfsec"><b>⑤ 변경 기록</b> <span class="hint" style="margin:0">— 중요한 기록이 줄어든 일과 자동 보관 내역 (최근 ${LOG_KEEP}건)</span>
         ${lg.length ? `<table>${lg.slice(0, 20).map(x => `<tr><td>${esc(when(x.t))}</td><td>${x.type === 'drop' ? '<span class="down">급감</span>' : x.type === 'skip' ? '건너뜀' : x.type === 'restore' ? '되돌림' : x.type === 'pre' ? '직전보관' : '기록'}</td><td>${esc(x.text)}</td></tr>`).join('')}</table>` : '<p class="hint">아직 없습니다.</p>'}
       </div>
     </div>`;
@@ -430,6 +535,7 @@ const Safety = (() => {
       <p class="hint" style="margin:6px 0">되돌릴 항목을 고르세요. 처음엔 "보관본이 지금보다 많은 항목"에 체크되어 있어요. 되돌리면 <b>선택한 항목만</b> 보관본 값으로 바뀌고(그 항목의 지금 값은 사라지니 먼저 자동으로 보관해 둡니다) 화면이 새로 고쳐집니다.</p>
       <table><tr><th></th><th>항목</th><th class="n">지금</th><th class="n">보관본</th></tr>
         ${rows.map(r => `<tr><td><input type="checkbox" data-k="${esc(r.k)}" ${r.snap > r.cur ? 'checked' : ''}></td><td>${esc(nm(r.k))}</td><td class="n">${r.cur}</td><td class="n ${r.snap > r.cur ? 'down' : ''}">${r.snap}</td></tr>`).join('')}</table>
+      ${view.saves && view.saves.items && view.saves.items.length ? `<div class="sfrow"><button data-restoresaves>🗂 저장함 ${view.saves.items.length}개 합쳐서 되돌리기</button><span class="hint" style="margin:0">지금 저장함은 그대로 두고, 이 보관본의 저장함을 더해요</span></div>` : ''}
       <div class="sfrow"><button class="primary" data-restore>체크한 항목 되돌리기</button><button data-restoreall>이 시점의 모든 항목으로 되돌리기(통째로)</button></div>
     </div>`;
   }
@@ -441,7 +547,28 @@ const Safety = (() => {
     try {
       if ('back' in d) { view = null; return render(); }
       if (d.openLocal) { const s = await getSnap(d.openLocal); if (!s) return toast('보관본을 찾지 못했습니다.'); view = { title: `${when(s.t)} · ${s.label}`, store: s.store }; return render(); }
-      if (d.openCloud) { toast('클라우드에서 불러오는 중…'); const st = await cloudLoad(d.openCloud); view = { title: `클라우드 ${d.openCloud}`, store: st }; return render(); }
+      if (d.openCloud) { toast('클라우드에서 불러오는 중…'); const ob = await cloudLoad(d.openCloud, true); view = { title: `클라우드 ${d.openCloud}`, store: ob.store, saves: ob.saves }; return render(); }
+      if (d.openGit) { toast('GitHub에서 불러오는 중…'); const ob = await ghLoad(d.openGit); view = { title: `GitHub ${d.openGit.replace(/^apt-(\d{4})(\d\d)(\d\d)-(\w+).*$/, '$1-$2-$3 ($4)')}`, store: ob.store, saves: ob.saves }; return render(); }
+      if ('restoresaves' in d) { if (!confirm(`저장함 ${view.saves.items.length}개를 지금 저장함에 합쳐서 되돌릴까요?\n(지금 저장함은 지워지지 않아요)`)) return; return restoreSaves(view.saves); }
+      if ('phonefile' in d) { const r = await phoneFile(); if (r !== 'cancel') toast(r === 'share' ? '백업 파일을 공유했습니다.' : '백업 파일을 내려받았습니다. (다운로드 폴더 확인)'); return render(); }
+      if ('ghsave' in d) {
+        const old = await ghCfg(), repo = ($('sfGhRepo').value || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, ''), token = ($('sfGhToken').value || '').trim() || (old && old.token) || '';
+        if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('저장소 이름은 "아이디/저장소이름" 모양으로 적어 주세요. 예: myid/apt-backup');
+        if (!token) return toast('토큰을 붙여 넣어 주세요.');
+        b.disabled = true; toast('연결을 확인하는 중…');
+        try { await ghCheck({ repo, token }); } catch (err) { b.disabled = false; return toast('연결 실패: ' + (err.message || err)); }
+        await kvSet('gh', { repo, token }); await kvSet('gitDay', ''); await kvSet('errGit', null);
+        try { await ghBackup(gather()); await kvSet('gitDay', day()); toast('✅ GitHub 연결 완료 · 첫 보관을 올렸습니다.'); } catch (err) { await kvSet('errGit', { t: Date.now(), msg: String(err.message || err).slice(0, 120) }); toast('연결은 됐지만 올리지 못했습니다: ' + (err.message || err)); }
+        healthChip(); return render();
+      }
+      if ('ghnow' in d) { b.disabled = true; try { await ghBackup(gather()); await kvSet('gitDay', day()); toast('✅ GitHub에 올렸습니다.'); } catch (err) { await kvSet('errGit', { t: Date.now(), msg: String(err.message || err).slice(0, 120) }); toast('올리지 못했습니다: ' + (err.message || err)); } healthChip(); return render(); }
+      if ('ghclear' in d) { if (!confirm('GitHub 연결을 해제할까요? (저장소에 올라간 파일은 그대로 남아요)')) return; await kvSet('gh', null); healthChip(); return render(); }
+      if ('ghlist' in d) {
+        const box = $('sfGit'); box.innerHTML = '<p class="hint">불러오는 중…</p>';
+        const cfg = await ghCfg(), items = await ghList(cfg);
+        box.innerHTML = !items.length ? '<p class="hint">아직 올라간 보관본이 없습니다.</p>' : `<table>${items.slice(0, 20).map(x => `<tr><td>${esc(x.name.replace(/^apt-(\d{4})(\d\d)(\d\d)-(\w+).*$/, '$1-$2-$3'))}</td><td>${x.name.includes('-phone') ? '휴대폰' : 'PC'}</td><td class="n">${Math.round((x.size || 0) / 1024)}KB</td><td><button class="mini" data-open-git="${esc(x.name)}">열기</button></td></tr>`).join('')}</table>`;
+        return;
+      }
       if ('now' in d) { b.disabled = true; await dailyJob(true); toast('🛟 지금 상태를 보관했습니다.'); return render(); }
       if ('pick' in d) return pickDir();
       if ('filenow' in d) { const ok = await fileBackup(true); toast(ok ? '📁 폴더에 저장했습니다.' : '저장하지 못했습니다. 폴더 접근을 허용했는지 확인하세요.'); return render(); }
@@ -452,7 +579,7 @@ const Safety = (() => {
         const items = await cloudList();
         box.innerHTML = items == null ? '<p class="hint warn">Google 로그인이 필요합니다. (☁ 단추 → Google로 로그인)</p>'
           : !items.length ? '<p class="hint">아직 올라간 보관본이 없습니다. [지금 보관하기]를 눌러 보세요.</p>'
-          : `<table>${items.map(x => `<tr><td>${esc(x.day.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'))}</td><td>${esc(x.device || '')}</td><td class="n">기록 ${x.score}</td><td class="n">${Math.round((x.len || 0) / 1024)}KB</td><td><button class="mini" data-open-cloud="${esc(x.day)}">열기</button></td></tr>`).join('')}</table>`;
+          : `<table>${items.map(x => `<tr><td>${esc(x.day.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3'))}</td><td>${esc(x.device || '')}</td><td class="n">기록 ${x.score}${x.saves ? ' · 저장함 ' + x.saves : ''}</td><td class="n">${Math.round((x.len || 0) / 1024)}KB</td><td><button class="mini" data-open-cloud="${esc(x.day)}">열기</button></td></tr>`).join('')}</table>`;
         return;
       }
       if ('restore' in d) {
@@ -474,7 +601,7 @@ const Safety = (() => {
     const tab = $('tab-guide'); if (!tab || $('sfGuide')) return;
     const s = document.createElement('section'); s.className = 'panel'; s.id = 'sfGuide';
     s.innerHTML = '<div class="bar"><strong>🛟 안전 보관</strong> <span data-sfhealth style="margin-left:8px"></span><span class="grow"></span><button id="sfOpen" class="primary">열기</button></div>' +
-      '<p class="hint" style="margin:6px 0 0">기록이 지워져도 되돌릴 수 있게 자동으로 보관합니다 — 지우기 직전 · 매일 7일 · 중요한 기록이 갑자기 줄면 경고 · PC 폴더 파일 백업 · Google 일별 보관. 여기서 보관본을 열어 <b>항목별로 되돌릴</b> 수 있어요.</p>';
+      '<p class="hint" style="margin:6px 0 0">기록이 지워져도 되돌릴 수 있게 자동으로 보관합니다 — 지우기 직전 · 매일 7일 · 중요한 기록이 갑자기 줄면 경고 · PC 폴더 파일 백업 · Google 일별 보관 · GitHub 비공개 저장소(선택) · 폰 백업 파일 저장. 여기서 보관본을 열어 <b>항목별로 되돌릴</b> 수 있어요.</p>';
     tab.appendChild(s); $('sfOpen').onclick = open; s.querySelector('[data-sfhealth]').onclick = open; healthChip();
   }
 
@@ -489,7 +616,7 @@ const Safety = (() => {
     if (started) return; started = true;
     css(); guidePanel();
     const run = async () => { try { await dailyJob(false); } catch (e) { console.warn('안전 보관', e); } };
-    setTimeout(async () => { await run(); if (!(await index()).some(x => x.kind === 'daily') ) return; setTimeout(askFolderOnce, 4000); }, 6000);
+    setTimeout(async () => { await run(); if (!(await index()).some(x => x.kind === 'daily') ) return; setTimeout(askFolderOnce, 4000); setTimeout(askPhoneFileOnce, 4500); }, 6000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(run, 1500); });
     setInterval(() => { if (document.visibilityState === 'visible') run(); }, 30 * 60000);
     setTimeout(() => { healthChip(); healthWarn(); }, 9000);
@@ -497,5 +624,5 @@ const Safety = (() => {
 
   install();                        // 이 파일이 읽히는 순간부터 지켜보기 시작
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
-  return { open, init, quiet, loss, health, trend, chip: healthChip, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
+  return { open, init, quiet, loss, health, trend, chip: healthChip, _ghBackup: ghBackup, _ghList: async () => ghList(await ghCfg()), _ghLoad: ghLoad, _ghCheck: ghCheck, _phoneFile: phoneFile, _savesOf: savesOf, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
 })();
