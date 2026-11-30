@@ -379,7 +379,7 @@ const AutoSync = (() => {
     $('asGLogin').disabled = !fbOn();
     $('asOld').open = $('asOld').open || (md === 'github');
   }
-  function openModal() { const m = modal(); renderModal(); if (!fbOn() && !ready()) { $('asOld').open = true; $('asSetup').open = true; } m.hidden = false; }
+  function openModal() { const m = modal(); renderModal(); if (typeof Safety !== 'undefined' && Safety.chip) Safety.chip(); if (!fbOn() && !ready()) { $('asOld').open = true; $('asSetup').open = true; } m.hidden = false; }
 
   /* ── 휴대폰 연결 QR (주소 뒤 #sync=… 에 저장소·토큰을 담음. 주소의 # 뒤는 서버로 가지 않음) ── */
   let qrP = null;

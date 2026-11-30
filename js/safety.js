@@ -66,6 +66,16 @@ const Safety = (() => {
     return store;
   }
   const countsOf = (store) => { const o = {}; WATCH.forEach(k => { if (store[k] !== undefined) o[k] = cnt(store[k]); }); return o; };
+  /** 가져올 내용(inc)으로 바꾸면 줄어드는 중요 항목 목록. wipe=true 면 inc 에 없는 항목은 0개가 되는 것으로 봄 (vault.js 확인창이 사용) */
+  function loss(inc, wipe) {
+    const out = [];
+    WATCH.forEach(k => {
+      const cur = cnt(Store.get(k, undefined)); if (!cur) return;
+      const has = inc && inc[k] !== undefined; if (!has && !wipe) return;
+      const n = has ? cnt(inc[k]) : 0; if (n < cur) out.push({ k, name: nm(k), unit: unit(k), cur, n });
+    });
+    return out.sort((a, b) => (b.cur - b.n) - (a.cur - a.n));
+  }
 
   /* ═════════ 변경 기록 ═════════ */
   async function log(type, text, key) {
@@ -170,10 +180,11 @@ const Safety = (() => {
       const o = await opts();
       if (force || !(await index()).some(x => x.kind === 'daily' && x.day === today)) await addSnap(force ? 'manual' : 'daily', force ? '지금 보관(수동)' : '매일 자동 보관', store);
       if (o.file && (force || (await kvGet('fileDay', '')) !== today)) { const r = await fileBackup(false).catch(() => null); if (r === true) await kvSet('fileDay', today); }
-      if (o.cloud && (force || (await kvGet('cloudDay', '')) !== today)) { const r = await cloudBackup(store).catch(e => { console.warn('클라우드 보관', e); return null; }); if (r) await kvSet('cloudDay', today); }
+      if (o.cloud && (force || (await kvGet('cloudDay', '')) !== today)) { const r = await cloudBackup(store).catch(async e => { console.warn('클라우드 보관', e); await kvSet('errCloud', { t: Date.now(), msg: String((e && e.message) || e).slice(0, 120) }); log('info', `클라우드 보관 실패: ${(e && e.message) || e}`); return null; }); if (r) await kvSet('cloudDay', today); }
       await kvSet('baseScore', sc);
       await kvSet('lastDaily', Date.now());
-    } finally { busyDaily = false; }
+      await trendJob(store, today);
+    } finally { busyDaily = false; setTimeout(() => { healthChip(); healthWarn(); }, 300); }
   }
 
   /* ── ④ PC 폴더 파일 백업 (File System Access) ── */
@@ -197,6 +208,9 @@ const Safety = (() => {
   /** 오늘 백업 파일 저장. gesture=true(버튼 클릭)이면 권한을 물어볼 수 있음. 성공하면 true */
   async function fileBackup(gesture) {
     const h = await dirHandle(); if (!h) return false;
+    try { return await fileBackupIn(h, gesture); } catch (e) { await kvSet('errFile', { t: Date.now(), msg: String((e && e.message) || e).slice(0, 120) }); log('info', `폴더 백업 실패: ${(e && e.message) || e}`); throw e; }
+  }
+  async function fileBackupIn(h, gesture) {
     const p = await dirPerm(h, gesture);
     if (p !== 'granted') {
       if (!gesture && (await kvGet('permAsk', '')) !== day()) { await kvSet('permAsk', day()); banner('📁 오늘의 자동 백업을 저장하려면 폴더 접근을 한 번 허용해 주세요.', [['허용하고 저장', async () => { if (await fileBackup(true)) { await kvSet('fileDay', day()); toast('📁 오늘 백업을 폴더에 저장했습니다.'); } render(); }], ['나중에', null]]); }
@@ -208,7 +222,7 @@ const Safety = (() => {
     await w.write(new Blob([JSON.stringify(o)], { type: 'application/json' })); await w.close();
     const old = []; for await (const [n] of h.entries()) if (FILE_RE.test(n)) old.push(n);        // 오래된 자동 백업 정리 (이 이름 규칙의 파일만)
     old.sort().slice(0, Math.max(0, old.length - FILE_KEEP)).forEach(n => h.removeEntry(n).catch(() => {}));
-    await kvSet('lastFile', Date.now()); log('info', `폴더 백업 저장: ${name}`);
+    await kvSet('lastFile', Date.now()); await kvSet('errFile', null); log('info', `폴더 백업 저장: ${name}`);
     return true;
   }
 
@@ -239,6 +253,7 @@ const Safety = (() => {
     const peak = next.slice().sort((a, b) => b.score - a.score)[0];
     const keep = next.filter((x, i) => i < DAILY_KEEP || x === peak), drop = items.filter(x => !keep.some(k => k.day === x.day) || x.day === today);
     await FbSync.bkPut(u, today, z.t, keep, drop);
+    await kvSet('lastCloud', Date.now()); await kvSet('errCloud', null);
     log('info', `클라우드 보관 완료 (${today}, ${Math.round(z.t.length / 1024)}KB)`);
     return true;
   }
@@ -249,6 +264,85 @@ const Safety = (() => {
     const t = await FbSync.bkGet(u, dayId, it.len), obj = JSON.parse(await ungz(t, it.gz));
     if (!obj || !obj.store) throw new Error('보관본 형식이 다릅니다.');
     return obj.store;
+  }
+
+  /* ═════════ 백업 신호등 — 백업이 조용히 멈추지 않았는지 지켜봄 ═════════ */
+  const DAY_MS = 864e5, DOT = { ok: '🟢', warn: '🟡', bad: '🔴' }, RANK = { ok: 0, warn: 1, bad: 2 };
+  const agoText = (t) => { if (!t) return '아직 없음'; const d = Math.floor((Date.now() - t) / DAY_MS); return d <= 0 ? '오늘' : `${d}일 전`; };
+  /** 세 곳(이 브라우저·PC 폴더·Google 클라우드)의 최근 성공 시각으로 상태를 계산. level: ok(🟢) / warn(🟡) / bad(🔴) */
+  async function health() {
+    const [o, ld, lf, lc, cd, ef, ec, dn] = await Promise.all([opts(), kvGet('lastDaily', 0), kvGet('lastFile', 0), kvGet('lastCloud', 0), kvGet('cloudDay', ''), kvGet('errFile', null), kvGet('errCloud', null), kvGet('dirName', '')]);
+    const now = Date.now(), items = [];
+    const lcAt = lc || (/^\d{8}$/.test(cd) ? new Date(+cd.slice(0, 4), +cd.slice(4, 6) - 1, +cd.slice(6, 8), 12).getTime() : 0);
+    const timed = (key, name, t, err, okD, badD) => {
+      const age = t ? (now - t) / DAY_MS : null;
+      if (err && (!t || err.t > t)) return { key, name, level: 'bad', text: `마지막 시도가 실패했어요 (${err.msg || '원인 모름'}) · 마지막 성공 ${agoText(t)}` };
+      if (!t) return { key, name, level: 'warn', text: '아직 성공한 적이 없어요' };
+      if (age > badD) return { key, name, level: 'bad', text: `${agoText(t)} — 오래 멈춰 있어요`, stale: true };
+      if (age > okD) return { key, name, level: 'warn', text: `${agoText(t)} — 며칠째 저장이 안 됐어요`, stale: true };
+      return { key, name, level: 'ok', text: agoText(t) };
+    };
+    items.push(timed('browser', '이 브라우저 보관', ld, null, 2, 5));
+    if (fsOk()) {
+      const h = await dirHandle();
+      if (!h) items.push({ key: 'file', name: 'PC 폴더 백업', level: 'warn', text: '폴더를 아직 정하지 않았어요' });
+      else if (!o.file) items.push({ key: 'file', name: 'PC 폴더 백업', level: 'warn', text: '자동 저장이 꺼져 있어요' });
+      else {
+        const it = timed('file', 'PC 폴더 백업', lf, ef, 3, 7), perm = await dirPerm(h, false);
+        if (perm !== 'granted' && it.level === 'ok') { it.level = 'warn'; it.text += ' · 폴더 접근 허용이 필요해요'; }
+        else if (perm !== 'granted') it.text += ' · 폴더 접근 허용이 필요해요';
+        it.text = `${dn ? '“' + dn + '” ' : ''}${it.text}`; items.push(it);
+      }
+    }
+    if (!o.cloud) items.push({ key: 'cloud', name: 'Google 클라우드 보관', level: 'warn', text: '자동 보관이 꺼져 있어요' });
+    else {
+      const it = timed('cloud', 'Google 클라우드 보관', lcAt, ec, 3, 7), logged = typeof FbSync !== 'undefined' && FbSync.configured && FbSync.configured() && FbSync.current && FbSync.current();
+      if (!logged && it.level !== 'bad') { if (it.level === 'ok') it.level = 'warn'; it.text += ' · Google 로그인이 필요해요'; }
+      items.push(it);
+    }
+    const level = items.reduce((m, x) => (RANK[x.level] > RANK[m] ? x.level : m), 'ok');
+    return { level, dot: DOT[level], items, label: level === 'ok' ? '백업 정상' : level === 'warn' ? '백업 점검 필요' : '백업 멈춤' };
+  }
+  const chipHtml = (h) => `<span class="sf-chip sf-${h.level}">${h.dot} ${h.label}</span>`;
+  async function healthChip() {
+    try {
+      const h = await health();
+      document.querySelectorAll('[data-sfhealth]').forEach(el => { el.innerHTML = chipHtml(h); });
+      const b = $('asSafe'); if (b) b.textContent = `${h.dot} 안전 보관 (지워진 기록 되돌리기)`;
+    } catch (e) { /* 무시 */ }
+  }
+  /** 멈췄거나 며칠째 안 되는 곳이 있으면 하루 한 번 알림 */
+  async function healthWarn() {
+    try {
+      const h = await health(), today = day(), bad = h.items.filter(x => x.level === 'bad' || (x.level === 'warn' && x.stale));
+      if (!bad.length || (await kvGet('warnDay', '')) === today || $('sfBanner')) return;
+      await kvSet('warnDay', today);
+      banner(`⚠ <b>백업이 멈춘 곳이 있어요.</b><br>${bad.map(x => `<span class="sfsub">· ${esc(x.name)}: ${esc(x.text)}</span>`).join('<br>')}`, [['확인하기', () => open()], ['닫기', null]]);
+    } catch (e) { /* 무시 */ }
+  }
+
+  /* ═════════ 서서히 줄어드는 감소 알림 (어제 대비) ═════════ */
+  /** 오늘 이전의 매일 보관본과 지금을 견줌. 기준: 바로 전 보관일 + 그동안 가장 많았을 때 */
+  async function trend(store) {
+    const today = day(), cur = countsOf(store || gather());
+    const prev = (await index()).filter(x => x.kind === 'daily' && x.counts && x.day !== today && day(x.t) !== today).sort((a, b) => b.t - a.t);
+    if (!prev.length) return { rows: [], baseT: 0 };
+    const last = prev[0], keys = new Set([...WATCH].filter(k => cur[k] != null || last.counts[k] != null)), rows = [];
+    keys.forEach(k => {
+      const c = cur[k] || 0, b = last.counts[k] || 0, peak = Math.max(...prev.map(x => x.counts[k] || 0));
+      const dayDown = b - c >= 5 && (b - c) / b >= 0.1, peakDown = peak - c >= 10 && c <= peak * 0.8;
+      rows.push({ k, name: nm(k), unit: unit(k), cur: c, base: b, peak, alert: dayDown || peakDown, dayDown, peakDown });
+    });
+    return { rows: rows.filter(r => r.cur !== r.base || r.alert).sort((a, b) => (b.base - b.cur) - (a.base - a.cur)), baseT: last.t };
+  }
+  async function trendJob(store, today) {
+    if ((await kvGet('trendDay', '')) === today) return;
+    await kvSet('trendDay', today);
+    const { rows } = await trend(store), hit = rows.filter(r => r.alert);
+    if (!hit.length) return;
+    const txt = hit.slice(0, 6).map(r => `${r.name} ${r.dayDown ? r.base : r.peak}${r.unit} → ${r.cur}${r.unit}`).join(', ');
+    log('drop', `서서히 줄어듦: ${txt}`);
+    if (!$('sfBanner')) banner(`⚠ 어제보다 줄어든 기록이 있어요.<br><span class="sfsub">${hit.slice(0, 4).map(r => `${esc(r.name)} ${r.dayDown ? r.base : r.peak}${r.unit} → ${r.cur}${r.unit}`).join('<br>')}${hit.length > 4 ? `<br>외 ${hit.length - 4}가지` : ''}</span>`, [['표 보기', () => open()], ['괜찮아요', null]]);
   }
 
   /* ═════════ 화면: 🛟 안전 보관 창 ═════════ */
@@ -267,6 +361,11 @@ const Safety = (() => {
 #sfModal td.n,#sfModal th.n{text-align:right;font-variant-numeric:tabular-nums}
 #sfModal .sfrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
 #sfModal .down{color:#f87171;font-weight:700}
+.sf-chip{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12.5px;font-weight:700;border:1px solid var(--line)}
+.sf-chip.sf-ok{background:rgba(34,197,94,.14);color:#16a34a;border-color:rgba(34,197,94,.45)}
+.sf-chip.sf-warn{background:rgba(234,179,8,.16);color:#a16207;border-color:rgba(234,179,8,.55)}
+.sf-chip.sf-bad{background:rgba(239,68,68,.16);color:#dc2626;border-color:rgba(239,68,68,.55)}
+#sfModal .hl{background:rgba(239,68,68,.08)}
 `;
     document.head.appendChild(s);
   }
@@ -284,12 +383,18 @@ const Safety = (() => {
     if (view) return renderView(m);
     const [idx, lg, o, dn, lf, ld, lc] = await Promise.all([index(), logs(), opts(), kvGet('dirName', ''), kvGet('lastFile', 0), kvGet('lastDaily', 0), kvGet('cloudDay', '')]);
     const h = await dirHandle(), perm = h ? await dirPerm(h, false) : 'none';
-    const cur = countsOf(gather());
+    const cur = countsOf(gather()), hl = await health(), tr = await trend();
     const snapRows = (list) => list.map(x => `<tr><td>${esc(when(x.t))}</td><td>${esc(x.label)}</td><td class="n">${x.counts && x.counts['apt.land.v1'] != null ? '랜드마크 ' + x.counts['apt.land.v1'] : ''}${x.counts && x.counts['apt.tracking.v1'] != null ? ' · 트래킹 ' + x.counts['apt.tracking.v1'] : ''}</td><td><button class="mini" data-open-local="${esc(x.id)}">열기</button></td></tr>`).join('');
     const ev = idx.filter(x => x.kind !== 'daily'), dl = idx.filter(x => x.kind === 'daily');
     m.innerHTML = `<div class="modalbox sfbox">
       <div class="bar"><strong>🛟 안전 보관</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:6px 0">기록이 지워져도 되돌릴 수 있게 여러 겹으로 보관합니다. 마지막 자동 보관: <b>${ld ? esc(when(ld)) : '아직 없음'}</b> · 지금 랜드마크 <b>${cur['apt.land.v1'] ?? 0}</b>개 · 트래킹 <b>${cur['apt.tracking.v1'] ?? 0}</b>개</p>
+      <div class="sfsec"><b>🚦 백업 신호등</b> ${chipHtml(hl)} <span class="hint" style="margin:0">— 3일 넘게 저장이 안 되거나 실패하면 알려요</span>
+        <table>${hl.items.map(x => `<tr><td>${DOT[x.level]}</td><td>${esc(x.name)}</td><td>${esc(x.text)}</td></tr>`).join('')}</table>
+      </div>
+      <div class="sfsec"><b>📉 어제 대비 변화</b> <span class="hint" style="margin:0">— ${tr.baseT ? esc(when(tr.baseT)) + ' 보관본과 지금을 견줬어요 (줄어든 칸은 빨강)' : '비교할 이전 보관일이 아직 없어요. 내일부터 보여요.'}</span>
+        ${tr.baseT ? (tr.rows.length ? `<table><tr><th>항목</th><th class="n">이전</th><th class="n">지금</th><th class="n">변화</th><th class="n">최근 최고</th></tr>${tr.rows.slice(0, 15).map(r => `<tr class="${r.alert ? 'hl' : ''}"><td>${esc(r.name)}</td><td class="n">${r.base}</td><td class="n">${r.cur}</td><td class="n ${r.cur < r.base ? 'down' : ''}">${r.cur - r.base > 0 ? '+' : ''}${r.cur - r.base}</td><td class="n">${r.peak}</td></tr>`).join('')}</table>` : '<p class="hint" style="margin:6px 0 0">줄어든 항목이 없어요. 👍</p>') : ''}
+      </div>
       <div class="sfrow"><button class="primary" data-now>지금 보관하기</button><span class="hint" style="margin:0">(오늘 자동 보관과 별개로, 지금 상태를 기준으로 다시 저장 — 폴더·클라우드에도 올림)</span></div>
 
       <div class="sfsec"><b>① 이 브라우저 안 보관본</b> <span class="hint" style="margin:0">— 매일 자동 ${DAILY_KEEP}일 + 가장 기록이 많았던 날 / 지우기 직전·급감 때 자동</span>
@@ -368,9 +473,9 @@ const Safety = (() => {
   function guidePanel() {
     const tab = $('tab-guide'); if (!tab || $('sfGuide')) return;
     const s = document.createElement('section'); s.className = 'panel'; s.id = 'sfGuide';
-    s.innerHTML = '<div class="bar"><strong>🛟 안전 보관</strong><span class="grow"></span><button id="sfOpen" class="primary">열기</button></div>' +
+    s.innerHTML = '<div class="bar"><strong>🛟 안전 보관</strong> <span data-sfhealth style="margin-left:8px"></span><span class="grow"></span><button id="sfOpen" class="primary">열기</button></div>' +
       '<p class="hint" style="margin:6px 0 0">기록이 지워져도 되돌릴 수 있게 자동으로 보관합니다 — 지우기 직전 · 매일 7일 · 중요한 기록이 갑자기 줄면 경고 · PC 폴더 파일 백업 · Google 일별 보관. 여기서 보관본을 열어 <b>항목별로 되돌릴</b> 수 있어요.</p>';
-    tab.appendChild(s); $('sfOpen').onclick = open;
+    tab.appendChild(s); $('sfOpen').onclick = open; s.querySelector('[data-sfhealth]').onclick = open; healthChip();
   }
 
   /* ═════════ 시작 ═════════ */
@@ -387,9 +492,10 @@ const Safety = (() => {
     setTimeout(async () => { await run(); if (!(await index()).some(x => x.kind === 'daily') ) return; setTimeout(askFolderOnce, 4000); }, 6000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(run, 1500); });
     setInterval(() => { if (document.visibilityState === 'visible') run(); }, 30 * 60000);
+    setTimeout(() => { healthChip(); healthWarn(); }, 9000);
   }
 
   install();                        // 이 파일이 읽히는 순간부터 지켜보기 시작
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
-  return { open, init, quiet, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
+  return { open, init, quiet, loss, health, trend, chip: healthChip, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
 })();

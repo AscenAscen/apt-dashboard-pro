@@ -39,7 +39,26 @@ const Vault = (() => {
     if (typeof Survey !== 'undefined') Survey.open();
     return n;
   }
-  const askMerge = () => confirm('지금 기록과 합칠까요?\n\n[확인] 합치기 — 양쪽 기록을 모두 살립니다. 같은 칸이 겹치면 가져온 값을 씁니다.\n[취소] 바꾸기 — 지금 기록을 지우고 가져온 것으로 바꿉니다.');
+  /** 가져올 내용(obj)을 지금 기록과 견줘, '바꾸기'를 하면 줄어드는 항목 목록 (Safety 가 없으면 빈 목록) */
+  function lossOf(obj) {
+    try {
+      if (typeof Safety === 'undefined' || !Safety.loss || !obj) return [];
+      if (obj.type === 'apt-full') return Safety.loss(obj.store || {}, true);
+      const s = { 'apt.tracking.v1': obj.items, 'apt.folders.v1': obj.folders, 'apt.trkMonths.v1': obj.months, 'apt.survey.v1': obj.survey };
+      Object.assign(s, obj.extra || (obj.grouping ? { 'apt.grouping.v1': obj.grouping } : {}));
+      Object.keys(s).forEach(k => { if (s[k] === undefined) delete s[k]; });
+      return Safety.loss(s, false);
+    } catch (e) { return []; }
+  }
+  /** 합칠지 물음. 돌려주는 값: true=합치기, false=바꾸기(지금 기록 지움), null=아무것도 안 함.
+   *  [취소]를 눌러도 바로 지워지지 않고, 무엇이 사라지는지 보여 준 뒤 한 번 더 확인함 */
+  function askMerge(obj) {
+    if (confirm('지금 기록과 합칠까요? (추천)\n\n[확인] 합치기 — 지금 기록은 그대로 두고, 가져온 기록을 더합니다. 같은 칸이 겹치면 가져온 값을 씁니다.\n[취소] 합치지 않음 — 다음 창에서 "바꾸기"(지금 기록을 지우고 교체) 또는 "그만두기"를 고릅니다.')) return true;
+    const loss = lossOf(obj);
+    const list = loss.length ? '\n\n⚠ 바꾸면 이렇게 줄어듭니다:\n' + loss.slice(0, 8).map(r => `  · ${r.name} ${r.cur}${r.unit} → ${r.n}${r.unit}`).join('\n') + (loss.length > 8 ? `\n  · 그 밖에 ${loss.length - 8}가지 더` : '') : '\n\n(줄어드는 중요 기록은 없습니다.)';
+    const ok = confirm('정말 "바꾸기"를 할까요?\n지금 기록을 지우고, 가져온 것으로 교체합니다.' + list + '\n\n[확인] 바꾸기  /  [취소] 아무것도 하지 않고 돌아가기\n(바꾸기 직전 상태는 🛟 안전 보관에 자동으로 남깁니다)');
+    return ok ? false : null;
+  }
   const hasData = () => Tracking.all().length + Tracking.allRecords().length > 0;
 
   const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
@@ -104,7 +123,8 @@ const Vault = (() => {
       const obj = JSON.parse(await file.text());
       if (obj.type !== 'apt-full') throw new Error('x');
       const has = Store.keys().some(k => !FULL_SKIP.has(k));
-      const merge = has ? askMerge() : false;
+      const merge = has ? askMerge(obj) : false;
+      if (merge === null) return U.toast('취소했습니다. 아무것도 바뀌지 않았습니다.');
       const n = await applyFull(obj, merge);
       U.toast(`전체 백업을 불러왔습니다. (저장 항목 ${n}개) 화면을 새로 고칩니다.`);
       setTimeout(() => location.reload(), 900);
@@ -146,7 +166,8 @@ const Vault = (() => {
   async function applyCode() {
     try {
       const obj = await fromCode($('codeText').value);
-      const merge = hasData() ? askMerge() : false;
+      const merge = hasData() ? askMerge(obj) : false;
+      if (merge === null) return U.toast('취소했습니다. 아무것도 바뀌지 않았습니다.');
       const n = apply(obj, merge);
       $('codeModal').hidden = true;
       U.toast(`가져왔습니다. (시세트래킹 단지 ${n}개)`);
@@ -167,7 +188,9 @@ const Vault = (() => {
     if (!file) return;
     try {
       const obj = JSON.parse(await file.text());
-      const n = apply(obj, hasData() ? askMerge() : false);
+      const merge = hasData() ? askMerge(obj) : false;
+      if (merge === null) return U.toast('취소했습니다. 아무것도 바뀌지 않았습니다.');
+      const n = apply(obj, merge);
       U.toast(`백업을 불러왔습니다. (시세트래킹 단지 ${n}개)`);
     } catch (err) { console.error(err); U.toast('백업 파일을 읽을 수 없습니다.'); }
   }
