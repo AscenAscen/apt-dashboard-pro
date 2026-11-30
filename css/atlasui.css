@@ -651,3 +651,55 @@ body.aui #auiSheet .aui-seg button.on { background: var(--aui-grad); color: var(
 .aui-qr { min-width: 0; box-sizing: border-box; }
 body.aui #tab-today button.aui-qr, body.aui #auiSheet button.aui-qr, body.aui #tab-today button.aui-qb { white-space: normal; }
 .aui-qr *, .aui-qb * { white-space: normal; }
+
+/* ── 5차: 조건별 거래 조회 — 억대별 건수(글자) · 거래 내역 ── */
+.aui-qks { display: flex; flex-direction: column; }
+.aui-qk, body.aui #tab-today button.aui-qk { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 2px; border: 0; border-top: 1px solid var(--aui-line); border-radius: 0; background: none; color: var(--text); text-align: left; font-weight: 400; letter-spacing: normal; white-space: normal; flex: none; box-sizing: border-box; }
+.aui-qks > .aui-qk:first-child { border-top: 0; }
+.aui-ql { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 800; }
+.aui-qn { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.aui-qn b { font-size: 15px; font-weight: 800; }
+.aui-qn small { font-size: 11.5px; color: var(--sub); min-width: 38px; text-align: right; }
+.aui-qk svg { flex: none; color: var(--sub); }
+.aui-qp { flex: none; align-self: center; max-width: 36%; text-align: right; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.3; }
+#auiQL .aui-sw { margin: 2px 0 6px; }
+#auiQL .aui-qrs { margin-bottom: 8px; }
+body.aui #auiSheet button.aui-qr { align-items: center; }
+
+/* 한 화면에 들어오게: 억대 목록 2열 · 여백 줄임 */
+.aui-qcm { gap: 6px; padding: 12px 12px 8px; }
+.aui-qcm .aui-qst { font-size: 13.5px; line-height: 1.4; }
+.aui-qcm .aui-qs { font-size: 11.5px; line-height: 1.35; }
+.aui-qcm .aui-sw { margin: 0; }
+body.aui #tab-today .aui-qcm .aui-seg button { min-height: 32px; padding: 0 4px; font-size: 12.5px; }
+.aui-qcm .aui-qks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.aui-qcm .aui-qk, body.aui #tab-today .aui-qcm .aui-qk { min-height: 38px; padding: 4px 10px; border: 1px solid var(--aui-line); border-radius: 11px; background: var(--aui-soft); gap: 6px; justify-content: space-between; }
+.aui-qcm .aui-qks > .aui-qk:first-child { border-top: 1px solid var(--aui-line); }
+.aui-qcm .aui-ql { flex: none; font-size: 13.5px; }
+.aui-qcm .aui-qn b { font-size: 13.5px; }
+.aui-qcm .aui-qf small { font-size: 11px; }
+
+/* 간격·가격 구간 줄 */
+.aui-qlr { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.aui-qlr > span:first-child { flex: none; width: 28px; font-size: 12px; font-weight: 800; color: var(--sub); }
+.aui-qlr .aui-seg { flex: 1; min-width: 0; }
+body.aui #tab-today .aui-qlr .aui-seg button { min-height: 32px; padding: 0 2px; font-size: 12.5px; }
+.aui-qlr i { flex: none; font-style: normal; color: var(--sub); }
+body.aui #tab-today .aui-qlr select { flex: 1; min-width: 0; height: 34px; padding: 0 6px; border: 1px solid var(--aui-line); border-radius: 10px; background: var(--aui-soft); color: var(--text); font-size: 13px; font-weight: 700; }
+
+/* 가로 막대 (건수 그래프) */
+.aui-qg { display: flex; flex-direction: column; gap: 3px; margin: 2px 0 4px; }
+.aui-qgr { display: grid; grid-template-columns: 58px 1fr 44px; align-items: center; gap: 8px; min-height: 20px; font-size: 12.5px; }
+.aui-qgr > span { font-weight: 700; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.aui-qgr > i { position: relative; display: block; height: 12px; border-radius: 6px; background: var(--aui-soft); overflow: hidden; }
+.aui-qgr > i > u { display: block; height: 100%; min-width: 2px; border-radius: 6px; background: var(--accent); text-decoration: none; }
+.aui-qgr > i.cut::after { content: '▶'; position: absolute; right: 3px; top: -1px; font-size: 9px; line-height: 12px; color: var(--bg, #000); }
+.aui-qgr > b { text-align: right; font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.aui-qcm .aui-qk, body.aui #tab-today .aui-qcm .aui-qk { min-height: 34px; padding: 3px 10px; }
+body.aui #tab-today .aui-qlr select { height: 34px; min-height: 34px; max-height: 34px; line-height: 1.2; }
+body.aui #tab-today .aui-qlr .aui-seg { height: 34px; min-height: 0; }
+.aui-qgr { min-height: 18px; }
+.aui-qg { gap: 2px; }
+.aui-qlr .aui-seg { display: flex; }
+.aui-qlr .aui-seg button { flex: 1 1 0; }
+body.aui #tab-today .aui-qlr .aui-seg button { padding: 0 2px; }

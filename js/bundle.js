@@ -21398,19 +21398,19 @@ const AtlasUI = (() => {
   const inYm = (s) => { const m = /^(\d{4})-(\d{2})$/.exec(s || ''); return m ? +m[1] * 100 + +m[2] : 0; };
   const qMd = (d) => `${Math.floor(d / 100) % 100}.${d % 100}`;
   const qAgo = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
-  const qDef = () => ({ regs: [], from: ymAdd(qNow(), -6), to: ymAdd(qNow(), -1), lo: 0, hi: 0, g: 'all', kind: 'sale', nd: 1 });
+  const qDef = () => ({ regs: [], from: ymAdd(qNow(), -6), to: ymAdd(qNow(), -1), lo: 0, hi: 0, iv: 1, g: 'all', kind: 'sale', nd: 1 });
   function qNorm(o) {
     const d = qDef(); o = o && typeof o === 'object' ? o : {};
     const rs = (Array.isArray(o.regs) ? o.regs : []).map(String).filter((c, i, a) => /^\d{5}$/.test(c) && a.indexOf(c) === i).slice(0, 3), now = qNow();
     let from = +o.from || d.from, to = +o.to || d.to, lo = Math.min(60, Math.max(0, Math.floor(+o.lo) || 0)), hi = Math.min(60, Math.max(0, Math.floor(+o.hi) || 0));
     if (to > now) to = now; if (from > to) from = to; if (ymSpan(from, to) > 24) from = ymAdd(to, -23);
-    if (lo && hi && lo > hi) { const x = lo; lo = hi; hi = x; }
-    return { regs: rs, from, to, lo, hi, g: ['all', '59', '74', '84'].includes(o.g) ? o.g : 'all', kind: o.kind === 'rent' ? 'rent' : 'sale', nd: o.nd === 0 ? 0 : 1 };
+    if (hi && hi <= lo) hi = 0;
+    return { regs: rs, from, to, lo, hi, iv: [1, 2, 3, 5, 10].includes(+o.iv) ? +o.iv : 1, g: ['all', '59', '74', '84'].includes(o.g) ? o.g : 'all', kind: o.kind === 'rent' ? 'rent' : 'sale', nd: o.nd === 0 ? 0 : 1 };
   }
   const rgNorm = (o) => { o = o && typeof o === 'object' ? o : {}; return { code: /^\d{5}$/.test(String(o.code || '')) ? String(o.code) : '', g: ['all', '59', '74', '84'].includes(o.g) ? o.g : '84', days: [30, 90, 180].includes(+o.days) ? +o.days : 30 }; };
   const Q = () => st.q || (st.q = qNorm(null));
   const RG = () => st.rg || (st.rg = rgNorm(null));
-  let regP = null, regBy = new Map(), regAsk = false, qBusy = false, qMsg = '', qMore = false, rgBusy = false, rgMsg = '', rgMore = false;
+  let regP = null, regBy = new Map(), regAsk = false, qBusy = false, qMsg = '', rgBusy = false, rgMsg = '', rgMore = false;
   const regNames = new Map();
   const regs = () => regP || (regP = Data.regions().then(l => ({ list: l, by: new Map(l.map(r => [r[0], r])) })));
   const regLbl = (r) => { const [si, gu] = U.siGu(r[1], r[2]); return [si, gu].filter(Boolean).join(' '); };
@@ -21420,78 +21420,85 @@ const AtlasUI = (() => {
   }
   const cxOf = (code, key) => { const p = Data.parseKey(key), r = regBy.get(code); return { code, key, name: p.name, sido: r ? r[1] : '', sgg: r ? r[2] : '', dong: p.dong, jibun: p.jibun }; };
   function openCx(code, key) { go('home'); setTimeout(() => { try { Search.openComplex(cxOf(code, key)); } catch (x) { /* 무시 */ } }, 250); }
-  const qPrice = (q) => (!q.lo && !q.hi ? '가격 전체' : q.lo && q.hi ? (q.lo === q.hi ? `${q.lo}억대` : `${q.lo}~${q.hi}억대`) : q.lo ? `${q.lo}억대 이상` : `${q.hi}억대 이하`);
-  const qSig = (q) => [q.regs.join(','), q.from, q.to, q.lo, q.hi, q.g, q.kind, q.nd].join('|');
+  const qSig = (q) => [q.regs.join(','), q.from, q.to, q.g, q.kind, q.nd].join('|');                 // 가격 구간·간격은 파일을 다시 읽지 않고 바로 바꿔요
   const rgSig = () => { const r = RG(); return `${r.code}|${r.g}|${r.days}`; };
 
-  /* ── 막대 그림 ── */
-  function colsSvg(rows) {                                                         // 세로 막대 (달별 건수) — 24개월까지 한 줄에 들어가게
-    const W = 320, H = 104, top = 14, bot = 14, n = rows.length, bw = W / n, mx = Math.max(1, ...rows.map(r => r[1])), many = n > 12;
-    const bars = rows.map((r, i) => {
-      const h = Math.round((H - top - bot) * r[1] / mx), x = i * bw + bw * 0.16, w = bw * 0.68, y = H - bot - h, cx = (x + w / 2).toFixed(1), isTop = r[1] === mx && r[1] > 0;
-      return `<rect class="${isTop ? 'top' : ''}" x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${r[1] ? Math.max(h, 2) : 0}" rx="3"/>` +
-        ((!many || isTop) && r[1] ? `<text class="v" x="${cx}" y="${y - 3}" text-anchor="middle">${r[1]}</text>` : '') +
-        (!many || i % 3 === 0 || (i === n - 1 && (n - 1) % 3 === 2) ? `<text class="l" x="${cx}" y="${H - 2}" text-anchor="middle">${esc(r[0])}</text>` : '');
-    }).join('');
-    return `<svg class="aui-qcols" viewBox="0 0 ${W} ${H}" role="img" aria-label="달별 거래 건수">${bars}</svg>`;
-  }
+  /* ── 막대 그림 (지역 분석 카드용) ── */
   const hbars = (rows, attr) => { const mx = Math.max(1, ...rows.map(r => r[1])); return `<div class="aui-qbs">${rows.map(([lb, n, k]) => { const w = Math.round(n / mx * 100), inner = `<span>${esc(lb)}</span><i><u style="width:${w}%"></u></i><b>${n}</b>`; return attr ? `<button type="button" class="aui-qb" ${attr}="${k}">${inner}</button>` : `<div class="aui-qb">${inner}</div>`; }).join('')}</div>`; };
-  const tableOf = (rows, unit) => `<details class="aui-qd"><summary>표로 보기</summary><table>${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${r[1]}${unit}</td></tr>`).join('')}</table></details>`;
   const crow = (cls, i, attr, x, sub) => { const p = Data.parseKey(x[0]); return `<button type="button" class="aui-qr" ${attr}="${i}"><span class="aui-rn">${i + 1}</span><span class="aui-qt"><b>${esc(p.name)}${x[1] ? ` <em>${esc(x[1])}㎡</em>` : ''}</b><small>${esc(p.dong)} · ${sub}</small></span></button>`; };
 
-  /* ── ① 조건별 거래 조회 ── */
+  /* ── ① 조건별 거래 조회 ──
+     기간·지역·평형을 정하면 "억대별로 몇 건인지"를 글자로만 보여 줘요. */
+  const qBandTxt = (b) => (b <= 0 ? '1억 미만' : b >= 20 ? '20억 이상' : `${b}억대`);
+  let qLast = null;
+  const qGet = (q) => { const c = qLast && qLast.sig === qSig(q) ? qLast : lsGet(QKEY, null); return c && c.v === 4 && c.sig === qSig(q) ? c : null; };
   async function qRun() {
     const q = Q(); if (!q.regs.length || qBusy) return; qBusy = true; qMsg = ''; renderToday();
     try {
-      const y0 = Math.floor(q.from / 100), y1 = Math.floor(q.to / 100), lo = q.lo ? q.lo * 10000 : 0, hi = q.hi ? (q.hi + 1) * 10000 : 0, gr = q.g === 'all' ? null : PYG.find(p => p[0] === q.g);
-      const mon = new Map(), band = new Map(), cx = new Map(); let n = 0, sum = 0, mx = 0, mn = Infinity;
+      const y0 = Math.floor(q.from / 100), y1 = Math.floor(q.to / 100), gr = q.g === 'all' ? null : PYG.find(p => p[0] === q.g);
+      const cnt = new Map();
       for (const code of q.regs) {
         const data = await Data.loadYears(code, y0, y1);
         Data.eachTrade(data[q.kind], null, (key, t) => {
           const ym = Math.floor(t.d / 100); if (ym < q.from || ym > q.to) return;
           if (q.nd && t.direct) return; if (gr && (t.g < gr[1] || t.g > gr[2])) return;
-          if (lo && t.price < lo) return; if (hi && t.price >= hi) return;
-          n++; sum += t.price; if (t.price > mx) mx = t.price; if (t.price < mn) mn = t.price;
-          mon.set(ym, (mon.get(ym) || 0) + 1); const b = Math.floor(t.price / 10000); band.set(b, (band.get(b) || 0) + 1);
-          const id = code + '|' + key; let c = cx.get(id); if (!c) cx.set(id, c = { c: code, k: key, n: 0, d: 0, p: 0, g: 0, mx: 0 });
-          c.n++; if (t.price > c.mx) c.mx = t.price; if (t.d >= c.d) { c.d = t.d; c.p = t.price; c.g = t.g; }
+          const b = Math.min(60, Math.floor(t.price / 10000)); let o = cnt.get(b); if (!o) cnt.set(b, o = [b, 0, 0, Infinity, 0]);
+          o[1]++; o[2] += t.price; if (t.price < o[3]) o[3] = t.price; if (t.price > o[4]) o[4] = t.price;
         });
       }
-      const months = []; for (let m = q.from; m <= q.to; m = ymAdd(m, 1)) months.push([m, mon.get(m) || 0]);
-      lsPut(QKEY, { sig: qSig(q), t: Date.now(), res: { n, avg: n ? Math.round(sum / n) : 0, mx: n ? mx : 0, mn: n ? mn : 0, months, bands: [...band.entries()].sort((a, b) => a[0] - b[0]), cn: cx.size,
-        top: [...cx.values()].sort((a, b) => b.n - a.n || b.p - a.p).slice(0, 30) } });
+      const bands = [...cnt.values()].sort((x, y) => x[0] - y[0]);
+      qLast = { v: 4, sig: qSig(q), t: Date.now(), res: { bands } };
+      lsPut(QKEY, qLast);
     } catch (e) { qMsg = '불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.'; }
     qBusy = false; renderToday();
+  }
+  const QLO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50], QHI = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 60], QIV = [1, 2, 3, 5, 10];
+  const qRange = (q) => (q.lo && q.hi ? `${q.lo}~${q.hi}억` : q.lo ? `${q.lo}억 이상` : q.hi ? `${q.hi}억 미만` : '가격 전체');
+  /* 1억 단위로 저장해 둔 건수를 고른 간격으로 다시 묶어요 (파일을 다시 읽지 않아요). 줄이 10개를 넘으면 간격을 자동으로 올려요. */
+  function qGroup(r, q) {
+    const base = q.lo || 0, top = q.hi ? 0 : base + 20, src = r.bands.filter(x => x[0] >= base && (!q.hi || x[0] < q.hi));
+    const run = (iv) => {
+      const tq = top ? base + Math.ceil((top - base) / iv) * iv : 0, m = new Map();
+      src.forEach(([b, n]) => { let s = base + Math.floor((b - base) / iv) * iv; if (tq && s >= tq) s = tq; const o = m.get(s) || m.set(s, { s, n: 0 }).get(s); o.n += n; });
+      return { tq, rows: [...m.values()].sort((a, b) => a.s - b.s) };
+    };
+    let iv = q.iv, g = run(iv); const opt = [1, 2, 3, 5, 10, 20].filter(x => x >= q.iv);
+    for (const x of opt) { iv = x; g = run(x); if (g.rows.length <= 10) break; }
+    const lab = (o) => { if (g.tq && o.s === g.tq) return `${g.tq}억 이상`; const e = Math.min(o.s + iv, q.hi || 1e9); return iv === 1 ? (o.s === 0 ? '1억 미만' : `${o.s}억대`) : o.s === 0 ? `${e}억 미만` : `${o.s}~${e}억`; };
+    let n = 0, sum = 0, mn = Infinity, mx = 0; src.forEach(x => { n += x[1]; sum += x[2]; if (x[3] < mn) mn = x[3]; if (x[4] > mx) mx = x[4]; });
+    return { rows: g.rows.map(o => [lab(o), o.n, !!(g.tq && o.s === g.tq)]), n, avg: n ? Math.round(sum / n) : 0, mn: n ? mn : 0, mx, iv, bumped: iv !== q.iv };
   }
   function qCard() {
     regFill();
     const q = Q(), head = '<div class="aui-fh"><b>조건별 거래 조회</b><button type="button" class="aui-mini" data-q-edit>조건 변경</button></div>';
-    if (!q.regs.length) return `<section class="aui-card aui-qc">${head}<p class="aui-fn">지역·기간·가격·평형을 정하면, 그 조건의 거래를 달별 막대와 단지 목록으로 보여 드려요.</p><button type="button" class="aui-mini on" data-q-edit>조건 정하기</button></section>`;
-    const sum = `${q.regs.map(c => regNames.get(c) || c).join('·')} · ${ymTxt(q.from)}~${ymTxt(q.to)} · ${qPrice(q)} · ${q.g === 'all' ? '평형 전체' : q.g + '㎡'} · ${q.kind === 'rent' ? '전세' : '매매'}${q.nd ? '' : ' · 직거래 포함'}`;
-    const c = lsGet(QKEY, null), ok = c && c.sig === qSig(q) ? c : null, sm = `<div class="aui-qs">${esc(sum)}</div>`;
-    if (qBusy) return `<section class="aui-card aui-qc">${head}${sm}<p class="aui-fn">실거래 파일을 읽는 중이에요… (처음엔 조금 걸려요)</p></section>`;
-    if (!ok) return `<section class="aui-card aui-qc">${head}${sm}${qMsg ? `<p class="aui-fn">${qMsg}</p>` : ''}<button type="button" class="aui-mini on" data-q-run>조회</button><small class="aui-fn">누를 때만 불러와요.</small></section>`;
-    const r = ok.res, byBand = !q.lo && !q.hi, noteNow = q.to >= qNow() ? '<small class="aui-fn">이번 달은 신고가 아직 덜 들어와 있어서 건수가 적을 수 있어요.</small>' : '';
-    if (!r.n) return `<section class="aui-card aui-qc">${head}${sm}<p class="aui-fn">조건에 맞는 거래가 없어요. 가격이나 평형을 넓혀 보세요.</p>${noteNow}<div class="aui-qf"><small>${qAgo(ok.t)} 조회</small><button type="button" data-q-run>다시 조회</button></div></section>`;
-    const span = ymSpan(q.from, q.to), mrows = r.months.map(([m, n]) => [span <= 12 ? `${m % 100}월` : ymTxt(m), n]), brows = []; let big = 0; r.bands.forEach(([b, n]) => { if (b >= 20) big += n; else brows.push([b === 0 ? '1억 미만' : `${b}억대`, n]); }); if (big) brows.push(['20억 이상', big]);   // 20억 넘는 가격대는 한 줄로 묶어 길어지지 않게
-    const chart = byBand ? hbars(brows) + tableOf(brows, '건') : colsSvg(mrows) + tableOf(mrows, '건');
-    const show = qMore ? 15 : 3, list = r.top.slice(0, show).map((x, i) => crow('q', i, 'data-qcx', [x.k, x.g], `${x.n}건 · 최근 ${eok(x.p)}${q.regs.length > 1 ? ' · ' + esc(regNames.get(x.c) || '') : ''} · 최고 ${eok(x.mx)}`)).join('');
-    return `<section class="aui-card aui-qc">${head}${sm}<p class="aui-qst">총 <b>${r.n.toLocaleString()}건</b> · 평균 <b>${eok(r.avg)}</b><br><span class="aui-sm">최저 ${eok(r.mn)} ~ 최고 ${eok(r.mx)}</span></p>` +
-      `<div class="aui-qh">${byBand ? '가격대별 거래 건수' : '달별 거래 건수'}</div>${chart}<div class="aui-qh">많이 거래된 단지 <small>(${r.cn.toLocaleString()}곳 중)</small></div><div class="aui-qrs">${list}</div>` +
-      (r.top.length > 3 ? `<button type="button" class="aui-mini" data-q-more>${qMore ? '접기' : '더 보기'}</button>` : '') + noteNow + `<div class="aui-qf"><small>${qAgo(ok.t)} 조회</small><button type="button" data-q-run>다시 조회</button></div></section>`;
+    if (!q.regs.length) return `<section class="aui-card aui-qc">${head}<p class="aui-fn">지역·기간·평형을 정하면 그 기간의 거래가 억대별로 몇 건인지 글자로 보여 드려요.</p><button type="button" class="aui-mini on" data-q-edit>조건 정하기</button></section>`;
+    const sum = `${q.regs.map(c => regNames.get(c) || c).join('·')} · ${ymTxt(q.from)}~${ymTxt(q.to)} · ${q.g === 'all' ? '평형 전체' : q.g + '㎡'} · ${q.kind === 'rent' ? '전세' : '매매'}${q.nd ? '' : ' · 직거래 포함'}`;
+    const ok = qGet(q), sm = `<div class="aui-qs">${esc(sum)}</div>`, lastEnd = ymAdd(qNow(), -1), pnow = q.to === lastEnd ? [1, 3, 6, 12].find(n => q.from === ymAdd(lastEnd, -(n - 1))) : 0;
+    const per = `<div class="aui-sw">${seg('data-q-qp', pnow || '', [[1, '지난달'], [3, '3개월'], [6, '6개월'], [12, '1년']])}</div>`;
+    if (qBusy) return `<section class="aui-card aui-qc">${head}${per}${sm}<p class="aui-fn">실거래 파일을 읽는 중이에요… (처음엔 조금 걸려요)</p></section>`;
+    if (!ok) return `<section class="aui-card aui-qc">${head}${per}${sm}${qMsg ? `<p class="aui-fn">${qMsg}</p>` : ''}<button type="button" class="aui-mini on" data-q-run>조회</button><small class="aui-fn">기간 버튼이나 조회를 누를 때만 불러와요.</small></section>`;
+    const noteNow = q.to >= qNow() ? '<small class="aui-fn">이번 달은 신고가 아직 덜 들어와 있어서 건수가 적을 수 있어요.</small>' : '', foot = `${noteNow}<div class="aui-qf"><small>${qAgo(ok.t)} 조회</small><button type="button" data-q-run>다시 조회</button></div>`;
+    const opt = (arr, cur, zero, suf) => `<option value="0"${!cur ? ' selected' : ''}>${zero}</option>` + (arr.includes(cur) || !cur ? arr : arr.concat(cur).sort((a, b) => a - b)).map(v => `<option value="${v}"${v === cur ? ' selected' : ''}>${v}억 ${suf}</option>`).join('');
+    const ctl = `<div class="aui-qlr"><span>간격</span>${seg('data-q-iv', q.iv, QIV.map(v => [v, v + '억']))}</div>` +
+      `<div class="aui-qlr"><span>가격</span><select data-q-lo aria-label="최소 가격">${opt(QLO, q.lo, '전체', '이상')}</select><i>~</i><select data-q-hi aria-label="최대 가격">${opt(QHI, q.hi, '제한 없음', '미만')}</select></div>`;
+    const g = qGroup(ok.res, q), rg = q.lo || q.hi ? ` · 가격 ${qRange(q)}` : '';
+    if (!g.n) return `<section class="aui-card aui-qc aui-qcm">${head}${per}${ctl}${sm}<p class="aui-fn">이 가격 구간에는 거래가 없어요. 구간을 넓혀 보세요.</p>${foot}</section>`;
+    const rows = g.rows.map(([lb, n]) => `<div class="aui-qk"><span class="aui-ql">${esc(lb)}</span><span class="aui-qn"><b>${n.toLocaleString()}건</b></span></div>`).join('');
+    const body = g.rows.filter(r => !r[2]), mxb = Math.max(1, ...(body.length ? body : g.rows).map(r => r[1]));      // 맨 위 묶음("○억 이상")이 너무 크면 막대를 잘라서 ▶로 표시
+    const bars = `<div class="aui-qg">${g.rows.map(([lb, n, top]) => { const cut = n > mxb * 1.05 && top, w = Math.max(2, Math.round(Math.min(n, mxb) / mxb * 100)); return `<div class="aui-qgr"><span>${esc(lb)}</span><i${cut ? ' class="cut"' : ''}><u style="width:${w}%"></u></i><b>${n.toLocaleString()}</b></div>`; }).join('')}</div>`;
+    return `<section class="aui-card aui-qc aui-qcm">${head}${per}${ctl}${sm}<p class="aui-qst">총 <b>${g.n.toLocaleString()}건</b> · 평균 <b>${eok(g.avg)}</b> <span class="aui-sm">(${eok(g.mn)}~${eok(g.mx)})</span></p>${bars}` +
+      `<div class="aui-qh">${g.iv}억 간격 거래 건수${g.bumped ? ` <small>· 줄이 많아 ${q.iv}억 → ${g.iv}억으로 올렸어요</small>` : ''}</div><div class="aui-qks">${rows}</div>${foot}</section>`;
   }
   /* 지역 고르기 (시도 → 시군구) — 조건 창 · 지역 창이 같이 씀 */
   const regSel = (rg, sido) => `<select id="auiRSi">${[...new Set(rg.list.map(x => x[1]))].map(s => `<option value="${esc(s)}"${s === sido ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select><select id="auiRSg">${rg.list.filter(x => x[1] === sido).map(x => `<option value="${x[0]}">${esc(x[2])}</option>`).join('')}</select>`;
   const regFillSg = (rg, sido, cur) => { const s = $('auiRSg'); if (!s) return; s.innerHTML = rg.list.filter(x => x[1] === sido).map(x => `<option value="${x[0]}"${x[0] === cur ? ' selected' : ''}>${esc(x[2])}</option>`).join(''); };
   async function openQ() {
     const rg = await regs(); regFill(); const q = Object.assign({}, Q(), { regs: Q().regs.slice() }), cur0 = q.regs[0] ? rg.by.get(q.regs[0]) : null, si0 = cur0 ? cur0[1] : rg.list[0][1];
-    const eopt = (first, cur) => `<option value="0"${!cur ? ' selected' : ''}>${first}</option>` + Array.from({ length: 30 }, (_, i) => `<option value="${i + 1}"${cur === i + 1 ? ' selected' : ''}>${i + 1}억대</option>`).join('');
     showSheet('<div class="aui-ph"><b>조건 정하기</b><button type="button" data-close aria-label="닫기">' + ic('x', 20) + '</button></div>' +
       '<div class="aui-gh">지역 (최대 3곳)</div><div id="auiQR"></div><div class="aui-two">' + regSel(rg, si0) + '<button type="button" class="aui-mini" data-q-radd>추가</button></div>' +
       '<div class="aui-gh">기간 (최대 24개월)</div>' +
       `<label class="aui-slot"><span>시작</span><input type="month" id="auiQF" value="${ymIn(q.from)}"></label><label class="aui-slot"><span>끝</span><input type="month" id="auiQT" value="${ymIn(q.to)}"></label>` +
       '<div class="aui-sw"><span class="aui-seg"><button type="button" data-q-per="1">지난달</button><button type="button" data-q-per="3">3개월</button><button type="button" data-q-per="6">6개월</button><button type="button" data-q-per="12">1년</button></span></div>' +
-      `<div class="aui-gh">가격 (억대)</div><div class="aui-two"><select id="auiQLo">${eopt('전체', q.lo)}</select><span class="aui-wave">~</span><select id="auiQHi">${eopt('상한 없음', q.hi)}</select></div>` +
       '<div class="aui-gh">평형 (전용면적)</div><div class="aui-sw" id="auiQG"></div><div class="aui-gh">종류</div><div class="aui-sw" id="auiQK"></div>' +
       `<div class="aui-crow"><label><input type="checkbox" id="auiQD"${q.nd ? ' checked' : ''}> 직거래 제외</label></div>` +
       '<div class="aui-foot"><button type="button" class="aui-mini on" data-q-go>저장하고 조회</button><button type="button" data-close>닫기</button></div>');
@@ -21518,8 +21525,8 @@ const AtlasUI = (() => {
         let from = inYm($('auiQF').value), to = inYm($('auiQT').value); if (!from || !to) { U.toast('기간을 골라 주세요'); return; }
         if (from > to) { const x = from; from = to; to = x; }
         const cut = ymSpan(from, to) > 24; if (cut) from = ymAdd(to, -23);
-        st.q = qNorm({ regs: q.regs, from, to, lo: +$('auiQLo').value, hi: +$('auiQHi').value, g: q.g, kind: q.kind, nd: $('auiQD').checked ? 1 : 0 });
-        save(); closeSheet(); if (cut) U.toast('기간은 최대 24개월이라 시작을 맞췄어요'); qMore = false; qRun();
+        st.q = qNorm({ regs: q.regs, from, to, g: q.g, kind: q.kind, nd: $('auiQD').checked ? 1 : 0 });
+        save(); closeSheet(); if (cut) U.toast('기간은 최대 24개월이라 시작을 맞췄어요'); qRun();
       }
     };
   }
@@ -21699,8 +21706,8 @@ const AtlasUI = (() => {
     const wkn = e.target.closest('[data-wk-nav]'); if (wkn) { const n = +wkn.dataset.wkNav; wkOff = n === 0 ? 0 : wkOff + n; return renderToday(); }
     if (e.target.closest('[data-q-edit]')) return openQ();
     if (e.target.closest('[data-q-run]')) return qRun();
-    if (e.target.closest('[data-q-more]')) { qMore = !qMore; return renderToday(); }
-    const qcx = e.target.closest('[data-qcx]'); if (qcx) { const c = lsGet(QKEY, null), x = c && c.res.top[+qcx.dataset.qcx]; if (x) openCx(x.c, x.k); return; }
+    const qiv = e.target.closest('[data-q-iv]'); if (qiv) { st.q = qNorm(Object.assign({}, Q(), { iv: +qiv.dataset.qIv })); save(); return renderToday(); }
+    const qqp = e.target.closest('[data-q-qp]'); if (qqp) { if (qBusy) return; const to = ymAdd(qNow(), -1), n = +qqp.dataset.qQp; st.q = qNorm(Object.assign({}, Q(), { from: ymAdd(to, -(n - 1)), to })); save(); return qRun(); }
     if (e.target.closest('[data-rg-edit]')) return openRg();
     if (e.target.closest('[data-rg-run]')) return rgRun();
     if (e.target.closest('[data-rg-more]')) { rgMore = !rgMore; return renderToday(); }
@@ -21858,7 +21865,7 @@ const AtlasUI = (() => {
     if (inited) return; inited = true;
     load();
     try { const q = new URLSearchParams(location.search).get('aui'); if (q === '0' || q === '1') { st.on = +q; save(); } } catch (e) { /* 무시 */ }
-    const root = $('tab-today'); if (root) { root.addEventListener('click', todayClick); root.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'auiMemoIn') { e.preventDefault(); memoAdd(); } else if (e.target.id === 'auiTdIn') { e.preventDefault(); tdAdd(); } }); }
+    const root = $('tab-today'); if (root) { root.addEventListener('click', todayClick); root.addEventListener('change', (e) => { const t = e.target; if (!t || !t.matches || !t.matches('[data-q-lo],[data-q-hi]')) return; const o = Object.assign({}, Q()), v = +t.value || 0; if (t.hasAttribute('data-q-lo')) { o.lo = v; if (o.hi && v >= o.hi) o.hi = 0; } else { o.hi = v; if (v && v <= o.lo) o.lo = 0; } st.q = qNorm(o); save(); renderToday(); }); root.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'auiMemoIn') { e.preventDefault(); memoAdd(); } else if (e.target.id === 'auiTdIn') { e.preventDefault(); tdAdd(); } }); }
     obs = new MutationObserver(onTab);
     document.querySelectorAll('main.tab').forEach(el => obs.observe(el, { attributes: true, attributeFilter: ['hidden'] }));
     const tc = $('trackCount'); if (tc) new MutationObserver(() => { if (active()) { drawNav(); trkSub(); } }).observe(tc, { childList: true, characterData: true, subtree: true });
