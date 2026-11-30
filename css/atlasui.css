@@ -18,7 +18,7 @@ body.aui {
   padding-bottom: calc(var(--aui-navh) + 34px + env(safe-area-inset-bottom, 0px));
 }
 [data-theme="white"] body.aui, [data-theme="cream"] body.aui, [data-theme="mint"] body.aui { --aui-glass: color-mix(in srgb, var(--panel) 94%, transparent); }
-[data-theme="white"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc, .aui-qc, .aui-rg, .tcard, #svTable.aui-cards tr), [data-theme="cream"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc, .aui-qc, .aui-rg, .tcard, #svTable.aui-cards tr), [data-theme="mint"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc, .aui-qc, .aui-rg, .tcard, #svTable.aui-cards tr) { background: var(--panel); box-shadow: 0 6px 20px rgba(30, 40, 70, .08); }
+[data-theme="white"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc, .aui-qc, .aui-rg, .aui-inst, .tcard, #svTable.aui-cards tr), [data-theme="cream"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc, .aui-qc, .aui-rg, .aui-inst, .tcard, #svTable.aui-cards tr), [data-theme="mint"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc, .aui-qc, .aui-rg, .aui-inst, .tcard, #svTable.aui-cards tr) { background: var(--panel); box-shadow: 0 6px 20px rgba(30, 40, 70, .08); }
 [data-theme="white"] body.aui, [data-theme="cream"] body.aui, [data-theme="mint"] body.aui { --aui-shadow: 0 10px 26px rgba(30, 40, 70, .16); }
 body.aui.mnav-open { padding-bottom: calc(var(--aui-navh) + 34px + env(safe-area-inset-bottom, 0px)); }
 
@@ -703,3 +703,19 @@ body.aui #tab-today .aui-qlr .aui-seg { height: 34px; min-height: 0; }
 .aui-qlr .aui-seg { display: flex; }
 .aui-qlr .aui-seg button { flex: 1 1 0; }
 body.aui #tab-today .aui-qlr .aui-seg button { padding: 0 2px; }
+
+/* ── 앱 설치 안내 배너 · 설치/공유 창 ── */
+.aui-inst { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--aui-line); }
+body.aui #tab-today .aui-inst { flex: none; }
+.aui-inst .aui-fh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.aui-inst .aui-fh b { font-size: 14.5px; }
+.aui-inst .aui-fn { margin: 0; }
+body.aui #tab-today button.aui-instx { flex: none; width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 16px; background: none; color: var(--sub); font-size: 15px; }
+.aui-instb { display: flex; gap: 8px; }
+.aui-instb .aui-mini { flex: 1; }
+.aui-steps { margin: 4px 0 10px; padding-left: 20px; font-size: 14px; line-height: 1.65; color: var(--text); }
+.aui-steps li { margin: 2px 0; overflow-wrap: anywhere; word-break: keep-all; }
+.aui-qurl { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--aui-line); border-radius: 12px; background: var(--aui-soft); font-size: 12.5px; word-break: break-all; user-select: all; }
+.aui-two2 { display: flex; gap: 8px; margin: 0 0 8px; }
+.aui-two2 .aui-mini { flex: 1; }
+body.aui #auiSheet .aui-qd { margin: 4px 0; }

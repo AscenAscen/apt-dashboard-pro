@@ -24,6 +24,7 @@ const AtlasUI = (() => {
     theme: ['sun', '밝은 · 어두운 화면 바꾸기', '야외에서는 밝게, 밤에는 어둡게'],
   };
   const DEF_ACTS = ['find', 'quote', 'survey', 'map'];
+  const DEF_ADDED = ['qry', 'hinew', 'watch', 'term', 'memo'];                       // 처음 설치한 사람에게 기본으로 보이는 추가 카드 (저장된 홈 설정이 없을 때만)
   const DEF_OPTS = { title: '오늘의 단지', movers: 5, sort: 'abs', chart: 1 };
   const CARDS = [['hero', '내 트래킹 요약 (평균 호가 변동)'], ['movers', '이번 달 많이 움직인 단지'], ['survey', '전수조사 진행'], ['safe', '안전 보관 상태'], ['banner', '이번 달 안내'], ['shortcuts', '바로가기 타일 (★ 자주 쓰는 탭)', 1],
     ['fresh', '새 실거래 알림', 1], ['hogaprog', '이번 달 호가 입력 진행', 1], ['oneline', '오늘의 한 줄 요약', 1], ['backup', '백업·동기화 상태', 1],
@@ -32,7 +33,7 @@ const AtlasUI = (() => {
     ['qry', '조건별 거래 조회', 1], ['hinew', '신고가 경신 단지', 1], ['rcov', '전고점 회복률', 1], ['rdist', '전저점 대비 상승률 분포', 1]];
   const isOpt = (id) => { const c = CARDS.find(x => x[0] === id); return !!(c && c[2]); };   // 처음엔 안 보이고 [＋ 카드 추가]로 넣는 카드
   const isShown = (id) => (isOpt(id) ? st.cards.added.includes(id) : !st.cards.off.includes(id));   // 모든 카드: ✕ 로 빼고, ＋ 로 다시 넣음
-  let st = { on: 1, nav: DEF_NAV.slice(), pins: [], acts: DEF_ACTS.slice(), opts: Object.assign({}, DEF_OPTS), cards: { order: CARDS.map(c => c[0]), off: [], added: [] }, watch: [], wopt: { kind: 'sale', range: 3 }, graph: null, notes: [], todos: [], events: [] }, inited = false, curId = '', obs = null, healthSeq = 0;
+  let st = { on: 1, nav: DEF_NAV.slice(), pins: [], acts: DEF_ACTS.slice(), opts: Object.assign({}, DEF_OPTS), cards: { order: CARDS.map(c => c[0]), off: [], added: DEF_ADDED.slice() }, watch: [], wopt: { kind: 'sale', range: 3 }, graph: null, notes: [], todos: [], events: [] }, inited = false, curId = '', obs = null, healthSeq = 0;
   const load = () => {
     const v = Store.get(KEY, {}) || {};
     let nav = Array.isArray(v.nav) && v.nav.length === 4 ? v.nav.map(String) : DEF_NAV.slice();
@@ -51,7 +52,7 @@ const AtlasUI = (() => {
     const todos = (Array.isArray(v.todos) ? v.todos : []).filter(t => t && t.t).slice(0, 50).map(t => ({ id: String(t.id || uid()), t: String(t.t).slice(0, 60), done: t.done ? 1 : 0 }));
     const events = (Array.isArray(v.events) ? v.events : []).filter(e => e && +e.d && e.title).slice(-300).map(e => ({ id: String(e.id || uid()), d: +e.d, tm: String(e.tm || '').slice(0, 5), k: EVK.some(x => x[0] === e.k) ? e.k : 'etc', title: String(e.title).slice(0, 30), memo: String(e.memo || '').slice(0, 60),
       cx: e.cx && e.cx.code && e.cx.key ? { code: String(e.cx.code), key: String(e.cx.key), name: String(e.cx.name || ''), sido: String(e.cx.sido || ''), sgg: String(e.cx.sgg || ''), dong: String(e.cx.dong || ''), jibun: String(e.cx.jibun || '') } : null, done: e.done ? 1 : 0 }));
-    st = { on: v.on === 0 ? 0 : 1, acts, opts: o, nav, watch, wopt, graph, notes, todos, events, q: qNorm(v.q), rg: rgNorm(v.rg), pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [], added: v.cards && Array.isArray(v.cards.added) ? v.cards.added.filter(id => isOpt(id)) : [] } };
+    st = { on: v.on === 0 ? 0 : 1, acts, opts: o, nav, watch, wopt, graph, notes, todos, events, q: qNorm(v.q), rg: rgNorm(v.rg), pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [], added: v.cards && Array.isArray(v.cards.added) ? v.cards.added.filter(id => isOpt(id)) : DEF_ADDED.slice() } };
   };
   /* 최근 연 탭은 기록(Store)에 넣지 않고 이 브라우저에만 적어 둠 — 탭을 옮길 때마다 동기화·백업이 돌지 않게 */
   const getRecent = () => { try { const a = JSON.parse(localStorage.getItem('apt.aui.recent') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
@@ -151,8 +152,13 @@ const AtlasUI = (() => {
       s.innerHTML = '<div class="aui-back" data-close></div><div class="aui-panel"><div class="aui-grip"></div><div class="aui-pbody" id="auiPBody"></div></div>';
       s.addEventListener('click', (e) => {
         if (Date.now() < swallow) return;                       // 길게 누른 직후 손을 뗄 때 생기는 클릭은 무시
-        const t = e.target.closest('[data-close],[data-go],[data-act],[data-off],[data-flip],[data-edit],[data-back],[data-slot],[data-pin],[data-cup],[data-cdn],[data-edreset],[data-unpin],[data-aup],[data-adn],[data-arm],[data-aadd],[data-crm],[data-cadd]'); if (!t) return;
+        const t = e.target.closest('[data-close],[data-go],[data-act],[data-off],[data-flip],[data-edit],[data-back],[data-slot],[data-pin],[data-cup],[data-cdn],[data-edreset],[data-unpin],[data-aup],[data-adn],[data-arm],[data-aadd],[data-crm],[data-cadd],[data-edrec],[data-share],[data-inst],[data-instdo],[data-copylink]'); if (!t) return;
         if (t.hasAttribute('data-edit')) return openEdit();
+        if (t.hasAttribute('data-edrec')) return addRec();
+        if (t.hasAttribute('data-share')) return shareApp();
+        if (t.hasAttribute('data-copylink')) return copyLink();
+        if (t.hasAttribute('data-instdo')) return doInstall();
+        if (t.hasAttribute('data-inst')) return openInstall();
         if (t.hasAttribute('data-back')) return openMenu();
         if (t.hasAttribute('data-edreset')) return editReset();
         if (t.dataset.crm) { removeCard(t.dataset.crm); return; }
@@ -258,7 +264,7 @@ const AtlasUI = (() => {
     showSheet('<div class="aui-ph"><b>전체 메뉴</b><button type="button" data-close aria-label="닫기">' + ic('x', 20) + '</button></div>' +
       '<input type="search" id="auiQ" class="aui-q" placeholder="메뉴 검색 (예: 임장, 비교, 공급)" autocomplete="off"><div id="auiFav"></div><div id="auiList"></div>' +
       '<p class="aui-hint">💡 메뉴를 <b>길게 누르면</b> 아래 메뉴 칸에 넣거나 ★ 자주 쓰는 탭에 담을 수 있어요.</p>' +
-      '<div class="aui-foot"><button type="button" data-edit>⚙ 홈 화면 꾸미기 (아래 메뉴 · 카드)</button><button type="button" data-flip>' + (isLight() ? '🌙 어두운 화면으로 (집·밤)' : '☀ 밝은 화면으로 (야외·낮)') + '</button><button type="button" data-off>예전 화면으로 되돌리기</button></div>' +
+      '<div class="aui-foot"><button type="button" data-edit>⚙ 홈 화면 꾸미기 (아래 메뉴 · 카드)</button><button type="button" data-inst>📲 앱 설치 방법 보기</button><button type="button" data-share>📤 앱 공유하기 (주소 보내기)</button><button type="button" data-flip>' + (isLight() ? '🌙 어두운 화면으로 (집·밤)' : '☀ 밝은 화면으로 (야외·낮)') + '</button><button type="button" data-off>예전 화면으로 되돌리기</button></div>' +
       `<p class="aui-ver">화면 버전 ${typeof BUILD !== 'undefined' ? esc(BUILD) : '-'}</p>`);
     drawMenuList('');
   }
@@ -310,7 +316,7 @@ const AtlasUI = (() => {
       '<div class="aui-gh">＋ 버튼 빠른 동작 — 넣고 빼기 · 순서</div><div id="auiEdActs"></div>' +
       '<div class="aui-gh">자주 쓰는 탭</div><div id="auiEdPins"></div>' +
       '<p class="aui-hint">바꾼 내용은 바로 적용·저장돼요. 이 기기에만 적용되고 백업에도 들어가요.</p>' +
-      '<div class="aui-foot"><button type="button" data-edreset>처음 상태로 되돌리기</button><button type="button" data-back>← 전체 메뉴로 돌아가기</button></div>');
+      '<div class="aui-foot"><button type="button" data-edrec>추천 카드 5개 넣기 (조건별 조회·신고가·관심 단지·용어·메모)</button><button type="button" data-edreset>처음 상태로 되돌리기</button><button type="button" data-back>← 전체 메뉴로 돌아가기</button></div>');
     drawEditSlots(); drawEditCards(); drawEditOpts(); drawEditActs(); drawEditPins();
   }
   function drawEditSlots() {
@@ -384,7 +390,7 @@ const AtlasUI = (() => {
   function editReset() {
     if (!confirm('아래 메뉴·자주 쓰는 탭·홈 카드·＋ 버튼 동작을 처음 상태로 되돌릴까요?')) return;
     st.acts = DEF_ACTS.slice(); st.opts = Object.assign({}, DEF_OPTS);
-    st.nav = DEF_NAV.slice(); st.pins = []; st.cards = { order: CARDS.map(c => c[0]), off: [], added: [] }; save();
+    st.nav = DEF_NAV.slice(); st.pins = []; st.cards = { order: CARDS.map(c => c[0]), off: [], added: DEF_ADDED.slice() }; save();
     try { localStorage.removeItem('apt.aui.recent'); } catch (e) { /* 무시 */ }
     drawNav(); if (curId === 'today') renderToday(); openEdit();
   }
@@ -1154,6 +1160,95 @@ const AtlasUI = (() => {
     };
   }
 
+  /* ═════ 앱 설치 안내 · 주소 공유 · 처음 시작 ═════
+     설치는 브라우저가 맡아요. 안드로이드 크롬은 버튼 한 번, 아이폰은 사파리 메뉴(안내만), 카카오톡 같은 앱 안 브라우저는 설치가 안 돼서 "다른 브라우저로 열기"를 안내해요. */
+  const IKEY = 'apt.aui.inst', NKEY = 'apt.aui.intro';
+  const lsOn = (k) => { try { return !!localStorage.getItem(k); } catch (e) { return false; } };
+  const lsSet1 = (k) => { try { localStorage.setItem(k, '1'); } catch (e) { /* 무시 */ } };
+  let instEv = null, introAsked = false;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); instEv = e; if (active() && curId === 'today') renderToday(); });
+  window.addEventListener('appinstalled', () => { instEv = null; lsSet1(IKEY); if (active() && curId === 'today') renderToday(); });
+  const isApp = () => { try { return window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches || window.navigator.standalone === true; } catch (e) { return false; } };
+  const appEnv = () => {
+    const ua = navigator.userAgent || '';
+    if (/KAKAOTALK|NAVER\(inapp|Instagram|FBAN|FBAV|FB_IAB|Line\/|DaumApps/i.test(ua)) return 'inapp';
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+    return /Android/i.test(ua) ? 'android' : 'etc';
+  };
+  const appUrl = () => location.origin + location.pathname.replace(/[^/]*$/, '');
+  const ENV_NAME = { android: '안드로이드', ios: '아이폰', inapp: '카카오톡 등 앱 안 브라우저', etc: 'PC · 기타' };
+  const STEPS = {
+    android: ['아래 [앱으로 설치하기] 버튼을 눌러요. (버튼이 없으면 오른쪽 위 ⋮ 를 눌러 "앱 설치" 또는 "홈 화면에 추가"를 골라요)', '나오는 창에서 [설치]를 눌러요.', '홈 화면에 생긴 "단지 아틀라스" 아이콘으로 열면 앱처럼 써요.'],
+    ios: ['반드시 사파리(Safari)로 열어요.', '화면 아래 가운데 공유 버튼(네모에서 화살표가 위로 나온 모양)을 눌러요.', '메뉴를 아래로 밀어 "홈 화면에 추가"를 눌러요.', '오른쪽 위 [추가]를 누르면 홈 화면에 아이콘이 생겨요.'],
+    inapp: ['오른쪽 아래(또는 위)의 ⋮ 나 공유 모양 버튼을 눌러요.', '"다른 브라우저로 열기"(또는 "기본 브라우저로 열기")를 눌러요.', '열린 브라우저(안드로이드는 크롬, 아이폰은 사파리)에서 이 화면의 ☰ → 앱 설치 방법 보기를 다시 열어 설치해요.'],
+    etc: ['크롬·엣지 주소창 오른쪽의 설치 아이콘(⊕)을 눌러요.', '또는 메뉴(⋮) → "앱 설치" 또는 "저장 및 공유 → 앱으로 설치"를 골라요.'],
+  };
+  const introDone = () => lsOn(NKEY) || Q().regs.length > 0 || !!RG().code;      // 이미 지역을 정해 쓰는 폰은 처음 안내를 건너뜀
+  function instCard() {
+    if (isApp() || lsOn(IKEY) || !introDone()) return '';
+    const env = appEnv(), can = !!instEv && (env === 'android' || env === 'etc'), msg = env === 'inapp' ? '지금 보는 화면(앱 안 브라우저)에서는 설치가 안 돼요. 다른 브라우저로 열어야 해요.' : env === 'ios' ? '사파리에서 공유 버튼 → "홈 화면에 추가"를 누르면 돼요.' : can ? '한 번만 누르면 홈 화면에 아이콘이 생겨요.' : '브라우저 메뉴에서 "앱 설치"를 고르면 홈 화면에 아이콘이 생겨요.';
+    const btn = can ? '<button type="button" class="aui-mini on" data-inst-do>앱으로 설치하기</button>' : '<button type="button" class="aui-mini on" data-inst-go>설치 방법 보기</button>';
+    return `<section class="aui-card aui-inst"><div class="aui-fh"><b>📲 앱으로 설치하면 더 편해요</b><button type="button" class="aui-instx" data-inst-x aria-label="닫기">✕</button></div><p class="aui-fn">${msg}</p><div class="aui-instb">${btn}<button type="button" class="aui-mini" data-inst-sh>주소 공유</button></div></section>`;
+  }
+  async function doInstall() {
+    if (!instEv) return openInstall();
+    const ev = instEv; instEv = null;
+    try { ev.prompt(); const r = await ev.userChoice; if (r && r.outcome === 'accepted') lsSet1(IKEY); } catch (e) { /* 무시 */ }
+    const sh = document.getElementById('auiSheet'); if (sh && !sh.hidden) closeSheet();
+    if (curId === 'today') renderToday();
+  }
+  function openInstall() {
+    const env = appEnv(), app = isApp(), ol = (a) => `<ol class="aui-steps">${a.map(x => `<li>${x}</li>`).join('')}</ol>`;
+    const others = ['android', 'ios', 'inapp', 'etc'].filter(k => k !== env).map(k => `<details class="aui-qd"><summary>${ENV_NAME[k]}에서는?</summary>${ol(STEPS[k])}</details>`).join('');
+    showSheet(`<div class="aui-ph"><b>앱 설치 · 공유</b><button type="button" data-close aria-label="닫기">${ic('x', 20)}</button></div>` +
+      (app ? '<p class="aui-fn">지금 앱으로 쓰고 계세요 👍 다른 사람에게 알리려면 아래에서 주소를 보내 주세요.</p>'
+        : `<div class="aui-gh">이 폰(${ENV_NAME[env]})에서 설치하기</div>${ol(STEPS[env])}` + (instEv && (env === 'android' || env === 'etc') ? '<button type="button" class="aui-mini on" data-instdo>앱으로 설치하기</button>' : '')) +
+      '<div class="aui-gh">주소 보내기</div><p class="aui-fn">받는 사람이 같은 방법으로 설치할 수 있어요. 내 기록은 주소에 담기지 않고, 받는 사람은 빈 화면에서 시작해요.</p>' +
+      `<div class="aui-qurl">${esc(appUrl())}</div><div class="aui-two2"><button type="button" class="aui-mini on" data-share>주소 공유하기</button><button type="button" class="aui-mini" data-copylink>주소 복사</button></div>` +
+      '<div class="aui-gh">다른 환경에서는?</div>' + others +
+      '<p class="aui-hint">이미 설치하셨다면 홈 화면의 아이콘으로 열어 주세요. 링크를 눌러도 설치된 앱으로 바로 열리지 않을 수 있어요.</p>' +
+      (env === 'ios' ? '<p class="aui-hint">아이폰은 브라우저와 설치한 앱의 저장 공간이 따로예요. 브라우저에 적어 둔 기록은 ☰ → 안전 보관·동기화로 가져와 주세요.</p>' : '') +
+      '<div class="aui-foot"><button type="button" data-back>← 전체 메뉴로 돌아가기</button></div>');
+  }
+  function copyLink() {
+    const url = appUrl(), ok = () => { if (U.toast) U.toast('주소를 복사했어요. 카톡 등에 붙여 넣어 보내 주세요'); };
+    const fb = () => { try { const t = document.createElement('textarea'); t.value = url; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); ok(); } catch (e) { if (U.toast) U.toast('주소를 길게 눌러 복사해 주세요'); } };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(ok, fb); else fb();
+  }
+  async function shareApp() {
+    if (navigator.share) { try { await navigator.share({ title: '단지 아틀라스', text: '아파트 실거래가·시세 기록 앱이에요. 홈 화면에 설치해서 써 보세요.', url: appUrl() }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    copyLink();
+  }
+  /* 처음 시작: 관심 지역을 한 번만 물어서 조건별 조회·신고가 카드에 같이 넣어 줘요 */
+  function maybeIntro() {
+    if (introAsked || !active() || curId !== 'today' || introDone()) return;
+    if (!isShown('qry') && !isShown('hinew')) { lsSet1(NKEY); return; }
+    const sh = document.getElementById('auiSheet'); if (sh && !sh.hidden) return;
+    introAsked = true; setTimeout(openIntro, 700);
+  }
+  async function openIntro() {
+    const rg = await regs(); regFill(); lsSet1(NKEY); renderToday(); let g = '84';       // 처음 안내가 끝나면 설치 배너도 보이게 한 번 다시 그림
+    showSheet(`<div class="aui-ph"><b>관심 지역을 골라 주세요</b><button type="button" data-close aria-label="닫기">${ic('x', 20)}</button></div>` +
+      '<p class="aui-fn">고른 지역으로 "조건별 거래 조회"와 "신고가 경신 단지" 카드를 채워 드려요. 나중에 카드에서 언제든 바꿀 수 있어요.</p>' +
+      '<div class="aui-gh">지역</div><div class="aui-two">' + regSel(rg, rg.list[0][1]) + '</div><div class="aui-gh">평형 (전용면적)</div><div class="aui-sw" id="auiIG"></div>' +
+      '<div class="aui-foot"><button type="button" class="aui-mini on" data-intro-go>이 지역으로 시작하기</button><button type="button" data-intro-skip>나중에 할게요</button></div>');
+    const draw = () => { $('auiIG').innerHTML = seg('data-q-g', g, [['all', '전체'], ['59', '59㎡'], ['74', '74㎡'], ['84', '84㎡']]); }; draw();
+    $('auiPBody').onchange = (e) => { if (e.target.id === 'auiRSi') regFillSg(rg, e.target.value, ''); };
+    $('auiPBody').onclick = (e) => {
+      const x = e.target.closest('[data-q-g]'); if (x) { g = x.dataset.qG; return draw(); }
+      if (e.target.closest('[data-intro-skip]')) return closeSheet();
+      if (e.target.closest('[data-intro-go]')) {
+        const c = $('auiRSg').value; if (!c) return;
+        st.q = qNorm(Object.assign({}, Q(), { regs: [c], g })); st.rg = rgNorm({ code: c, g, days: RG().days }); save(); closeSheet(); renderToday(); qRun();
+      }
+    };
+  }
+  function addRec() {
+    let n = 0; DEF_ADDED.forEach(id => { if (!st.cards.added.includes(id)) { st.cards.added.push(id); n++; } }); save();
+    if (U.toast) U.toast(n ? `추천 카드 ${n}개를 넣었어요` : '추천 카드가 이미 모두 들어 있어요');
+    drawEditCards(); if (curId === 'today') renderToday();
+  }
+
   function renderToday() {
     const root = $('tab-today'); if (!root) return;
     const d = briefing(), now = new Date();
@@ -1204,9 +1299,10 @@ const AtlasUI = (() => {
     }
     if (!ord.length) out = '<p class="aui-none">표시할 카드가 없어요.<br>☰ 메뉴 → 홈 화면 꾸미기에서 다시 넣을 수 있어요.</p>';
     const keep = {}; root.querySelectorAll('[data-keep]').forEach(el => { keep[el.id] = el.value; }); const fid = document.activeElement && document.activeElement.id;   // 글 쓰는 도중 화면이 다시 그려져도 입력한 글을 지키기
-    root.innerHTML = defs + greet + out;
+    root.innerHTML = defs + greet + instCard() + out;
     Object.keys(keep).forEach(id => { const el = $(id); if (el) el.value = keep[id]; }); if (fid && keep[fid] !== undefined && $(fid)) $(fid).focus();
     safeTile(); if ($('auiBkRows')) backupFill(); if ($('auiTMap')) drawTodayMap();
+    maybeIntro();
   }
   async function safeTile() {
     const seq = ++healthSeq;
@@ -1220,6 +1316,10 @@ const AtlasUI = (() => {
     } catch (e) { /* 무시 */ }
   }
   function todayClick(e) {
+    if (e.target.closest('[data-inst-x]')) { lsSet1(IKEY); return renderToday(); }
+    if (e.target.closest('[data-inst-do]')) return doInstall();
+    if (e.target.closest('[data-inst-go]')) return openInstall();
+    if (e.target.closest('[data-inst-sh]')) return shareApp();
     if (e.target.closest('[data-fresh-check]')) return freshCheck();
     if (e.target.closest('[data-lm-load]')) return landLoad();
     if (e.target.closest('[data-memo-add]')) return memoAdd();
