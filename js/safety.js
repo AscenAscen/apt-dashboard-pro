@@ -285,7 +285,11 @@ const Safety = (() => {
      저장소 이름·토큰은 이 브라우저의 안전 보관함(kv)에만 있고, 백업 파일·동기화에는 들어가지 않음 */
   const GH_KEEP = 40, GH_DIR = 'daily';
   const ghCfg = () => kvGet('gh', null);
-  const ghFetch = (cfg, path, init = {}) => fetch(`https://api.github.com/repos/${cfg.repo}/${path}`, { ...init, headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(init.headers || {}) } });
+  /** X-GitHub-Api-Version 같은 덧붙임 머리글은 일부 환경에서 브라우저 사전 검사(CORS)에 막힐 수 있어 쓰지 않음 */
+  const ghFetch = async (cfg, path, init = {}) => {
+    try { return await fetch(`https://api.github.com/repos/${cfg.repo}/${path}`, { ...init, headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(init.headers || {}) } }); }
+    catch (e) { throw new Error('GitHub에 연결하지 못했어요. 인터넷 연결, 광고·보안 차단 프로그램, 회사/학교 네트워크를 확인해 주세요.'); }
+  };
   async function ghErr(r) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) { /* 무시 */ } return new Error(`GitHub ${r.status}${m ? ' · ' + m : ''}`); }
   /** 연결 확인: 저장소가 있고, 비공개이고, 쓸 수 있어야 통과 */
   async function ghCheck(cfg) {
