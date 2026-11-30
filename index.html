@@ -15,15 +15,14 @@
 <!-- 글꼴: 프리텐다드 (화면 전체). 필요한 글자만 내려받는 가벼운 판 -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/style.css">
-<link rel="stylesheet" href="css/start.css">
-<link rel="stylesheet" href="css/labels.css">
-<link rel="stylesheet" href="css/yardmap.css">
-<link rel="stylesheet" href="css/onepage.css">
-<link rel="stylesheet" href="css/compare2.css">
-<link rel="stylesheet" href="css/imjangmap.css">
-<link rel="stylesheet" href="css/mobilenav.css">
-<link rel="stylesheet" href="css/atlasui.css">
+<script>
+  /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
+  var BUILD = '856ff878';
+  var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css', 'css/mobilenav.css', 'css/atlasui.css'];
+  var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
+  function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
+  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=856ff878' + BUILD + '" onerror="cssRaw()">');
+</script>
 </head>
 <body>
 
@@ -1508,15 +1507,21 @@
    · 엑셀 라이브러리(lib/xlsx.full.min.js)는 엑셀 버튼을 누를 때 needXLSX() 로 불러옵니다 */
 (function () {
   var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landboard.js', 'js/land.js', 'js/imjang.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/alerts.js', 'js/compact.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/mobilenav.js', 'js/atlasui.js', 'js/app.js'];
-  /* 1) 저장소가 준비되는 동안 미리 받아 두기 */
-  FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = f; document.head.appendChild(l); });
-  /* 2) 저장소(Store)가 준비되면 목록 순서대로 실행 */
+  var RAWJS = FILES.filter(function (f) { return f.indexOf('js/') === 0; });
+  var LIBS = FILES.filter(function (f) { return f.indexOf('js/') !== 0; });
+  function add(src, async, onerror) {
+    var s = document.createElement('script'); s.src = src; s.async = async; if (onerror) s.onerror = onerror;
+    document.body.appendChild(s); return s;
+  }
+  function fail(f) { return function () { document.body.insertAdjacentHTML('afterbegin', '<p style="padding:20px;color:#f66">' + f + ' 파일을 읽지 못했습니다. 파일이 모두 올라갔는지 확인하세요.</p>'); }; }
+  function loadRaw() { RAWJS.forEach(function (f) { add(f, false, fail(f)); }); }
+  /* 1) 저장소가 준비되는 동안 미리 받아 두기 (묶음 파일이면 1~2개만) */
+  (RAW ? FILES : LIBS.concat(['js/bundle.js?v=' + BUILD])).forEach(function (f) { var l = document.createElement('link'); l.rel = 'preload'; l.as = 'script'; l.href = f; document.head.appendChild(l); });
+  /* 2) 저장소(Store)가 준비되면 실행: 묶음(js/bundle.js) 한 개 → 못 읽으면 예전처럼 원본 파일을 목록 순서대로 */
   Store.ready().then(function () {
-    FILES.forEach(function (f) {
-      var s = document.createElement('script'); s.src = f; s.async = false;
-      s.onerror = function () { document.body.insertAdjacentHTML('afterbegin', '<p style="padding:20px;color:#f66">' + f + ' 파일을 읽지 못했습니다. 파일이 모두 올라갔는지 확인하세요.</p>'); };
-      document.body.appendChild(s);
-    });
+    LIBS.forEach(function (f) { add(f, false, fail(f)); });
+    if (RAW) return loadRaw();
+    add('js/bundle.js?v=' + BUILD, false, loadRaw);
   });
 })();
 </script>

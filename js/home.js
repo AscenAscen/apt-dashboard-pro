@@ -613,8 +613,12 @@ const Home = (() => {
       const n = $('hmPreset').value; if (!n || !confirm(`[${n}] 저장 조건을 지울까요?`)) return;
       const ps = Store.get(PK, {}) || {}; delete ps[n]; Store.set(PK, ps); $('hmPreset').value = ''; syncControls();
     };
-    await refresh();
+    /* 속도: 홈(실거래 조회) 탭이 실제로 열릴 때 처음 한 번만 자료를 읽음 — 예전엔 접속하자마자 지역 6곳 × 연도별 파일(약 200개)을 받아 와서 느렸고 GitHub 요청 한도에도 걸렸음 */
+    homeReady = true;
+    if (!$('tab-home').hidden) { firstLoad = true; await refresh(); }
   }
+  let homeReady = false, firstLoad = false;
+  function openTab() { if (homeReady && !firstLoad) { firstLoad = true; refresh(); } }
 
   /* 다른 탭(공급)에서 같이 쓰는 도구: 지역 고르기·실거래 자료 */
   async function regReady() { if (!regions.length) { regions = await Data.regions(); regBy = new Map(regions.map(r => [r[0], r])); } return regions; }
@@ -626,5 +630,5 @@ const Home = (() => {
     async sale(cs, onTick) { let i = 0; for (const c of cs) { await loadKind(c, 'sale'); onTick && onTick(++i, cs.length); } return built.sale; },
     meta: (c) => meta.get(c),
   };
-  return { init, refresh, BANDS, pyClass, pyName, kit, _st: () => st };
+  return { init, openTab, refresh, BANDS, pyClass, pyName, kit, _st: () => st };
 })();

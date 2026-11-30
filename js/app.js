@@ -25,6 +25,7 @@ const App = (() => {
     try { sessionStorage.setItem('apt.curTab', name); } catch (e) { /* 무시 */ }      // 새로고침하면 이 탭으로 돌아옴
     const nav = $('tabs'), on = nav && nav.querySelector('button.on');               // 휴대폰처럼 메뉴가 옆으로 넘칠 때: 누른 탭을 가운데로
     if (on && nav.scrollWidth > nav.clientWidth + 4) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2, behavior: 'smooth' });
+    if (name === 'home' && typeof Home !== 'undefined' && Home.openTab) Home.openTab();      // 실거래 조회 탭: 처음 열 때만 자료 읽기
     if (name === 'tracking') Tracking.open();
     if (name === 'map') PriceMap.open();
     if (name === 'eval') Eval.open();

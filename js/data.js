@@ -24,11 +24,24 @@ function needXLSX() {
 const Data = (() => {
   const cache = new Map();
 
+  /* 속도·요청 수: 자료 파일은 "수집 시각(status.json)" 을 주소 뒤에 붙여 받습니다.
+     → 수집으로 자료가 바뀌면 주소가 달라져 새로 받고, 안 바뀌었으면 브라우저에 저장된 것을 그대로 씁니다(요청 0번).
+     예전엔 { cache: 'no-cache' } 라서 새로고침할 때마다 파일 하나하나를 서버에 "바뀌었어요?" 하고 물어봤습니다. */
+  let verP = null;
+  function dataVer() {
+    if (!verP) verP = getJson('status.json', null)
+      .then(j => (j && (j.updatedAt || j.lastUpdate) ? encodeURIComponent(String(j.updatedAt || j.lastUpdate)) : String(Math.floor(Date.now() / 600000))))
+      .catch(() => String(Math.floor(Date.now() / 600000)));
+    return verP;
+  }
+  const withVer = (path) => dataVer().then(v => `${CONFIG.DATA_URL}/${path}?v=${v}`);
+
   function getJson(path, fallback) {
     if (!cache.has(path)) {
-      cache.set(path, fetch(`${CONFIG.DATA_URL}/${path}`, { cache: 'no-cache' })
-        .then(r => (r.ok ? r.json() : fallback))
-        .catch(() => fallback));
+      const p = path === 'status.json'
+        ? fetch(`${CONFIG.DATA_URL}/${path}`, { cache: 'no-cache' })
+        : withVer(path).then(u => fetch(u));
+      cache.set(path, p.then(r => (r.ok ? r.json() : fallback)).catch(() => fallback));
     }
     return cache.get(path);
   }
