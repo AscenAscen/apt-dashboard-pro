@@ -7886,7 +7886,15 @@ const Tracking = (() => {
       return { id: it.id, name: it.name, g: it.g, loc: `${it.sgg || ''} ${it.dong || ''}`.trim(), sp: s ? s.price : null, sd: s ? s.d : null, rp: r ? r.price : null, rd: r ? r.d : null,
         hi: !!(s && c.peakAuto && s.d === c.peakAuto.d && s.price === c.peakAuto.price), low: !!(s && c.groups[0]?.s != null && s.price < c.groups[0].s) };
     });
-    return { list, checked: items.filter(it => real.has(it.id)).length, total: items.length };
+    const loc = (it) => `${it.sgg || ''} ${it.dong || ''}`.trim();
+    const rise = items.map(it => ({ it, c: compute(it) })).filter(x => x.c.rise != null && x.c.trough).sort((a, b) => b.c.rise - a.c.rise).slice(0, 10)
+      .map(x => ({ id: x.it.id, name: x.it.name, g: x.it.g, loc: loc(x.it), p: x.c.base, tr: x.c.trough, rise: x.c.rise }));
+    const recent = [];
+    items.forEach(it => { const rl = real.get(it.id); if (!rl) return;
+      if (rl.sale) recent.push({ id: it.id, name: it.name, g: it.g, loc: loc(it), k: 's', p: rl.sale.price, d: rl.sale.d, f: rl.sale.floor });
+      if (rl.rent) recent.push({ id: it.id, name: it.name, g: it.g, loc: loc(it), k: 'r', p: rl.rent.price, d: rl.rent.d, f: rl.rent.floor }); });
+    recent.sort((a, b) => b.d - a.d);
+    return { list, rise, recent: recent.slice(0, 12), checked: items.filter(it => real.has(it.id)).length, total: items.length };
   }
   /** 아직 실거래를 안 불러온 단지만 불러옴 (화면은 그대로) */
   async function ensureReal() { const need = items.filter(it => !real.has(it.id)); if (need.length) await load(false, need); }
@@ -20462,10 +20470,11 @@ const AtlasUI = (() => {
   const DEF_ACTS = ['find', 'quote', 'survey', 'map'];
   const DEF_OPTS = { title: '오늘의 단지', movers: 5, sort: 'abs', chart: 1 };
   const CARDS = [['hero', '내 트래킹 요약 (평균 호가 변동)'], ['movers', '이번 달 많이 움직인 단지'], ['survey', '전수조사 진행'], ['safe', '안전 보관 상태'], ['banner', '이번 달 안내'], ['shortcuts', '바로가기 타일 (★ 자주 쓰는 탭)', 1],
-    ['fresh', '새 실거래 알림', 1], ['hogaprog', '이번 달 호가 입력 진행', 1], ['oneline', '오늘의 한 줄 요약', 1], ['backup', '백업·동기화 상태', 1]];
+    ['fresh', '새 실거래 알림', 1], ['hogaprog', '이번 달 호가 입력 진행', 1], ['oneline', '오늘의 한 줄 요약', 1], ['backup', '백업·동기화 상태', 1],
+    ['watch', '관심 단지 실거래 (최대 5개)', 1], ['graph', '관심 단지 그래프 (1개)', 1], ['landmark', '랜드마크 현황', 1], ['rise', '전저점 대비 상승 TOP', 1], ['recent', '최근 거래 소식', 1]];
   const isOpt = (id) => { const c = CARDS.find(x => x[0] === id); return !!(c && c[2]); };   // 처음엔 안 보이고 [＋ 카드 추가]로 넣는 카드
   const isShown = (id) => (isOpt(id) ? st.cards.added.includes(id) : !st.cards.off.includes(id));   // 모든 카드: ✕ 로 빼고, ＋ 로 다시 넣음
-  let st = { on: 1, nav: DEF_NAV.slice(), pins: [], acts: DEF_ACTS.slice(), opts: Object.assign({}, DEF_OPTS), cards: { order: CARDS.map(c => c[0]), off: [], added: [] } }, inited = false, curId = '', obs = null, healthSeq = 0;
+  let st = { on: 1, nav: DEF_NAV.slice(), pins: [], acts: DEF_ACTS.slice(), opts: Object.assign({}, DEF_OPTS), cards: { order: CARDS.map(c => c[0]), off: [], added: [] }, watch: [], wopt: { kind: 'sale', range: 3 }, graph: null }, inited = false, curId = '', obs = null, healthSeq = 0;
   const load = () => {
     const v = Store.get(KEY, {}) || {};
     let nav = Array.isArray(v.nav) && v.nav.length === 4 ? v.nav.map(String) : DEF_NAV.slice();
@@ -20475,7 +20484,12 @@ const AtlasUI = (() => {
     const o = Object.assign({}, DEF_OPTS, v.opts || {});
     o.movers = [3, 5, 8, 10].includes(+o.movers) ? +o.movers : 5; o.sort = ['abs', 'up', 'down', 'added'].includes(o.sort) ? o.sort : 'abs'; o.chart = o.chart === 0 ? 0 : 1; o.title = String(o.title == null ? DEF_OPTS.title : o.title).slice(0, 14);
     const acts = Array.isArray(v.acts) ? v.acts.map(String).filter((x, i, a) => a.indexOf(x) === i) : DEF_ACTS.slice();
-    st = { on: v.on === 0 ? 0 : 1, acts, opts: o, nav, pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [], added: v.cards && Array.isArray(v.cards.added) ? v.cards.added.filter(id => isOpt(id)) : [] } };
+    const cxOf = (w) => ({ code: String(w.code), key: String(w.key), g: +w.g, name: String(w.name || ''), sgg: String(w.sgg || ''), dong: String(w.dong || '') });
+    const watch = (Array.isArray(v.watch) ? v.watch : []).filter(w => w && w.code && w.key && +w.g).slice(0, 5).map(cxOf);
+    const wopt = { kind: v.wopt && v.wopt.kind === 'rent' ? 'rent' : 'sale', range: v.wopt && [1, 3, 5].includes(+v.wopt.range) ? +v.wopt.range : 3 };
+    const gv = v.graph && v.graph.code && v.graph.key && +v.graph.g ? v.graph : null;
+    const graph = gv ? Object.assign(cxOf(gv), { range: [1, 3, 5].includes(+gv.range) ? +gv.range : 3, direct: gv.direct ? 1 : 0, ask: gv.ask ? 1 : 0 }) : null;
+    st = { on: v.on === 0 ? 0 : 1, acts, opts: o, nav, watch, wopt, graph, pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [], added: v.cards && Array.isArray(v.cards.added) ? v.cards.added.filter(id => isOpt(id)) : [] } };
   };
   /* 최근 연 탭은 기록(Store)에 넣지 않고 이 브라우저에만 적어 둠 — 탭을 옮길 때마다 동기화·백업이 돌지 않게 */
   const getRecent = () => { try { const a = JSON.parse(localStorage.getItem('apt.aui.recent') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
@@ -20617,7 +20631,7 @@ const AtlasUI = (() => {
     return s;
   }
   function closeSheet() { const s = $('auiSheet'); if (s) s.hidden = true; document.body.classList.remove('aui-lock'); }
-  function showSheet(html) { const s = sheet(); $('auiPBody').innerHTML = html; s.hidden = false; document.body.classList.add('aui-lock'); }
+  function showSheet(html) { const s = sheet(); $('auiPBody').onclick = null; $('auiPBody').innerHTML = html; s.hidden = false; document.body.classList.add('aui-lock'); }
 
   /* ＋ 빠른 동작 */
   function actInfo(a) {
@@ -20880,11 +20894,12 @@ const AtlasUI = (() => {
     const T = TR(); if (!T || !T.freshInfo) return null;
     const items = new Map(T.all().map(it => [it.id, it])), fi = T.freshInfo();
     let o, live = false;
-    if (fi.total && fi.checked >= fi.total) { if (!freshAt) freshAt = Date.now(); o = { t: freshAt, list: fi.list }; putFresh(o); live = true; }
+    if (fi.total && fi.checked >= fi.total) { if (!freshAt) freshAt = Date.now(); o = { t: freshAt, list: fi.list, rise: fi.rise, recent: fi.recent }; putFresh(o); live = true; }
     else o = getFresh();
     if (!o) return null;
     const list = o.list.filter(x => { const it = items.get(x.id); return it && ((x.sd && x.sd > (it.seenSale || 0)) || (x.rd && x.rd > (it.seenRent || 0))); });   // 이미 확인했거나 지운 단지는 뺌
-    return { t: o.t, live, list };
+    const have = (a) => (Array.isArray(a) ? a.filter(x => items.has(x.id)) : undefined);
+    return { t: o.t, live, list, rise: have(o.rise), recent: have(o.recent) };
   }
   function onReal() { freshAt = Date.now(); freshState(); if (curId === 'today' && active() && !freshBusy) renderToday(); }
   async function freshCheck() {
@@ -20955,6 +20970,234 @@ const AtlasUI = (() => {
     setTimeout(() => { try { const sel = $('trkShow'); if (sel && [...sel.options].some(o => o.value === v)) { sel.value = v; if (typeof Tracking !== 'undefined') Tracking.render(); } } catch (e) { /* 무시 */ } }, 250);
   }
 
+  /* ── 2차 추가 카드: 새 실거래와 같은 "읽기" 결과를 쓰는 카드 3종 (전저점 대비 상승 · 최근 거래 소식 · 랜드마크 현황) ── */
+  const lsGet = (k, d) => { try { const o = JSON.parse(localStorage.getItem(k) || 'null'); return o == null ? d : o; } catch (e) { return d; } };
+  const lsPut = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 무시 */ } };
+  const WKEY = 'apt.aui.watch', GKEY = 'apt.aui.graph', LKEY = 'apt.aui.land';
+  const trkHead = (title, r) => `<div class="aui-fh"><b>${title}</b>${r || ''}</div>`;
+  /** 담은 단지가 없거나 아직 실거래를 안 읽었으면 안내 카드를, 아니면 '' 를 돌려줌 */
+  function trkPrompt(d, title, cls, fs, field) {
+    if (!d.n) return `<section class="aui-card ${cls}">${trkHead(title)}<p class="aui-fn">단지를 담으면 여기서 보여 드려요.</p></section>`;
+    if (!fs || !Array.isArray(fs[field])) return `<section class="aui-card ${cls}">${trkHead(title)}<p class="aui-fn">${freshBusy ? '담은 단지의 실거래를 읽고 있어요…' : '담은 단지의 실거래를 읽어야 볼 수 있어요.'}</p><button type="button" class="aui-mini on" data-fresh-check${freshBusy ? ' disabled' : ''}>${freshBusy ? '읽는 중…' : '실거래 읽기'}</button></section>`;
+    return '';
+  }
+  const fullD = (d) => `${String(d).slice(2, 4)}.${String(d).slice(4, 6)}.${String(d).slice(6, 8)}`;
+  function riseCard(d) {
+    const fs = freshState(), pr = trkPrompt(d, '전저점 대비 상승 TOP', 'aui-rise', fs, 'rise'); if (pr) return pr;
+    const rows = fs.rise.slice(0, 5).map(x => `<button type="button" class="aui-fr" data-focus="${esc(x.id)}"><span class="aui-frn"><b>${esc(x.name)}</b><small>${esc(`${x.g}㎡ ${x.loc}`.trim())}</small></span>` +
+      `<span class="aui-frp"><span><i class="aui-chip up">▲ ${x.rise >= 100 ? x.rise.toFixed(0) : x.rise.toFixed(1)}%</i></span><span>${eok(x.tr)} → <b>${eok(x.p)}</b></span></span></button>`).join('');
+    return `<section class="aui-card aui-rise">${trkHead('전저점 대비 상승 TOP', `<span class="aui-fc">${agoTxt(fs.t)} 확인</span>`)}` +
+      (rows ? `<div class="aui-frs">${rows}</div>` : '<p class="aui-fn">전저점이 계산된 단지가 아직 없어요.</p>') +
+      `<div class="aui-fb"><small>전저점 = 2020년 이후 가장 낮은 매매 실거래(직거래 제외)</small><button type="button" class="aui-mini" data-fresh-check${freshBusy ? ' disabled' : ''}>${freshBusy ? '확인 중…' : '다시 확인'}</button></div></section>`;
+  }
+  function recentCard(d) {
+    const fs = freshState(), pr = trkPrompt(d, '최근 거래 소식', 'aui-recent', fs, 'recent'); if (pr) return pr;
+    const rows = fs.recent.slice(0, 8).map(x => `<button type="button" class="aui-fr" data-focus="${esc(x.id)}"><span class="aui-frn"><b>${esc(x.name)}</b><small>${esc(`${x.g}㎡ ${x.loc}`.trim())}</small></span>` +
+      `<span class="aui-frp"><span>${x.k === 's' ? '매매' : '전세'} <b>${eok(x.p)}</b>${x.f ? ` · ${x.f}층` : ''}</span><span><em>${fullD(x.d)}</em></span></span></button>`).join('');
+    return `<section class="aui-card aui-recent">${trkHead('최근 거래 소식', `<span class="aui-fc">${agoTxt(fs.t)} 확인</span>`)}` +
+      (rows ? `<div class="aui-frs">${rows}</div>` : '<p class="aui-fn">최근 실거래가 없어요.</p>') +
+      `<div class="aui-fb"><small>담은 단지의 가장 최근 매매·전세 거래예요</small><button type="button" class="aui-mini" data-fresh-check${freshBusy ? ' disabled' : ''}>${freshBusy ? '확인 중…' : '다시 확인'}</button></div></section>`;
+  }
+
+  /* 랜드마크 현황 — 랜드마크 탭(Land)에 올려 둔 단지 중 가장 높은 등급을 보여 줌 */
+  let landBusy = false, landAt = 0;
+  const lmList = () => { try { return typeof Land !== 'undefined' && Land.all ? Land.all() : []; } catch (e) { return []; } };
+  function lmRow(l) {
+    const rl = typeof Real !== 'undefined' ? Real.get(l.id) : null; if (!rl) return null;
+    const q = Kit.quote(l), T = TR(), tr = T && T.has(l.id) ? T.rec(l.id) : null;
+    const v = q && q.s != null ? q.s : (rl.sale ? rl.sale.price : null), peak = tr && tr.peakO != null ? tr.peakO : (rl.peak ? rl.peak.price : null);
+    return { id: l.id, name: l.name, sgg: l.sgg || '', g: l.g, v, quoted: !!(q && q.s != null), peak, drop: v && peak ? (v / peak - 1) * 100 : null };
+  }
+  function landState() {
+    const all = lmList(); if (!all.length) return { none: 1 };
+    const g0 = all[0].grade, top = all.filter(l => l.grade === g0), ids = new Set(top.map(l => l.id));
+    const counts = CONFIG.GRADES.map(g => [g.k, all.filter(l => l.grade === g.k).length]).filter(c => c[1]);
+    let o, live = false;
+    if (top.every(l => Real.get(l.id))) { if (!landAt) landAt = Date.now(); o = { t: landAt, g0, rows: top.map(lmRow).filter(Boolean) }; lsPut(LKEY, o); live = true; }
+    else { o = lsGet(LKEY, null); if (o && o.g0 !== g0) o = null; }
+    return { g0, counts, total: top.length, live, t: o ? o.t : 0, rows: o ? o.rows.filter(r => ids.has(r.id)) : null };
+  }
+  async function landLoad() {
+    if (landBusy) return; const all = lmList(); if (!all.length) return;
+    landBusy = true; renderToday();
+    try { const g0 = all[0].grade; await Real.load(all.filter(l => l.grade === g0).map(l => ({ id: l.id, code: l.code, key: l.key, g: l.g }))); } catch (e) { /* 무시 */ }
+    landBusy = false; landAt = Date.now(); landState(); if (curId === 'today') renderToday();
+  }
+  function landmarkCard() {
+    const ls = landState(), head = (r) => trkHead('랜드마크 현황', r);
+    if (ls.none) return `<section class="aui-card aui-lm">${head()}<p class="aui-fn">랜드마크 탭에서 대표 단지를 올려 두면 여기서 현황을 볼 수 있어요.</p><button type="button" class="aui-mini on" data-go="land">랜드마크 탭 열기</button></section>`;
+    const gname = (CONFIG.GRADES.find(g => g.k === ls.g0) || {}).name || ls.g0, cnt = ls.counts.map(c => `${c[0]} ${c[1]}`).join(' · ');
+    const btn = (t) => `<button type="button" class="aui-mini on" data-lm-load${landBusy ? ' disabled' : ''}>${landBusy ? '읽는 중…' : t}</button>`;
+    if (!ls.rows) return `<section class="aui-card aui-lm">${head(`<span class="aui-fc">${esc(cnt)}</span>`)}<p class="aui-fn">${esc(gname)} ${ls.total}곳의 현재 가격과 전고점을 읽어야 볼 수 있어요.</p>${btn('현황 읽기')}</section>`;
+    const rows = ls.rows.slice().sort((a, b) => (b.drop == null ? -1e9 : b.drop) - (a.drop == null ? -1e9 : a.drop));
+    const near = rows.filter(r => r.drop != null && r.drop >= -3).length, below = rows.filter(r => r.drop != null && r.drop < -3).length;
+    const list = rows.slice(0, 5).map(r => `<button type="button" class="aui-fr" data-go="land"><span class="aui-frn"><b>${esc(r.name)}</b><small>${esc(`${r.g}㎡ ${r.sgg}`.trim())}</small></span>` +
+      `<span class="aui-frp"><span><b>${r.v ? eok(r.v) : '-'}</b> <em>${r.quoted ? '호가' : '실거래'}</em></span>${r.drop == null ? '' : `<span><i class="aui-chip ${r.drop >= -3 ? 'up' : 'down'}">${r.drop >= 0 ? '전고점' : '전고 대비 ' + r.drop.toFixed(1) + '%'}</i></span>`}</span></button>`).join('');
+    return `<section class="aui-card aui-lm">${head(`<span class="aui-fc">${esc(cnt)}</span>`)}<p class="aui-fn">${esc(gname)} ${rows.length}곳 중 전고점 −3% 이내 <b>${near}</b>곳 · 그 아래 <b>${below}</b>곳</p>` +
+      `<div class="aui-frs">${list}</div>${rows.length > 5 ? `<p class="aui-fn">그 밖에 ${rows.length - 5}곳</p>` : ''}` +
+      `<div class="aui-fb"><small>${ls.t ? agoTxt(ls.t) + ' 확인' : ''}</small><span><button type="button" class="aui-mini" data-go="land">전체 보기</button> ${btn('다시 확인')}</span></div></section>`;
+  }
+
+  /* ── 관심 단지 실거래(최대 5개) · 관심 단지 그래프(1개) ──
+     앱을 켤 때마다 파일을 받지 않도록, 단지를 고르거나 [새로고침]을 누를 때만 읽고 요약을 이 기기에 기억해 둠 */
+  const cxId = (x) => `${x.code}|${x.key}#${x.g}`;
+  const dMs = (d) => new Date(Math.floor(d / 10000), Math.floor(d / 100) % 100 - 1, d % 100).getTime();
+  const WIN = { 1: 12, 3: 36, 5: 60 };
+  async function fetchCx(x) {
+    const y = new Date().getFullYear(), tr = await Data.complexTrades(x.code, x.key, x.g, y - 5, y);
+    const f = (a) => a.map(t => [t.d, t.price, t.floor == null ? 0 : t.floor, t.direct ? 1 : 0]);
+    return { t: Date.now(), sale: f(tr.sale), rent: f(tr.rent) };
+  }
+  function monthAvg(arr, skipDirect) {
+    const n = new Date(), base = n.getFullYear() * 12 + n.getMonth(), sum = Array(60).fill(0), cnt = Array(60).fill(0);
+    arr.forEach(r => { if (skipDirect && r[3]) return; const i = 59 - (base - (Math.floor(r[0] / 10000) * 12 + (Math.floor(r[0] / 100) % 100) - 1)); if (i >= 0 && i < 60) { sum[i] += r[1]; cnt[i]++; } });
+    return sum.map((v, i) => (cnt[i] ? Math.round(v / cnt[i]) : null));
+  }
+  function summarize(raw) {
+    const kind = (arr, skip) => { const a = skip ? arr.filter(r => !r[3]) : arr; return { last: a[a.length - 1] || null, prev: a[a.length - 2] || null, mon: monthAvg(arr, skip), recent: arr.slice(-5).reverse() }; };
+    return { t: raw.t, sale: kind(raw.sale, true), rent: kind(raw.rent, false) };
+  }
+  const fillSeries = (a) => { const out = []; let last = null; a.forEach(v => { if (v != null) last = v; if (last != null) out.push(last); }); return out; };
+  let wBusy = false, gBusy = false, gHit = [];
+  const wExp = new Set();
+  async function watchRefresh(only) {
+    if (wBusy) return; wBusy = true; if (curId === 'today') renderToday();
+    const cache = lsGet(WKEY, {});
+    try { for (const w of (only ? [only] : st.watch)) { try { cache[cxId(w)] = summarize(await fetchCx(w)); lsPut(WKEY, cache); } catch (e) { /* 이 단지는 건너뜀 */ } } } finally { wBusy = false; }
+    if (curId === 'today') renderToday();
+  }
+  async function graphRefresh() {
+    if (gBusy || !st.graph) return; gBusy = true; if (curId === 'today') renderToday();
+    try { const raw = await fetchCx(st.graph); lsPut(GKEY, Object.assign({ id: cxId(st.graph) }, raw)); } catch (e) { /* 무시 */ }
+    gBusy = false; if (curId === 'today') renderToday();
+  }
+  const seg = (attr, cur, opts) => `<span class="aui-seg">${opts.map(([v, t]) => `<button type="button" ${attr}="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</span>`;
+  function watchCard() {
+    const o = st.wopt, cache = lsGet(WKEY, {}), head = `<div class="aui-fh"><b>관심 단지 실거래</b><span class="aui-fc">${st.watch.length} / 5</span></div>`;
+    if (!st.watch.length) return `<section class="aui-card aui-wl">${head}<p class="aui-fn">자주 보는 단지를 최대 5개까지 골라 두면 최근 실거래를 한눈에 볼 수 있어요. 평형도 직접 정해요.</p><button type="button" class="aui-mini on" data-wedit>단지 고르기</button></section>`;
+    const win = WIN[o.range];
+    const rows = st.watch.map(w => {
+      const id = cxId(w), c = cache[id], nm = `<span class="aui-frn"><b>${esc(w.name)}</b><small>${esc(`${w.g}㎡ ${w.sgg} ${w.dong}`.trim())}</small></span>`;
+      if (!c) return `<div class="aui-wr"><div class="aui-wrh">${nm}<span class="aui-fn">아직 읽지 않았어요</span></div></div>`;
+      const k = c[o.kind], last = k.last;
+      if (!last) return `<div class="aui-wr"><div class="aui-wrh">${nm}<span class="aui-fn">${o.kind === 'sale' ? '매매' : '전세'} 거래가 없어요</span></div></div>`;
+      const prev = k.prev, ch = prev && prev[1] ? (last[1] - prev[1]) / prev[1] * 100 : null, cls = ch == null ? '' : ch > 0 ? 'up' : ch < 0 ? 'down' : '';
+      const wv = k.mon.slice(-win), nn = wv.filter(v => v != null), pp = nn.length >= 2 ? (nn[nn.length - 1] - nn[0]) / nn[0] * 100 : null, pc = pp == null ? '' : pp > 0 ? 'up' : pp < 0 ? 'down' : '';
+      const open = wExp.has(id);
+      return `<div class="aui-wr${open ? ' open' : ''}"><button type="button" class="aui-wrh" data-wx="${esc(id)}" aria-expanded="${open}">${nm}` +
+        `<span class="aui-wsp ${pc}">${spark(fillSeries(wv), 64, 28, 1.8, false)}<small>${o.range}년 ${pp == null ? '—' : sgn(pp)}</small></span>` +
+        `<span class="aui-wpr"><b>${eok(last[1])}</b><span><i class="aui-chip ${cls}">${ch == null ? '—' : (ch > 0 ? '▲' : ch < 0 ? '▼' : '') + Math.abs(ch).toFixed(1) + '%'}</i></span><em>${fullD(last[0])}</em></span></button>` +
+        (open ? `<ul class="aui-wrc">${k.recent.map(r => `<li><span>${fullD(r[0])}</span><span>${r[2] ? r[2] + '층' : '-'}</span><b>${eok(r[1])}</b>${r[3] ? '<i class="aui-chip">직거래</i>' : ''}</li>`).join('')}</ul>` : '') + '</div>';
+    }).join('');
+    const ts = st.watch.map(w => (cache[cxId(w)] || {}).t).filter(Boolean), oldest = ts.length ? Math.min(...ts) : 0;
+    return `<section class="aui-card aui-wl">${head}<div class="aui-wctl">${seg('data-wk', o.kind, [['sale', '매매'], ['rent', '전세']])}${seg('data-wr', o.range, [[1, '1년'], [3, '3년'], [5, '5년']])}</div>` +
+      `<div class="aui-wrs">${rows}</div><p class="aui-fn">${o.kind === 'sale' ? '매매는 직거래를 뺀 최근 거래예요. 단지를 누르면 최근 5건이 펼쳐져요.' : '전세는 보증금 기준이에요. 단지를 누르면 최근 5건이 펼쳐져요.'}</p>` +
+      `<div class="aui-fb"><small>${oldest ? agoTxt(oldest) + ' 읽음' : ''}</small><span><button type="button" class="aui-mini" data-wedit>단지 고르기</button> <button type="button" class="aui-mini on" data-wref${wBusy ? ' disabled' : ''}>${wBusy ? '읽는 중…' : '새로고침'}</button></span></div></section>`;
+  }
+
+  /* 그래프: 점 = 개별 거래, 선 = 월 평균 (매매는 직거래를 뺌), 점선 = 내 호가(트래킹에 담은 단지만) */
+  const GW = 326, GH = 190;
+  function niceTicks(mn, mx, n) {
+    const span = (mx - mn) || mx * .1 || 1, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag, step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag, out = [];
+    for (let v = Math.floor(mn / step) * step; v <= mx + step * .5; v += step) out.push(Math.round(v));
+    return out;
+  }
+  const axLab = (v) => { const e = v / 10000; return (Math.abs(e - Math.round(e)) < 1e-6 ? String(Math.round(e)) : e.toFixed(1)) + '억'; };
+  function graphSvg(raw, o, ask) {
+    const L = 40, R = 8, Tp = 10, B = 22, now = Date.now(), start = now - o.range * 365.25 * 864e5;
+    const mk = (arr, skip) => arr.map(r => ({ t: dMs(r[0]), p: r[1], f: r[2], x: r[3], d: r[0] })).filter(r => r.t >= start && (o.direct || !(skip && r.x)));
+    const S = mk(raw.sale, true), Rn = mk(raw.rent, false), A = o.ask && ask ? ask : null;
+    const vals = [...S, ...Rn].map(r => r.p).concat(A ? [...A.s, ...A.r].map(r => r.p) : []);
+    if (!vals.length) return null;
+    let mn = Math.min(...vals), mx = Math.max(...vals); const pad = ((mx - mn) || mx * .1) * .08; mn -= pad; mx += pad;
+    const ticks = niceTicks(mn, mx, 4), y0 = ticks[0], y1 = ticks[ticks.length - 1];
+    const X = (t) => L + (t - start) / (now - start) * (GW - L - R), Y = (p) => Tp + (1 - (p - y0) / (y1 - y0)) * (GH - Tp - B);
+    const avg = (pts) => { const m = new Map(); pts.filter(r => !r.x).forEach(r => { const k = Math.floor(r.d / 100), a = m.get(k) || [0, 0]; a[0] += r.p; a[1]++; m.set(k, a); }); return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, a]) => ({ t: Math.min(dMs(k * 100 + 15), now), p: a[0] / a[1] })); };
+    const path = (pts) => 'M' + pts.map(r => `${X(r.t).toFixed(1)} ${Y(r.p).toFixed(1)}`).join(' L');
+    const hit = [], kn = { s: '매매', r: '전세' };
+    const dots = (pts, k) => pts.map(r => { const x = X(r.t), y = Y(r.p); hit.push({ x, y, txt: `${fullD(r.d)} · ${kn[k]} ${eok(r.p)}${r.f ? ` · ${r.f}층` : ''}${r.x ? ' · 직거래' : ''}` });
+      return k === 's' ? (r.x ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" class="gd-sd"/>` : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.3" class="gd-s"/>`) : `<rect x="${(x - 2.2).toFixed(1)}" y="${(y - 2.2).toFixed(1)}" width="4.4" height="4.4" class="gd-r"/>`; }).join('');
+    const grid = ticks.map(v => `<line x1="${L}" x2="${GW - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="g-grid"/><text x="${L - 5}" y="${(Y(v) + 3.5).toFixed(1)}" text-anchor="end" class="g-tx">${axLab(v)}</text>`).join('');
+    const xs = [];
+    if (o.range === 1) { for (let i = 0; i <= 4; i++) { const dt = new Date(now); dt.setDate(1); dt.setMonth(dt.getMonth() - 12 + i * 3); xs.push([dt.getTime(), `${dt.getMonth() + 1}월`]); } }
+    else { for (let yy = new Date(start).getFullYear() + 1; yy <= new Date().getFullYear(); yy++) xs.push([new Date(yy, 0, 1).getTime(), `${String(yy).slice(2)}년`]); }
+    const xl = xs.filter(a => a[0] >= start && a[0] <= now).map(a => `<line x1="${X(a[0]).toFixed(1)}" x2="${X(a[0]).toFixed(1)}" y1="${GH - B}" y2="${GH - B + 3}" class="g-grid"/><text x="${X(a[0]).toFixed(1)}" y="${GH - 6}" text-anchor="middle" class="g-tx">${a[1]}</text>`).join('');
+    const aS = avg(S), aR = avg(Rn);
+    const lines = (aR.length > 1 ? `<path d="${path(aR)}" class="gl-r"/>` : '') + (aS.length > 1 ? `<path d="${path(aS)}" class="gl-s"/>` : '') +
+      (A && A.s.length > 1 ? `<path d="${path(A.s)}" class="ga-s"/>` : '') + (A && A.r.length > 1 ? `<path d="${path(A.r)}" class="ga-r"/>` : '');
+    const svg = `<svg class="aui-gsvg" data-gsvg viewBox="0 0 ${GW} ${GH}" width="100%" role="img" aria-label="실거래 산점도와 월 평균선">${grid}${xl}${dots(Rn, 'r')}${dots(S, 's')}${lines}<g id="auiGMark"></g></svg>`;
+    const rows = [...S.map(r => ['매매', r]), ...Rn.map(r => ['전세', r])].sort((a, b) => b[1].d - a[1].d).slice(0, 10);
+    return { svg, hit, rows, nS: S.length, nR: Rn.length };
+  }
+  function graphCard() {
+    const g = st.graph, head = `<div class="aui-fh"><b>관심 단지 그래프</b>${g ? `<span class="aui-fc">${esc(`${g.g}㎡`)}</span>` : ''}</div>`;
+    if (!g) return `<section class="aui-card aui-gc">${head}<p class="aui-fn">단지 1개를 골라 두면 매매·전세 실거래를 점으로, 월 평균을 선으로 그려 드려요.</p><button type="button" class="aui-mini on" data-gedit>단지 고르기</button></section>`;
+    const id = cxId(g), raw = lsGet(GKEY, null), btn = `<button type="button" class="aui-mini on" data-gref${gBusy ? ' disabled' : ''}>${gBusy ? '읽는 중…' : '새로고침'}</button>`;
+    const title = `<div class="aui-gt1"><b>${esc(g.name)}</b><small>${esc(`${g.sgg} ${g.dong}`.trim())}</small></div>`;
+    if (!raw || raw.id !== id) return `<section class="aui-card aui-gc">${head}${title}<p class="aui-fn">${gBusy ? '실거래를 읽고 있어요…' : '아직 실거래를 읽지 않았어요.'}</p><div class="aui-fb"><button type="button" class="aui-mini" data-gedit>단지 바꾸기</button>${btn}</div></section>`;
+    const T = TR(), tracked = !!(T && T.has && T.has(id));
+    let ask = null;
+    if (tracked) { try { const qs = (T.rec(id) || {}).quotes || {}, pt = (f) => Object.keys(qs).map(Number).filter(m => qs[m] && qs[m][f] != null).sort((a, b) => a - b).map(m => ({ t: Math.min(dMs(m * 100 + 15), Date.now()), p: qs[m][f] })); ask = { s: pt('s'), r: pt('r') }; } catch (e) { ask = null; } }
+    const o = { range: g.range, direct: g.direct, ask: g.ask }, res = graphSvg(raw, o, ask);
+    gHit = res ? res.hit : [];
+    const chips = seg('data-gr', g.range, [[1, '1년'], [3, '3년'], [5, '5년']]);
+    const ck = `<label class="aui-ck2"><input type="checkbox" data-gd${g.direct ? ' checked' : ''}> 직거래 포함</label>` + (tracked ? `<label class="aui-ck2"><input type="checkbox" data-ga${g.ask ? ' checked' : ''}> 내 호가</label>` : '');
+    const legend = `<div class="aui-gleg"><span><i class="gk gk-s"></i>매매</span><span><i class="gk gk-r"></i>전세</span><span><i class="gk gk-l"></i>월 평균</span>${g.direct ? '<span><i class="gk gk-sd"></i>직거래</span>' : ''}${g.ask && tracked ? '<span><i class="gk gk-a"></i>내 호가</span>' : ''}</div>`;
+    const tbl = res ? `<details class="aui-gtb"><summary>최근 거래 표로 보기</summary><table><tbody>${res.rows.map(([k, r]) => `<tr><td>${fullD(r.d)}</td><td>${k}</td><td>${r.f ? r.f + '층' : '-'}</td><td><b>${eok(r.p)}</b>${r.x ? ' 직거래' : ''}</td></tr>`).join('')}</tbody></table></details>` : '';
+    return `<section class="aui-card aui-gc">${head}${title}<div class="aui-wctl">${chips}</div><div class="aui-wctl">${ck}</div>` +
+      (res ? `<div class="aui-gwrap">${res.svg}</div>${legend}<div class="aui-gread" id="auiGRead" aria-live="polite">점을 누르면 거래 내용이 보여요 · 매매 ${res.nS}건 · 전세 ${res.nR}건</div>${tbl}` : '<p class="aui-fn">이 기간에는 거래가 없어요. 기간을 늘려 보세요.</p>') +
+      `<div class="aui-fb"><small>${agoTxt(raw.t)} 읽음</small><span><button type="button" class="aui-mini" data-gedit>단지 바꾸기</button> ${btn}</span></div></section>`;
+  }
+
+  /* 단지 고르기 창 (검색 → 평형 → 담기). mode: 'watch' 최대 5개 / 'graph' 1개 */
+  let pend = null;
+  function openCxPick(mode) {
+    pend = null;
+    showSheet(`<div class="aui-ph"><b>${mode === 'watch' ? '관심 단지 고르기' : '그래프로 볼 단지'}</b><button type="button" data-close aria-label="닫기">${ic('x', 20)}</button></div>` +
+      '<div class="aui-gh" id="auiWHint"></div><div id="auiWList"></div><div class="aui-gh">단지 이름으로 찾기</div>' +
+      '<div class="aui-fsearch"><input id="auiWQ" type="search" placeholder="예) 래미안 퍼스티지" autocomplete="off"></div><div id="auiWPick"></div>' +
+      '<div class="aui-foot"><button type="button" data-close>닫기</button></div>');
+    const body = $('auiPBody'), list = () => (mode === 'watch' ? st.watch : (st.graph ? [st.graph] : []));
+    const draw = () => {
+      $('auiWHint').textContent = mode === 'watch' ? `담은 단지 ${st.watch.length} / 5 · 같은 단지도 평형이 다르면 따로 담아요` : '단지 1개만 볼 수 있어요. 새로 고르면 바뀌어요.';
+      $('auiWList').innerHTML = list().length ? list().map(w => `<div class="aui-crow"><span class="aui-cn">${esc(w.name)} <small>${esc(`${w.g}㎡ ${w.sgg} ${w.dong}`.trim())}</small></span><button type="button" data-wrm="${esc(cxId(w))}" aria-label="빼기">✕</button></div>`).join('') : '<p class="aui-none" style="margin:4px 0">아직 없어요.</p>';
+    };
+    draw();
+    body.onclick = async (e) => {
+      const rm = e.target.closest('[data-wrm]');
+      if (rm) {
+        if (mode === 'watch') { st.watch = st.watch.filter(w => cxId(w) !== rm.dataset.wrm); const c = lsGet(WKEY, {}); delete c[rm.dataset.wrm]; lsPut(WKEY, c); wExp.delete(rm.dataset.wrm); }
+        else { st.graph = null; try { localStorage.removeItem(GKEY); } catch (x) { /* 무시 */ } }
+        save(); draw(); if (curId === 'today') renderToday(); return;
+      }
+      if (e.target.closest('[data-wadd]') && pend) {
+        const x = pend.x, g = +$('auiWG').value; if (!g) return;
+        const item = { code: x.code, key: x.key, g, name: x.name, sgg: x.sgg, dong: x.dong };
+        if (mode === 'watch') {
+          if (st.watch.some(w => cxId(w) === cxId(item))) { if (U.toast) U.toast('이미 담은 단지·평형이에요'); return; }
+          if (st.watch.length >= 5) { if (U.toast) U.toast('5개를 모두 채웠어요. 하나를 먼저 빼 주세요'); return; }
+          st.watch.push(item);
+        } else st.graph = Object.assign(item, { range: 3, direct: 0, ask: 0 });
+        save(); $('auiWPick').innerHTML = '<p class="aui-fn">실거래를 읽는 중이에요…</p>'; pend = null; $('auiWQ').value = ''; draw();
+        try { const raw = await fetchCx(item); if (mode === 'watch') { const c = lsGet(WKEY, {}); c[cxId(item)] = summarize(raw); lsPut(WKEY, c); } else lsPut(GKEY, Object.assign({ id: cxId(item) }, raw)); } catch (x) { /* 나중에 새로고침 */ }
+        if ($('auiWPick')) $('auiWPick').innerHTML = '<p class="aui-fn">담았어요. 닫으면 홈에서 볼 수 있어요.</p>';
+        if (curId === 'today') renderToday();
+      }
+    };
+    Finder.attach($('auiWQ'), async (x) => {
+      pend = { x }; const box = $('auiWPick'); box.innerHTML = '<p class="aui-fn">평형을 찾는 중이에요…</p>';
+      try {
+        const a = await Finder.areas(x.code, x.key);
+        if (!pend || pend.x !== x) return;
+        if (!a.list.length) { box.innerHTML = '<p class="aui-fn">이 단지는 실거래가 아직 없어요.</p>'; return; }
+        const full = mode === 'watch' && st.watch.length >= 5;
+        box.innerHTML = `<div class="aui-pickc"><b>${esc(x.name)}</b><small>${esc(`${x.sido} ${x.sgg} ${x.dong}`)}</small><label class="aui-slot"><span>평형</span><select id="auiWG">${a.html}</select></label>` +
+          `<button type="button" class="aui-mini on" data-wadd${full ? ' disabled' : ''}>${full ? '5개가 가득 찼어요' : (mode === 'watch' ? '이 단지 담기' : '이 단지로 그래프 보기')}</button></div>`;
+        if (a.best != null) $('auiWG').value = String(a.best);
+      } catch (err) { box.innerHTML = '<p class="aui-fn">평형을 읽지 못했어요. 다시 눌러 보세요.</p>'; }
+    });
+  }
+
   function renderToday() {
     const root = $('tab-today'); if (!root) return;
     const d = briefing(), now = new Date();
@@ -20992,7 +21235,7 @@ const AtlasUI = (() => {
     let sc = st.pins.filter(id => nmAll.has(id)), scNote = '';
     if (!sc.length) { sc = rec.filter(id => nmAll.has(id)).slice(0, 4); scNote = sc.length ? '최근에 연 탭이에요. ☰ 메뉴에서 탭을 길게 눌러 ★로 담으면 여기에 고정돼요.' : '☰ 메뉴에서 탭을 길게 눌러 ★로 담으면 여기에 나타나요.'; }
     const shortcuts = `<div class="aui-sect"><b>바로가기</b></div>` + (sc.length ? `<div class="aui-short">${sc.slice(0, 8).map(id => `<button type="button" class="aui-card aui-st" data-go="${esc(id)}">${ic(iconOf(id), 22)}<b>${esc(tabLabel(id, nmAll))}</b></button>`).join('')}</div>` : '') + (scNote ? `<p class="aui-hint" style="margin:6px 4px 0">${scNote}</p>` : '');
-    const parts = { hero, movers, survey: t1, safe: t2, banner, shortcuts, fresh: freshCard(d), hogaprog: hogaCard(d), oneline: onelineCard(d), backup: backupCard() };
+    const parts = { hero, movers, survey: t1, safe: t2, banner, shortcuts, fresh: freshCard(d), hogaprog: hogaCard(d), oneline: onelineCard(d), backup: backupCard(), watch: watchCard(), graph: graphCard(), landmark: landmarkCard(), rise: riseCard(d), recent: recentCard(d) };
     const ord = st.cards.order.filter(isShown);
     let out = '';
     for (let k = 0; k < ord.length; k++) {
@@ -21020,6 +21263,24 @@ const AtlasUI = (() => {
   }
   function todayClick(e) {
     if (e.target.closest('[data-fresh-check]')) return freshCheck();
+    if (e.target.closest('[data-lm-load]')) return landLoad();
+    const wx = e.target.closest('[data-wx]'); if (wx) { const id = wx.dataset.wx; if (wExp.has(id)) wExp.delete(id); else wExp.add(id); return renderToday(); }
+    const wk = e.target.closest('[data-wk]'); if (wk) { st.wopt.kind = wk.dataset.wk === 'rent' ? 'rent' : 'sale'; save(); return renderToday(); }
+    const wrg = e.target.closest('[data-wr]'); if (wrg) { st.wopt.range = +wrg.dataset.wr; save(); return renderToday(); }
+    if (e.target.closest('[data-wedit]')) return openCxPick('watch');
+    if (e.target.closest('[data-wref]')) return watchRefresh();
+    if (e.target.closest('[data-gedit]')) return openCxPick('graph');
+    if (e.target.closest('[data-gref]')) return graphRefresh();
+    const gr = e.target.closest('[data-gr]'); if (gr && st.graph) { st.graph.range = +gr.dataset.gr; save(); return renderToday(); }
+    const gdk = e.target.closest('input[data-gd]'); if (gdk && st.graph) { st.graph.direct = gdk.checked ? 1 : 0; save(); return renderToday(); }
+    const gak = e.target.closest('input[data-ga]'); if (gak && st.graph) { st.graph.ask = gak.checked ? 1 : 0; save(); return renderToday(); }
+    const gsv = e.target.closest('[data-gsvg]');
+    if (gsv) {
+      const r = gsv.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * GW, sy = (e.clientY - r.top) / r.height * GH; let best = null, bd = 1e9;
+      gHit.forEach(h => { const dd = Math.hypot(h.x - sx, h.y - sy); if (dd < bd) { bd = dd; best = h; } });
+      if (best && bd < 22) { const rd = $('auiGRead'), m = $('auiGMark'); if (rd) rd.textContent = best.txt; if (m) m.innerHTML = `<circle cx="${best.x.toFixed(1)}" cy="${best.y.toFixed(1)}" r="6" class="gm"/>`; }
+      return;
+    }
     if (e.target.closest('[data-fresh-seen]')) { const T = TR(); if (T && T.markSeen) { T.markSeen(); try { localStorage.removeItem(FKEY); } catch (x) { /* 무시 */ } freshAt = 0; renderToday(); } return; }
     if (e.target.closest('[data-fresh-all]')) return openTrackingShow('new');
     if (e.target.closest('[data-hp-empty]')) return openTrackingShow('empty');

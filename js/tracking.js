@@ -784,7 +784,15 @@ const Tracking = (() => {
       return { id: it.id, name: it.name, g: it.g, loc: `${it.sgg || ''} ${it.dong || ''}`.trim(), sp: s ? s.price : null, sd: s ? s.d : null, rp: r ? r.price : null, rd: r ? r.d : null,
         hi: !!(s && c.peakAuto && s.d === c.peakAuto.d && s.price === c.peakAuto.price), low: !!(s && c.groups[0]?.s != null && s.price < c.groups[0].s) };
     });
-    return { list, checked: items.filter(it => real.has(it.id)).length, total: items.length };
+    const loc = (it) => `${it.sgg || ''} ${it.dong || ''}`.trim();
+    const rise = items.map(it => ({ it, c: compute(it) })).filter(x => x.c.rise != null && x.c.trough).sort((a, b) => b.c.rise - a.c.rise).slice(0, 10)
+      .map(x => ({ id: x.it.id, name: x.it.name, g: x.it.g, loc: loc(x.it), p: x.c.base, tr: x.c.trough, rise: x.c.rise }));
+    const recent = [];
+    items.forEach(it => { const rl = real.get(it.id); if (!rl) return;
+      if (rl.sale) recent.push({ id: it.id, name: it.name, g: it.g, loc: loc(it), k: 's', p: rl.sale.price, d: rl.sale.d, f: rl.sale.floor });
+      if (rl.rent) recent.push({ id: it.id, name: it.name, g: it.g, loc: loc(it), k: 'r', p: rl.rent.price, d: rl.rent.d, f: rl.rent.floor }); });
+    recent.sort((a, b) => b.d - a.d);
+    return { list, rise, recent: recent.slice(0, 12), checked: items.filter(it => real.has(it.id)).length, total: items.length };
   }
   /** 아직 실거래를 안 불러온 단지만 불러옴 (화면은 그대로) */
   async function ensureReal() { const need = items.filter(it => !real.has(it.id)); if (need.length) await load(false, need); }
