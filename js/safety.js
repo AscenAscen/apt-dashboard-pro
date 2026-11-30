@@ -287,9 +287,18 @@ const Safety = (() => {
   const ghCfg = () => kvGet('gh', null);
   /** X-GitHub-Api-Version 같은 덧붙임 머리글은 일부 환경에서 브라우저 사전 검사(CORS)에 막힐 수 있어 쓰지 않음 */
   const ghFetch = async (cfg, path, init = {}) => {
-    try { return await fetch(`https://api.github.com/repos/${cfg.repo}/${path}`, { ...init, headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(init.headers || {}) } }); }
+    try { return await fetch(`https://api.github.com/repos/${cfg.repo}${path ? '/' + path : ''}`, { ...init, headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github+json', ...(init.headers || {}) } }); }
     catch (e) { console.warn('GitHub 요청 실패', e); throw new Error(`GitHub에 연결하지 못했어요. 인터넷 연결, 광고·보안 차단 프로그램, 회사/학교 네트워크를 확인해 주세요. (${String((e && e.message) || e).slice(0, 80)})`); }
   };
+  /** 연결이 안 될 때 원인을 둘로 가름: ① api.github.com 자체가 막힘 ② 인증이 붙은 요청만 막힘 */
+  async function ghDiag(token) {
+    const t = (u, init) => fetch(u, init).then(() => true, () => false);
+    const plain = await t('https://api.github.com/zen', { cache: 'no-store' });
+    if (!plain) return '진단: api.github.com 에 아예 접속이 안 돼요 → 이 PC의 네트워크·보안 프로그램·확장 프로그램이 막고 있어요.';
+    const auth = await t('https://api.github.com/rate_limit', { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } });
+    if (!auth) return '진단: GitHub 접속은 되는데 "토큰이 붙은 요청"만 막혀요 → 확장 프로그램(사용자 스크립트·보안 도구)이나 보안 프로그램이 헤더를 막는 것 같아요.';
+    return '진단: 두 요청 모두 통과했어요. 잠시 후 다시 시도해 보세요.';
+  }
   async function ghErr(r) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) { /* 무시 */ } return new Error(`GitHub ${r.status}${m ? ' · ' + m : ''}`); }
   /** 연결 확인: 저장소가 있고, 비공개이고, 쓸 수 있어야 통과 */
   async function ghCheck(cfg) {
@@ -561,7 +570,11 @@ const Safety = (() => {
         if (!token) return toast('토큰을 붙여 넣어 주세요.');
         if (!/^[A-Za-z0-9_]{20,}$/.test(token)) return toast('토큰 모양이 달라요. 영문·숫자로만 된 긴 글자(github_pat_…)를 GitHub 화면에서 복사해 붙여 넣어 주세요. (점이나 공백, 한글이 섞이면 안 돼요)');
         b.disabled = true; toast('연결을 확인하는 중…');
-        try { await ghCheck({ repo, token }); } catch (err) { b.disabled = false; return toast('연결 실패: ' + (err.message || err)); }
+        try { await ghCheck({ repo, token }); } catch (err) {
+          b.disabled = false; let msg = '연결 실패: ' + (err.message || err);
+          if (/연결하지 못했어요/.test(msg)) { try { msg += '\n' + await ghDiag(token); } catch (e2) { /* 무시 */ } }
+          alert(msg); return;
+        }
         await kvSet('gh', { repo, token }); await kvSet('gitDay', ''); await kvSet('errGit', null);
         try { await ghBackup(gather()); await kvSet('gitDay', day()); toast('✅ GitHub 연결 완료 · 첫 보관을 올렸습니다.'); } catch (err) { await kvSet('errGit', { t: Date.now(), msg: String(err.message || err).slice(0, 120) }); toast('연결은 됐지만 올리지 못했습니다: ' + (err.message || err)); }
         healthChip(); return render();
