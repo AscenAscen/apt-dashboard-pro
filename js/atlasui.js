@@ -14,15 +14,29 @@ const AtlasUI = (() => {
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   /* 홈 화면 꾸미기: 아래 메뉴 4칸 · 자주 쓰는 탭(★) · 홈 카드 켜기/순서 — 이 기기에 저장(백업에도 포함) */
   const DEF_NAV = ['today', 'start', 'tracking', 'survey'];
+  const ACTS = {   /* ＋ 버튼의 빠른 동작 목록 (고를 수 있는 것들). 'tab:탭이름' 형태는 어떤 탭이든 바로가기로 추가 */
+    find: ['search', '단지 찾아서 트래킹에 담기', '이름으로 찾아 내 폴더에 추가해요'],
+    quote: ['star', '이번 달 호가 적기', '내가 담은 단지의 매매·전세 호가를 입력해요'],
+    survey: ['clip', '지역 전수조사 하기', '한 지역의 모든 단지 호가를 한꺼번에 적어요'],
+    map: ['pin', '지도에서 단지 찾기', '지도를 보며 단지와 실거래를 확인해요'],
+    cmdk: ['search', '어디서든 단지 검색', '모든 탭의 단지를 이름으로 바로 찾아요'],
+    safe: ['gear', '안전 보관 열기', '기록 백업·복원 상태를 확인해요'],
+    theme: ['sun', '밝은 · 어두운 화면 바꾸기', '야외에서는 밝게, 밤에는 어둡게'],
+  };
+  const DEF_ACTS = ['find', 'quote', 'survey', 'map'];
+  const DEF_OPTS = { title: '오늘의 단지', movers: 5, sort: 'abs', chart: 1 };
   const CARDS = [['hero', '내 트래킹 요약 (평균 호가 변동)'], ['movers', '이번 달 많이 움직인 단지'], ['survey', '전수조사 진행'], ['safe', '안전 보관 상태'], ['banner', '이번 달 안내']];
-  let st = { on: 1, nav: DEF_NAV.slice(), pins: [], cards: { order: CARDS.map(c => c[0]), off: [] } }, inited = false, curId = '', obs = null, healthSeq = 0;
+  let st = { on: 1, nav: DEF_NAV.slice(), pins: [], acts: DEF_ACTS.slice(), opts: Object.assign({}, DEF_OPTS), cards: { order: CARDS.map(c => c[0]), off: [] } }, inited = false, curId = '', obs = null, healthSeq = 0;
   const load = () => {
     const v = Store.get(KEY, {}) || {};
     let nav = Array.isArray(v.nav) && v.nav.length === 4 ? v.nav.map(String) : DEF_NAV.slice();
     if (new Set(nav).size !== 4) nav = DEF_NAV.slice();
     const ord = (v.cards && Array.isArray(v.cards.order) ? v.cards.order : []).filter(id => CARDS.some(c => c[0] === id));
     CARDS.forEach(c => { if (!ord.includes(c[0])) ord.push(c[0]); });
-    st = { on: v.on === 0 ? 0 : 1, nav, pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [] } };
+    const o = Object.assign({}, DEF_OPTS, v.opts || {});
+    o.movers = [3, 5, 8, 10].includes(+o.movers) ? +o.movers : 5; o.sort = ['abs', 'up', 'down', 'added'].includes(o.sort) ? o.sort : 'abs'; o.chart = o.chart === 0 ? 0 : 1; o.title = String(o.title == null ? DEF_OPTS.title : o.title).slice(0, 14);
+    const acts = Array.isArray(v.acts) ? v.acts.map(String).filter((x, i, a) => a.indexOf(x) === i) : DEF_ACTS.slice();
+    st = { on: v.on === 0 ? 0 : 1, acts, opts: o, nav, pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [] } };
   };
   /* 최근 연 탭은 기록(Store)에 넣지 않고 이 브라우저에만 적어 둠 — 탭을 옮길 때마다 동기화·백업이 돌지 않게 */
   const getRecent = () => { try { const a = JSON.parse(localStorage.getItem('apt.aui.recent') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
@@ -122,10 +136,14 @@ const AtlasUI = (() => {
       s.innerHTML = '<div class="aui-back" data-close></div><div class="aui-panel"><div class="aui-grip"></div><div class="aui-pbody" id="auiPBody"></div></div>';
       s.addEventListener('click', (e) => {
         if (Date.now() < swallow) return;                       // 길게 누른 직후 손을 뗄 때 생기는 클릭은 무시
-        const t = e.target.closest('[data-close],[data-go],[data-act],[data-off],[data-flip],[data-edit],[data-back],[data-slot],[data-pin],[data-cup],[data-cdn],[data-edreset],[data-unpin]'); if (!t) return;
+        const t = e.target.closest('[data-close],[data-go],[data-act],[data-off],[data-flip],[data-edit],[data-back],[data-slot],[data-pin],[data-cup],[data-cdn],[data-edreset],[data-unpin],[data-aup],[data-adn],[data-arm],[data-aadd]'); if (!t) return;
         if (t.hasAttribute('data-edit')) return openEdit();
         if (t.hasAttribute('data-back')) return openMenu();
         if (t.hasAttribute('data-edreset')) return editReset();
+        if (t.dataset.aup) return moveAct(t.dataset.aup, -1);
+        if (t.dataset.adn) return moveAct(t.dataset.adn, 1);
+        if (t.dataset.arm) { st.acts = st.acts.filter(x => x !== t.dataset.arm); save(); return drawEditActs(); }
+        if (t.hasAttribute('data-aadd')) { const v = $('auiAddSel').value; if (v && !st.acts.includes(v)) { st.acts.push(v); save(); } return drawEditActs(); }
         if (t.dataset.cup) return moveCard(t.dataset.cup, -1);
         if (t.dataset.cdn) return moveCard(t.dataset.cdn, 1);
         if (t.dataset.unpin) { togglePin(t.dataset.unpin); return drawEditPins(); }
@@ -138,10 +156,12 @@ const AtlasUI = (() => {
         if (t.dataset.go) go(t.dataset.go);
       });
       s.addEventListener('input', (e) => { if (e.target.id === 'auiQ') drawMenuList(e.target.value); });
+      s.addEventListener('input', (e) => { if (e.target.matches && e.target.matches('input[data-opt="title"]')) { st.opts.title = e.target.value.slice(0, 14); save(); } });
       s.addEventListener('change', (e) => {
         const t = e.target;
         if (t.matches && t.matches('select[data-slotsel]')) { setSlot(+t.dataset.slotsel, t.value, false); drawEditSlots(); }
         else if (t.matches && t.matches('input[data-con]')) { toggleCard(t.dataset.con, t.checked); }
+        else if (t.matches && t.matches('[data-opt]')) { setOpt(t); }
       });
       /* 메뉴 칸을 길게 누르면: 아래 메뉴 칸 고르기 / ★ 자주 쓰는 탭 */
       let lp = 0;
@@ -160,13 +180,17 @@ const AtlasUI = (() => {
   function showSheet(html) { const s = sheet(); $('auiPBody').innerHTML = html; s.hidden = false; document.body.classList.add('aui-lock'); }
 
   /* ＋ 빠른 동작 */
+  function actInfo(a) {
+    if (ACTS[a]) return ACTS[a];
+    if (a.indexOf('tab:') === 0) { const id = a.slice(4), nm = tabNames(); return nm.has(id) ? [iconOf(id), tabLabel(id, nm), '이 탭을 바로 열어요'] : null; }
+    return null;
+  }
   function openAdd() {
-    const row = (a, icon, t, d) => `<button type="button" class="aui-act" data-act="${a}"><span class="aui-ai">${ic(icon, 22)}</span><span class="aui-at"><b>${t}</b><small>${d}</small></span><span class="aui-an">${ic('next', 18)}</span></button>`;
+    const row = (a, [icon, t, d]) => `<button type="button" class="aui-act" data-act="${esc(a)}"><span class="aui-ai">${ic(icon, 22)}</span><span class="aui-at"><b>${esc(t)}</b><small>${esc(d)}</small></span><span class="aui-an">${ic('next', 18)}</span></button>`;
+    const rows = st.acts.map(a => [a, actInfo(a)]).filter(x => x[1]).map(([a, i]) => row(a, i)).join('');
     showSheet('<div class="aui-ph"><b>무엇을 할까요?</b><button type="button" data-close aria-label="닫기">' + ic('x', 20) + '</button></div>' +
-      row('find', 'search', '단지 찾아서 트래킹에 담기', '이름으로 찾아 내 폴더에 추가해요') +
-      row('quote', 'star', '이번 달 호가 적기', '내가 담은 단지의 매매·전세 호가를 입력해요') +
-      row('survey', 'clip', '지역 전수조사 하기', '한 지역의 모든 단지 호가를 한꺼번에 적어요') +
-      row('map', 'pin', '지도에서 단지 찾기', '지도를 보며 단지와 실거래를 확인해요'));
+      (rows || '<p class="aui-none">동작이 모두 빠져 있어요.<br>☰ 메뉴 → 홈 화면 꾸미기에서 추가할 수 있어요.</p>') +
+      '<div class="aui-foot"><button type="button" data-edit>⚙ 이 목록 고치기</button></div>');
   }
   function act(a) {
     closeSheet();
@@ -174,6 +198,10 @@ const AtlasUI = (() => {
     else if (a === 'quote') go('tracking');
     else if (a === 'survey') go('survey');
     else if (a === 'map') { go('start'); setTimeout(() => { const i = document.querySelector('.st-search input'); if (i) i.focus(); }, 300); }
+    else if (a === 'cmdk') { if (typeof CmdK !== 'undefined') setTimeout(() => CmdK.open(), 120); }
+    else if (a === 'safe') { if (typeof Safety !== 'undefined') Safety.open(); }
+    else if (a === 'theme') flipTheme();
+    else if (a.indexOf('tab:') === 0) go(a.slice(4));
   }
 
   /* ☰ 전체 메뉴 */
@@ -261,10 +289,12 @@ const AtlasUI = (() => {
     showSheet(`<div class="aui-ph"><b>홈 화면 꾸미기</b><button type="button" data-close aria-label="닫기">${ic('x', 20)}</button></div>` +
       '<div class="aui-gh">아래 메뉴 (가운데 ＋ 는 고정)</div><div id="auiEdSlots"></div>' +
       '<div class="aui-gh">홈 카드 — 켜고 끄기 · 순서</div><div id="auiEdCards"></div>' +
+      '<div class="aui-gh">홈 화면에 보이는 정보</div><div id="auiEdOpts"></div>' +
+      '<div class="aui-gh">＋ 버튼 빠른 동작 — 넣고 빼기 · 순서</div><div id="auiEdActs"></div>' +
       '<div class="aui-gh">자주 쓰는 탭</div><div id="auiEdPins"></div>' +
       '<p class="aui-hint">바꾼 내용은 바로 적용·저장돼요. 이 기기에만 적용되고 백업에도 들어가요.</p>' +
       '<div class="aui-foot"><button type="button" data-edreset>처음 상태로 되돌리기</button><button type="button" data-back>← 전체 메뉴로 돌아가기</button></div>');
-    drawEditSlots(); drawEditCards(); drawEditPins();
+    drawEditSlots(); drawEditCards(); drawEditOpts(); drawEditActs(); drawEditPins();
   }
   function drawEditSlots() {
     const box = $('auiEdSlots'); if (!box) return;
@@ -277,11 +307,41 @@ const AtlasUI = (() => {
     box.innerHTML = ord.map((id, i) => `<div class="aui-crow"><label><input type="checkbox" data-con="${id}"${st.cards.off.includes(id) ? '' : ' checked'}> <span>${esc(nmOf.get(id))}</span></label>` +
       `<button type="button" data-cup="${id}" aria-label="위로"${i === 0 ? ' disabled' : ''}>▲</button><button type="button" data-cdn="${id}" aria-label="아래로"${i === ord.length - 1 ? ' disabled' : ''}>▼</button></div>`).join('');
   }
+  function drawEditOpts() {
+    const box = $('auiEdOpts'); if (!box) return;
+    const o = st.opts, sel = (k, arr) => `<select data-opt="${k}">${arr.map(([v, t]) => `<option value="${v}"${String(o[k]) === String(v) ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+    box.innerHTML = `<label class="aui-slot"><span>제목</span><input type="text" data-opt="title" maxlength="14" value="${esc(o.title)}" placeholder="오늘의 단지"></label>` +
+      `<label class="aui-slot"><span>단지 카드</span>${sel('movers', [[3, '3개'], [5, '5개'], [8, '8개'], [10, '10개']])}</label>` +
+      `<label class="aui-slot"><span>정렬</span>${sel('sort', [['abs', '변동 큰 순'], ['up', '많이 오른 순'], ['down', '많이 내린 순'], ['added', '담은 순']])}</label>` +
+      `<label class="aui-slot"><span>그래프</span><span class="aui-ck"><input type="checkbox" data-opt="chart"${o.chart ? ' checked' : ''}> 요약 카드에 그래프 보이기</span></label>`;
+  }
+  function drawEditActs() {
+    const box = $('auiEdActs'); if (!box) return;
+    const nm = tabNames(), rows = st.acts.map((a, i) => [a, actInfo(a), i]).filter(x => x[1]);
+    const left = Object.keys(ACTS).filter(a => !st.acts.includes(a)).map(a => [a, ACTS[a][1]]);
+    const tabs = allIds(nm).filter(id => id !== 'today' && !st.acts.includes('tab:' + id)).map(id => ['tab:' + id, '탭 열기 · ' + tabLabel(id, nm)]);
+    box.innerHTML = (rows.length ? rows.map(([a, inf, i]) => `<div class="aui-crow"><span class="aui-ar">${ic(inf[0], 18)}<span>${esc(inf[1])}</span></span>` +
+      `<button type="button" data-aup="${esc(a)}" aria-label="위로"${i === 0 ? ' disabled' : ''}>▲</button><button type="button" data-adn="${esc(a)}" aria-label="아래로"${i === st.acts.length - 1 ? ' disabled' : ''}>▼</button><button type="button" data-arm="${esc(a)}" aria-label="빼기">✕</button></div>`).join('')
+      : '<p class="aui-none" style="margin:4px 0">비어 있어요. 아래에서 추가하세요.</p>') +
+      `<div class="aui-addrow"><select id="auiAddSel"><option value="">＋ 추가할 동작 고르기</option>${left.length ? '<optgroup label="동작">' + left.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('') + '</optgroup>' : ''}<optgroup label="탭 바로가기">${tabs.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</optgroup></select><button type="button" data-aadd>추가</button></div>`;
+  }
+  function moveAct(a, d) {
+    const o = st.acts, i = o.indexOf(a), j = i + d; if (i < 0 || j < 0 || j >= o.length) return;
+    [o[i], o[j]] = [o[j], o[i]]; save(); drawEditActs();
+  }
   function drawEditPins() {
     const box = $('auiEdPins'); if (!box) return;
     const nm = tabNames(), pins = st.pins.filter(id => nm.has(id));
     box.innerHTML = pins.length ? '<div class="aui-chips">' + pins.map(id => `<button type="button" data-unpin="${esc(id)}" class="pin">★ ${esc(nm.get(id))} ✕</button>`).join('') + '</div>'
       : '<p class="aui-none" style="margin:4px 0">아직 없어요. ☰ 메뉴에서 탭을 길게 눌러 담을 수 있어요.</p>';
+  }
+  function setOpt(t) {
+    const k = t.dataset.opt;
+    if (k === 'chart') st.opts.chart = t.checked ? 1 : 0;
+    else if (k === 'title') st.opts.title = (t.value || '').trim().slice(0, 14) || DEF_OPTS.title;
+    else if (k === 'movers') st.opts.movers = +t.value;
+    else if (k === 'sort') st.opts.sort = t.value;
+    save(); if (curId === 'today') renderToday();
   }
   function toggleCard(id, on) {
     const k = st.cards.off.indexOf(id);
@@ -294,7 +354,8 @@ const AtlasUI = (() => {
     [o[i], o[j]] = [o[j], o[i]]; save(); drawEditCards(); if (curId === 'today') renderToday();
   }
   function editReset() {
-    if (!confirm('아래 메뉴·자주 쓰는 탭·홈 카드를 처음 상태로 되돌릴까요?')) return;
+    if (!confirm('아래 메뉴·자주 쓰는 탭·홈 카드·＋ 버튼 동작을 처음 상태로 되돌릴까요?')) return;
+    st.acts = DEF_ACTS.slice(); st.opts = Object.assign({}, DEF_OPTS);
     st.nav = DEF_NAV.slice(); st.pins = []; st.cards = { order: CARDS.map(c => c[0]), off: [] }; save();
     try { localStorage.removeItem('apt.aui.recent'); } catch (e) { /* 무시 */ }
     drawNav(); if (curId === 'today') renderToday(); openEdit();
@@ -359,7 +420,7 @@ const AtlasUI = (() => {
     const root = $('tab-today'); if (!root) return;
     const d = briefing(), now = new Date();
     const DOW = ['일', '월', '화', '수', '목', '금', '토'];
-    const greet = `<div class="aui-greet"><small>${now.getMonth() + 1}월 ${now.getDate()}일 ${DOW[now.getDay()]}요일</small><b>오늘의 단지</b></div>`;
+    const greet = `<div class="aui-greet"><small>${now.getMonth() + 1}월 ${now.getDate()}일 ${DOW[now.getDay()]}요일</small><b>${esc(st.opts.title || DEF_OPTS.title)}</b></div>`;
     const defs = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="auiGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B7CFF"/><stop offset="1" stop-color="#4CC9F0"/></linearGradient></defs></svg>';
     if (!d) { root.innerHTML = defs + greet + '<p class="aui-none">데이터를 불러오는 중입니다…</p>'; return; }
     let hero;
@@ -372,10 +433,15 @@ const AtlasUI = (() => {
         : `평균 ${eok(d.avgP)} · ${monthLabel(d.T, d.m1)} → ${monthLabel(d.T, d.m0)} 호가 기준`;
       hero = `<section class="aui-card aui-hero"><div class="aui-hrow"><span class="aui-hl">내 트래킹 ${d.n}단지 · 평균 호가 변동</span></div>` +
         `<b class="aui-big">${sgn(d.avgCh)}</b><span class="aui-hs">${sub}${d.chs.length ? ` · <span class="up">▲ ${d.up}</span> <span class="down">▼ ${d.down}</span>` : ''}</span>` +
-        (d.idx.length >= 2 ? `<div class="aui-hspark ${cc}">${spark(d.idx, 326, 72, 2.4)}</div>` : '') + '</section>';
+        (d.idx.length >= 2 && st.opts.chart ? `<div class="aui-hspark ${cc}">${spark(d.idx, 326, 72, 2.4)}</div>` : '') + '</section>';
     }
-    const list = d.chs.length ? d.chs.slice().sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, 5) : d.rows.slice(0, 5);
-    const movers = d.n ? `<div class="aui-sect"><b>${d.chs.length ? '이번 달 많이 움직인 단지' : '내가 담은 단지'}</b><a data-go="tracking">전체 보기 ›</a></div><div class="aui-movers">${list.map(moverCard).join('')}</div>` : '';
+    const sortMode = st.opts.sort, N = st.opts.movers;
+    let list, mvTitle = '내가 담은 단지';
+    if (sortMode === 'added' || !d.chs.length) list = d.rows.slice(0, N);
+    else if (sortMode === 'up') { list = d.chs.filter(r => r.ch > 0).sort((a, b) => b.ch - a.ch).slice(0, N); mvTitle = '이번 달 많이 오른 단지'; }
+    else if (sortMode === 'down') { list = d.chs.filter(r => r.ch < 0).sort((a, b) => a.ch - b.ch).slice(0, N); mvTitle = '이번 달 많이 내린 단지'; }
+    else { list = d.chs.slice().sort((a, b) => Math.abs(b.ch) - Math.abs(a.ch)).slice(0, N); mvTitle = '이번 달 많이 움직인 단지'; }
+    const movers = d.n ? `<div class="aui-sect"><b>${mvTitle}</b><a data-go="tracking">전체 보기 ›</a></div>` + (list.length ? `<div class="aui-movers">${list.map(moverCard).join('')}</div>` : '<p class="aui-none" style="margin:0 4px">해당하는 단지가 아직 없어요.</p>') : '';
     const pct = d.svTotal ? Math.round(d.svDone / d.svTotal * 100) : 0;
     const t1 = `<button type="button" class="aui-card aui-tile" data-go="survey"><span class="aui-tl">전수조사</span><span class="aui-tb">${ring(66, pct, 7, d.svTotal ? pct + '%' : '–')}<span class="aui-tt"><b>${d.svTotal ? `${d.svDone} / ${d.svTotal}` : '기록 없음'}</b><small>${d.svTotal ? `${monthLabel(d.T, d.m0)} 호가 입력` : '지역을 불러와 시작'}</small></span></span></button>`;
     const t2 = `<button type="button" class="aui-card aui-tile" data-safe><span class="aui-tl">안전 보관</span><span class="aui-sf" id="auiSafe"><i class="aui-dot off"></i><b>확인 중…</b></span><span class="aui-sd" id="auiSafeDots"></span><small id="auiSafeTxt"></small></button>`;

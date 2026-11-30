@@ -405,6 +405,15 @@ body.aui #tab-start .lk-btn b { color: var(--text); }
 .aui-crow button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--panel2); color: var(--text); font-size: 13px; }
 .aui-crow button:disabled { opacity: .3; }
 
+.aui-slot input[type=text] { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: 16px; font-size: 15px; }
+.aui-ck { flex: 1; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--text); }
+.aui-ck input { width: 22px; height: 22px; }
+.aui-ar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: var(--text); }
+.aui-ar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aui-addrow { display: flex; gap: 8px; margin-top: 4px; }
+.aui-addrow select { flex: 1; min-width: 0; height: 46px; border-radius: 16px; font-size: 14.5px; }
+.aui-addrow button { flex: none; height: 46px; padding: 0 20px; border-radius: 23px; border: 0; background: var(--aui-grad); color: var(--aui-on-grad); font-weight: 800; font-size: 15px; }
+
 /* 지도 화면: 높이는 js/start.js 의 fitHeight 가 하단 둥근 메뉴 자리를 빼고 맞춤 */
 body.aui #tab-start .st-wrap { border-radius: 0; }
 
