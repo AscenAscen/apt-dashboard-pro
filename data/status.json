@@ -1,5 +1,5 @@
 {
- "updatedAt": "2026-12-01 04:38",
+ "updatedAt": "2026-12-01 06:18",
  "lastUpdate": "2026-11-27",
  "progress": {
   "sale": {
@@ -20,7 +20,7 @@
    "sale": 450,
    "rent": 450
   },
-  "savedMonths": 860,
+  "savedMonths": 855,
   "failed": 0,
   "stop": "",
   "closed": {
@@ -29,14 +29,14 @@
   },
   "months": {
    "sale": 440,
-   "rent": 420
+   "rent": 415
   },
   "cooldowns": 0,
   "minutes": 24,
   "usedToday": {
    "date": "2026-12-01",
-   "sale": 1350,
-   "rent": 1350
+   "sale": 1800,
+   "rent": 1800
   },
   "warnings": []
  },
