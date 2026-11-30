@@ -20471,10 +20471,11 @@ const AtlasUI = (() => {
   const DEF_OPTS = { title: '오늘의 단지', movers: 5, sort: 'abs', chart: 1 };
   const CARDS = [['hero', '내 트래킹 요약 (평균 호가 변동)'], ['movers', '이번 달 많이 움직인 단지'], ['survey', '전수조사 진행'], ['safe', '안전 보관 상태'], ['banner', '이번 달 안내'], ['shortcuts', '바로가기 타일 (★ 자주 쓰는 탭)', 1],
     ['fresh', '새 실거래 알림', 1], ['hogaprog', '이번 달 호가 입력 진행', 1], ['oneline', '오늘의 한 줄 요약', 1], ['backup', '백업·동기화 상태', 1],
-    ['watch', '관심 단지 실거래 (최대 5개)', 1], ['graph', '관심 단지 그래프 (1개)', 1], ['landmark', '랜드마크 현황', 1], ['rise', '전저점 대비 상승 TOP', 1], ['recent', '최근 거래 소식', 1]];
+    ['watch', '관심 단지 실거래 (최대 5개)', 1], ['graph', '관심 단지 그래프 (1개)', 1], ['landmark', '랜드마크 현황', 1], ['rise', '전저점 대비 상승 TOP', 1], ['recent', '최근 거래 소식', 1],
+    ['memo', '빠른 메모', 1], ['todo', '오늘 할 일 체크', 1], ['term', '오늘의 부동산 용어', 1], ['week', '이번 주 일정표', 1], ['tmap', '오늘 임장 지도', 1]];
   const isOpt = (id) => { const c = CARDS.find(x => x[0] === id); return !!(c && c[2]); };   // 처음엔 안 보이고 [＋ 카드 추가]로 넣는 카드
   const isShown = (id) => (isOpt(id) ? st.cards.added.includes(id) : !st.cards.off.includes(id));   // 모든 카드: ✕ 로 빼고, ＋ 로 다시 넣음
-  let st = { on: 1, nav: DEF_NAV.slice(), pins: [], acts: DEF_ACTS.slice(), opts: Object.assign({}, DEF_OPTS), cards: { order: CARDS.map(c => c[0]), off: [], added: [] }, watch: [], wopt: { kind: 'sale', range: 3 }, graph: null }, inited = false, curId = '', obs = null, healthSeq = 0;
+  let st = { on: 1, nav: DEF_NAV.slice(), pins: [], acts: DEF_ACTS.slice(), opts: Object.assign({}, DEF_OPTS), cards: { order: CARDS.map(c => c[0]), off: [], added: [] }, watch: [], wopt: { kind: 'sale', range: 3 }, graph: null, notes: [], todos: [], events: [] }, inited = false, curId = '', obs = null, healthSeq = 0;
   const load = () => {
     const v = Store.get(KEY, {}) || {};
     let nav = Array.isArray(v.nav) && v.nav.length === 4 ? v.nav.map(String) : DEF_NAV.slice();
@@ -20489,7 +20490,11 @@ const AtlasUI = (() => {
     const wopt = { kind: v.wopt && v.wopt.kind === 'rent' ? 'rent' : 'sale', range: v.wopt && [1, 3, 5].includes(+v.wopt.range) ? +v.wopt.range : 3 };
     const gv = v.graph && v.graph.code && v.graph.key && +v.graph.g ? v.graph : null;
     const graph = gv ? Object.assign(cxOf(gv), { range: [1, 3, 5].includes(+gv.range) ? +gv.range : 3, direct: gv.direct ? 1 : 0, ask: gv.ask ? 1 : 0 }) : null;
-    st = { on: v.on === 0 ? 0 : 1, acts, opts: o, nav, watch, wopt, graph, pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [], added: v.cards && Array.isArray(v.cards.added) ? v.cards.added.filter(id => isOpt(id)) : [] } };
+    const notes = (Array.isArray(v.notes) ? v.notes : []).filter(n => n && n.x).slice(0, 30).map(n => ({ t: +n.t || Date.now(), x: String(n.x).slice(0, 80) }));
+    const todos = (Array.isArray(v.todos) ? v.todos : []).filter(t => t && t.t).slice(0, 50).map(t => ({ id: String(t.id || uid()), t: String(t.t).slice(0, 60), done: t.done ? 1 : 0 }));
+    const events = (Array.isArray(v.events) ? v.events : []).filter(e => e && +e.d && e.title).slice(-300).map(e => ({ id: String(e.id || uid()), d: +e.d, tm: String(e.tm || '').slice(0, 5), k: EVK.some(x => x[0] === e.k) ? e.k : 'etc', title: String(e.title).slice(0, 30), memo: String(e.memo || '').slice(0, 60),
+      cx: e.cx && e.cx.code && e.cx.key ? { code: String(e.cx.code), key: String(e.cx.key), name: String(e.cx.name || ''), sido: String(e.cx.sido || ''), sgg: String(e.cx.sgg || ''), dong: String(e.cx.dong || ''), jibun: String(e.cx.jibun || '') } : null, done: e.done ? 1 : 0 }));
+    st = { on: v.on === 0 ? 0 : 1, acts, opts: o, nav, watch, wopt, graph, notes, todos, events, pins: Array.isArray(v.pins) ? v.pins.map(String) : [], cards: { order: ord, off: v.cards && Array.isArray(v.cards.off) ? v.cards.off.filter(id => CARDS.some(c => c[0] === id)) : [], added: v.cards && Array.isArray(v.cards.added) ? v.cards.added.filter(id => isOpt(id)) : [] } };
   };
   /* 최근 연 탭은 기록(Store)에 넣지 않고 이 브라우저에만 적어 둠 — 탭을 옮길 때마다 동기화·백업이 돌지 않게 */
   const getRecent = () => { try { const a = JSON.parse(localStorage.getItem('apt.aui.recent') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
@@ -21198,6 +21203,162 @@ const AtlasUI = (() => {
     });
   }
 
+  /* ── 3차 추가 카드: 직접 입력하는 카드 (빠른 메모 · 오늘 할 일 · 오늘의 부동산 용어 · 이번 주 일정표 · 오늘 임장 지도) ──
+     입력한 내용은 이 기기(apt.aui.v1)에 저장되고 백업에도 들어감. 좌표는 저장하지 않고 지도를 열 때마다 다시 찾음(카카오 정책) */
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const ymdOf = (dt) => dt.getFullYear() * 10000 + (dt.getMonth() + 1) * 100 + dt.getDate();
+  const dtOf = (n) => new Date(Math.floor(n / 10000), Math.floor(n / 100) % 100 - 1, n % 100);
+  const DOWN = ['일', '월', '화', '수', '목', '금', '토'];
+  const EVK = [['imjang', '임장'], ['pay', '계약·납부'], ['loan', '대출·전세'], ['etc', '기타']];
+  const kName = (k) => (EVK.find(x => x[0] === k) || EVK[3])[1];
+  let memoMore = false, termShift = 0, wkOff = 0, evCx = null;
+
+  /* 빠른 메모 */
+  function memoCard() {
+    const n = st.notes, list = memoMore ? n : n.slice(0, 3);
+    const rows = list.map(x => { const d = new Date(x.t); return `<div class="aui-nt"><span class="aui-nd">${d.getMonth() + 1}.${d.getDate()}</span><span class="aui-nx">${esc(x.x)}</span><button type="button" data-memo-rm="${x.t}" aria-label="지우기">✕</button></div>`; }).join('');
+    return `<section class="aui-card aui-memo"><div class="aui-fh"><b>빠른 메모</b><span class="aui-fc">${n.length}개</span></div>` +
+      '<div class="aui-inrow"><input id="auiMemoIn" data-keep type="text" maxlength="80" placeholder="한 줄 메모 (예: 반포 래미안 주차 불편)" autocomplete="off"><button type="button" class="aui-mini on" data-memo-add>저장</button></div>' +
+      (rows ? `<div class="aui-nts">${rows}</div>` : '<p class="aui-fn">임장하다 떠오른 생각을 바로 적어 두세요.</p>') +
+      (n.length > 3 ? `<button type="button" class="aui-mini" data-memo-more>${memoMore ? '접기' : `더 보기 (${n.length - 3})`}</button>` : '') + '</section>';
+  }
+  /* 오늘 할 일 */
+  function todoCard() {
+    const t = st.todos, left = t.filter(x => !x.done).length, ord = t.filter(x => !x.done).concat(t.filter(x => x.done));
+    const rows = ord.map(x => `<label class="aui-td${x.done ? ' done' : ''}"><input type="checkbox" data-td="${x.id}"${x.done ? ' checked' : ''}><span>${esc(x.t)}</span><button type="button" data-td-rm="${x.id}" aria-label="지우기">✕</button></label>`).join('');
+    return `<section class="aui-card aui-todo"><div class="aui-fh"><b>오늘 할 일</b><span class="aui-fc">${t.length ? `${left}개 남음` : ''}</span></div>` +
+      '<div class="aui-inrow"><input id="auiTdIn" data-keep type="text" maxlength="60" placeholder="할 일 추가 (예: 등기부 떼어 보기)" autocomplete="off"><button type="button" class="aui-mini on" data-td-add>추가</button></div>' +
+      (rows ? `<div class="aui-tds">${rows}</div>` : '<p class="aui-fn">할 일을 적고 체크해 보세요.</p>') +
+      (t.some(x => x.done) ? '<button type="button" class="aui-mini" data-td-clear>완료한 것 지우기</button>' : '') + '</section>';
+  }
+  /* 오늘의 부동산 용어 — 쉬운 말로만. 세금·대출 숫자처럼 자주 바뀌는 내용은 일부러 뺌 */
+  const TERMS = [
+    ['갭투자', '집값(매매가)에서 세입자 전세보증금을 뺀 차액만 내 돈으로 내고 집을 사는 방법이에요.', '전세가가 매매가에 가까울수록 내 돈이 적게 들지만, 집값이 떨어지면 위험도 커져요.'],
+    ['전세가율', '매매가 대비 전세가의 비율이에요. 전세가 ÷ 매매가로 계산해요.', '높을수록 갭(내 돈)이 작아요. 너무 높으면 보증금을 못 돌려줄 위험이 커져요.'],
+    ['역전세', '전세 시세가 내려가서, 새 세입자에게 받는 보증금이 기존 세입자에게 돌려줄 보증금보다 적은 상황이에요.', '모자란 차액은 집주인이 마련해야 해서 갭투자의 대표적인 위험이에요.'],
+    ['LTV', '집값 대비 대출 비율이에요. 집값이 5억이고 LTV가 60%면 최대 3억까지 빌릴 수 있다는 뜻이에요.', '실제 한도는 규제와 지역에 따라 달라져요. 은행에서 꼭 확인하세요.'],
+    ['DSR', '내 연 소득 대비, 모든 대출의 1년 치 원금·이자 합계 비율이에요.', '대출이 여러 개면 전부 더해서 따져요. 소득이 적을수록 빌릴 수 있는 돈이 줄어요.'],
+    ['DTI', '연 소득 대비 주택담보대출 원리금과 다른 대출 이자의 비율이에요.', 'DSR보다 계산 범위가 좁아요. 둘 다 "소득 대비 상환 부담"을 보는 지표예요.'],
+    ['전용면적', '현관문 안쪽에서 실제로 우리 집으로 쓰는 면적이에요.', '실거래가는 보통 전용면적 기준으로 비교해요. 이 앱의 "84㎡"도 전용면적이에요.'],
+    ['공급면적', '전용면적에 계단·복도 같은 공용 공간을 더한 면적이에요.', '분양 때 "34평형"이라고 하면 보통 공급면적 기준이라 전용면적보다 커요.'],
+    ['실거래가', '실제로 사고판 가격이에요. 거래 후 신고된 것을 국토부가 공개해요.', '호가(부르는 값)와 다를 수 있어서 둘을 같이 봐야 해요.'],
+    ['호가', '집주인이나 중개사가 "이 가격에 팔겠다"고 부르는 희망 가격이에요.', '실제로 팔린 값과 차이가 날 수 있어요. 호가가 실거래보다 낮으면 급매일 수도 있어요.'],
+    ['급매', '시세보다 싸게 빨리 팔려고 내놓은 매물이에요.', '이유(대출, 이사, 세금 등)를 확인하고, 실거래가와 비교해서 판단하세요.'],
+    ['신고가', '그 단지·평형에서 지금까지 가장 높게 거래된 가격이에요.', '신고가가 연달아 나오면 그 지역 분위기가 뜨겁다는 신호로 볼 수 있어요.'],
+    ['전고점 · 전저점', '전고점은 예전에 거래된 가장 높은 가격, 전저점은 가장 낮은 가격이에요.', '지금 가격이 전고점에 얼마나 가까운지, 전저점에서 얼마나 올랐는지로 위치를 가늠해요.'],
+    ['대장 단지', '그 지역에서 가격을 이끄는 대표 단지예요.', '대장 단지가 먼저 오르면 주변 단지가 뒤따르는 경우가 많아요.'],
+    ['임장', '현장에 직접 가서 집과 동네를 둘러보며 조사하는 일이에요.', '교통·학교·소음·경사·주차를 직접 걸어 보면서 확인하는 게 핵심이에요.'],
+    ['등기부등본', '부동산의 소유자와 권리관계(대출, 압류 등)가 적힌 공식 문서예요.', '계약 전에 꼭 떼어 보고, 잔금 날에도 한 번 더 확인하세요.'],
+    ['근저당', '대출을 받을 때 집을 담보로 잡히는 권리예요. 등기부등본에 기록돼요.', '근저당이 많은 집은 세입자 보증금 순위가 밀릴 수 있어요.'],
+    ['전입신고', '새로 이사한 주소로 주민등록을 옮기는 일이에요.', '확정일자와 함께 세입자가 보증금을 지키는 기본 절차예요.'],
+    ['확정일자', '임대차 계약서에 "이 날짜에 계약했다"는 도장을 받는 거예요.', '집이 경매로 넘어갈 때 보증금을 돌려받는 순위가 정해져요.'],
+    ['대항력', '집주인이 바뀌어도 세입자가 계속 살 수 있는 권리예요.', '이사해서 전입신고를 하고 실제로 살기 시작해야 생겨요.'],
+    ['계약금 · 중도금 · 잔금', '집값을 세 번에 나눠 내는 순서예요. 계약금 → 중도금 → 잔금이에요.', '잔금을 내는 날 소유권 이전 서류와 열쇠를 주고받아요.'],
+    ['취득세', '집을 살 때 내는 세금이에요.', '세율이 집값과 보유 주택 수 등에 따라 달라서, 계약 전에 꼭 계산해 보세요.'],
+    ['양도소득세', '집을 팔아서 남긴 이익에 내는 세금이에요.', '보유 기간, 거주 기간 등에 따라 달라져요. 팔기 전에 확인하세요.'],
+    ['재건축', '낡은 아파트를 허물고 그 자리에 새 아파트를 짓는 사업이에요.', '오래된 단지의 가격에 "새로 지을 기대"가 붙기도 하지만 시간이 오래 걸려요.'],
+    ['재개발', '낡은 동네 전체를 새로 정비하는 사업이에요.', '재건축이 "아파트 단지"라면 재개발은 "동네 단위"예요.'],
+    ['용적률', '땅 넓이 대비 건물 전체 바닥면적의 비율이에요.', '용적률이 낮은 오래된 단지가 재건축 때 유리하다고 보는 경우가 많아요.'],
+    ['건폐율', '땅 넓이 대비 건물이 땅을 덮는 비율이에요.', '건폐율이 낮을수록 단지에 빈 땅(조경, 놀이터)이 많아요.'],
+    ['세대수', '단지에 사는 집의 수예요.', '세대수가 많은 대단지는 거래가 많아 가격 흐름을 읽기 쉬운 편이에요.'],
+    ['입주물량', '앞으로 새로 입주하는 아파트의 수예요.', '한 지역에 입주가 몰리면 전세와 매매가 약해질 수 있어요.'],
+    ['청약', '새 아파트를 분양받기 위해 신청하는 제도예요.', '조건과 점수 기준은 자주 바뀌니 공고문을 꼭 확인하세요.'],
+    ['프리미엄(피)', '분양권이나 입주권을 사고팔 때 분양가에 붙는 웃돈이에요.', '프리미엄이 높다는 건 그 단지 인기가 높다는 뜻이기도 해요.'],
+    ['초품아', '단지 바로 옆에 초등학교가 있는 아파트예요.', '아이 키우는 집이 좋아해서 가격 방어가 잘 되는 경우가 많아요.'],
+    ['역세권', '지하철역에서 걸어서 가까운 지역이에요.', '"가깝다"의 기준은 사람마다 달라서, 직접 걸어서 시간을 재 보세요.'],
+    ['매수 우위 · 매도 우위', '집을 사려는 사람이 많으면 매도 우위, 팔려는 사람이 많으면 매수 우위예요.', '매도 우위일 땐 가격이 오르기 쉽고, 매수 우위일 땐 협상 여지가 커요.'],
+    ['갱신청구권', '세입자가 계약이 끝날 때 한 번 더 계약 연장을 요구할 수 있는 권리예요.', '갱신 때 올릴 수 있는 보증금에는 법으로 정한 상한이 있어요.'],
+    ['전세보증금 반환보증', '집주인이 보증금을 못 돌려줄 때 보증기관이 대신 돌려주는 보험이에요.', '가입 조건이 있으니 계약 전에 가능한지 먼저 확인하세요.'],
+    ['중개보수', '공인중개사에게 주는 수수료예요.', '법으로 정한 상한이 있어서, 계약 전에 얼마인지 미리 물어보세요.'],
+    ['시세', '지금 시장에서 통용되는 가격이에요.', '실거래가와 호가를 함께 보고 "대략 이 정도"라고 정리한 값이에요.'],
+    ['하자', '건물에 있는 결함이나 고장이에요. 누수, 곰팡이, 균열 같은 것이에요.', '계약 전에 눈으로 확인하고, 문제가 있으면 계약서 특약에 적어 두세요.'],
+    ['특약', '계약서에 일반 조건 말고 따로 적어 넣는 약속이에요.', '말로만 한 약속은 증거가 없어요. 꼭 계약서에 적으세요.'],
+  ];
+  function termCard() {
+    const n = TERMS.length, day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 864e5), i = ((day + termShift) % n + n) % n, x = TERMS[i];
+    return `<section class="aui-card aui-term"><div class="aui-fh"><b>오늘의 부동산 용어</b><span class="aui-fc">${i + 1} / ${n}</span></div><b class="aui-tw">${esc(x[0])}</b><p class="aui-fn" style="color:var(--text)">${esc(x[1])}</p><p class="aui-fn">💡 ${esc(x[2])}</p>` +
+      '<div class="aui-fb"><small>하루에 하나씩 바뀌어요</small><button type="button" class="aui-mini" data-term-next>다른 용어 보기</button></div></section>';
+  }
+
+  /* 이번 주 일정표 + 오늘 임장 지도 */
+  const evSort = (a, b) => a.d - b.d || (a.tm || '99').localeCompare(b.tm || '99');
+  const evLine = (e, tag) => `<div class="aui-evr"><label class="aui-evc"><input type="checkbox" data-evdone="${e.id}"${e.done ? ' checked' : ''} aria-label="완료"></label>` +
+    `<button type="button" class="aui-ev${e.done ? ' done' : ''}" data-ev="${e.id}"><i class="aui-kd k-${e.k}"></i><span class="aui-evt"><b>${e.tm ? esc(e.tm) + ' ' : ''}${esc(e.title)}</b><small>${esc(kName(e.k))}${e.cx ? ' · ' + esc(e.cx.name) : ''}${e.memo ? ' · ' + esc(e.memo) : ''}</small></span></button></div>`;
+  function weekCard() {
+    const now = new Date(), mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + wkOff * 7), td = ymdOf(now);
+    const days = [0, 1, 2, 3, 4, 5, 6].map(i => new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i));
+    const sun = days[6], cnt = st.events.filter(e => e.d >= ymdOf(days[0]) && e.d <= ymdOf(sun)).length;
+    const rows = days.map(dt => {
+      const n = ymdOf(dt), ev = st.events.filter(e => e.d === n).sort(evSort);
+      return `<div class="aui-wd${n === td ? ' today' : ''}"><div class="aui-wdh"><b>${DOWN[dt.getDay()]}</b><small>${dt.getMonth() + 1}/${dt.getDate()}</small></div><div class="aui-wde">${ev.length ? ev.map(e => evLine(e)).join('') : '<span class="aui-fn">—</span>'}</div></div>`;
+    }).join('');
+    const title = wkOff === 0 ? '이번 주 일정표' : wkOff === 1 ? '다음 주 일정표' : wkOff === -1 ? '지난주 일정표' : `${days[0].getMonth() + 1}/${days[0].getDate()} 주 일정표`;
+    return `<section class="aui-card aui-week"><div class="aui-fh"><b>${title}</b><span class="aui-fc">${cnt}건</span></div>` +
+      `<div class="aui-wctl"><span class="aui-seg"><button type="button" data-wk-nav="-1">◀ 이전</button><button type="button" data-wk-nav="0" class="${wkOff === 0 ? 'on' : ''}">이번 주</button><button type="button" data-wk-nav="1">다음 ▶</button></span></div>` +
+      `<div class="aui-wds">${rows}</div><div class="aui-fb"><small>${days[0].getMonth() + 1}/${days[0].getDate()} ~ ${sun.getMonth() + 1}/${sun.getDate()} · 칸을 체크하면 완료예요</small><button type="button" class="aui-mini on" data-ev-add>＋ 일정 추가</button></div></section>`;
+  }
+  const todayImjang = () => st.events.filter(e => e.d === ymdOf(new Date()) && e.k === 'imjang').sort(evSort);
+  function tmapCard() {
+    const list = todayImjang(), withCx = list.filter(e => e.cx);
+    const head = `<div class="aui-fh"><b>오늘 임장 지도</b><span class="aui-fc">${list.length}곳</span></div>`;
+    if (!list.length) return `<section class="aui-card aui-tmc">${head}<p class="aui-fn">오늘 예정된 임장이 없어요. 일정을 추가할 때 종류를 "임장"으로 하고 단지를 연결하면, 여기에 지도와 순서가 나와요.</p><button type="button" class="aui-mini on" data-ev-add data-ev-kind="imjang">＋ 임장 일정 추가</button></section>`;
+    const rows = list.map((e, i) => `<button type="button" class="aui-tst" ${e.cx ? `data-tcx="${e.id}"` : 'disabled'}><span class="aui-tn">${e.cx ? withCx.indexOf(e) + 1 : '–'}</span><span class="aui-evt"><b>${e.tm ? esc(e.tm) + ' ' : ''}${esc(e.cx ? e.cx.name : e.title)}</b><small>${e.cx ? esc(`${e.cx.sgg} ${e.cx.dong}`.trim()) + ' · 눌러서 실거래 보기' : '단지를 연결하면 지도에 핀이 찍혀요'}</small></span></button>`).join('');
+    return `<section class="aui-card aui-tmc">${head}${withCx.length ? '<div id="auiTMap" class="aui-tmap"><p class="aui-fn">지도를 불러오는 중…</p></div>' : ''}<div class="aui-tsts">${rows}</div>` +
+      '<div class="aui-fb"><small>핀 사이 선의 숫자는 직선 거리예요</small><button type="button" class="aui-mini" data-ev-add data-ev-kind="imjang">＋ 임장 추가</button></div></section>';
+  }
+  let tmapSeq = 0;
+  async function drawTodayMap() {
+    const el = $('auiTMap'); if (!el) return; const seq = ++tmapSeq, stops = todayImjang().filter(e => e.cx);
+    try {
+      if (typeof KMap === 'undefined' || !KMap.ready()) throw new Error('no key');
+      await Promise.race([KMap.load(), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 10000))]);   // 지도가 안 열리면 무한 대기 대신 안내 문구로
+      const pts = [];
+      for (const s of stops) { const p = await KMap.geocode(s.cx).catch(() => null); if (seq !== tmapSeq || !$('auiTMap')) return; if (p) pts.push({ p, s }); }
+      if (!pts.length) { el.innerHTML = '<p class="aui-fn">단지 위치를 찾지 못했어요. 아래 목록을 참고하세요.</p>'; return; }
+      el.innerHTML = '';
+      const map = KMap.create(el, pts[0].p, 5);
+      pts.forEach((x, i) => KMap.dot(map, x.p, `${i + 1}. ${x.s.cx.name}`, '#ff3b30'));
+      for (let i = 1; i < pts.length; i++) KMap.line(map, pts[i - 1].p, pts[i].p, '#8b7cff');
+      if (pts.length > 1) KMap.fit(map, pts.map(x => x.p)); else map.setLevel(4);
+    } catch (e) { if (seq === tmapSeq && $('auiTMap')) el.innerHTML = '<p class="aui-fn">지도를 불러오지 못했어요. 아래 목록으로 순서를 확인하세요.</p>'; }
+  }
+  /* 일정 추가·고치기 창 */
+  function openEvent(id, kind) {
+    const old = id ? st.events.find(e => e.id === id) : null, td = old ? old.d : ymdOf(new Date());
+    evCx = old && old.cx ? Object.assign({}, old.cx) : null;
+    const dv = `${Math.floor(td / 10000)}-${String(Math.floor(td / 100) % 100).padStart(2, '0')}-${String(td % 100).padStart(2, '0')}`, k0 = old ? old.k : (kind || 'imjang');
+    showSheet(`<div class="aui-ph"><b>${old ? '일정 고치기' : '일정 추가'}</b><button type="button" data-close aria-label="닫기">${ic('x', 20)}</button></div>` +
+      `<label class="aui-slot"><span>날짜</span><input type="date" id="auiEvD" value="${dv}"></label>` +
+      `<label class="aui-slot"><span>시간</span><input type="time" id="auiEvT" value="${old ? esc(old.tm || '') : ''}"></label>` +
+      `<label class="aui-slot"><span>종류</span><select id="auiEvK">${EVK.map(([v, t]) => `<option value="${v}"${v === k0 ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
+      `<label class="aui-slot"><span>제목</span><input type="text" id="auiEvN" maxlength="30" placeholder="예) 평촌 임장" value="${old ? esc(old.title) : ''}"></label>` +
+      '<div class="aui-gh">단지 연결 (선택) — 임장은 연결해야 오늘 임장 지도에 핀이 찍혀요</div><div id="auiEvC"></div>' +
+      '<div class="aui-fsearch"><input id="auiEvQ" type="search" placeholder="단지 이름으로 찾기" autocomplete="off"></div>' +
+      `<label class="aui-slot"><span>메모</span><input type="text" id="auiEvM" maxlength="60" placeholder="선택" value="${old ? esc(old.memo || '') : ''}"></label>` +
+      `<div class="aui-foot"><button type="button" class="aui-mini on" data-evsave>저장</button>${old ? '<button type="button" class="aui-mini" data-evdel>삭제</button>' : ''}<button type="button" data-close>닫기</button></div>`);
+    const draw = () => { $('auiEvC').innerHTML = evCx ? `<div class="aui-crow"><span class="aui-cn">${esc(evCx.name)} <small>${esc(`${evCx.sgg} ${evCx.dong}`.trim())}</small></span><button type="button" data-evcx-rm aria-label="연결 끊기">✕</button></div>` : '<p class="aui-none" style="margin:4px 0">연결한 단지가 없어요.</p>'; };
+    draw();
+    $('auiPBody').onclick = (e) => {
+      if (e.target.closest('[data-evcx-rm]')) { evCx = null; draw(); return; }
+      if (e.target.closest('[data-evdel]')) { if (!confirm('이 일정을 지울까요?')) return; st.events = st.events.filter(x => x.id !== id); save(); closeSheet(); if (curId === 'today') renderToday(); return; }
+      if (e.target.closest('[data-evsave]')) {
+        const dv2 = $('auiEvD').value, d = +String(dv2 || '').replace(/-/g, ''), k = $('auiEvK').value;
+        if (!d) { if (U.toast) U.toast('날짜를 골라 주세요'); return; }
+        let title = $('auiEvN').value.trim();
+        if (!title) title = evCx ? `${evCx.name} ${kName(k)}` : '';
+        if (!title) { if (U.toast) U.toast('제목을 적어 주세요'); return; }
+        const rec = { id: old ? old.id : uid(), d, tm: $('auiEvT').value || '', k, title, memo: $('auiEvM').value.trim(), cx: evCx, done: old ? !!old.done : false };
+        if (old) st.events = st.events.map(x => (x.id === old.id ? rec : x)); else st.events.push(rec);
+        if (st.events.length > 300) { st.events.sort(evSort); st.events = st.events.slice(-300); }
+        save(); closeSheet(); if (curId === 'today') renderToday();
+      }
+    };
+    Finder.attach($('auiEvQ'), (x) => { evCx = { code: x.code, key: x.key, name: x.name, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun || '' }; $('auiEvQ').value = ''; if (!$('auiEvN').value.trim()) $('auiEvN').value = `${x.name} ${kName($('auiEvK').value)}`; draw(); });
+  }
+
+  function memoAdd() { const i = $('auiMemoIn'); const x = i ? i.value.trim() : ''; if (!x) return; st.notes.unshift({ t: Date.now(), x: x.slice(0, 80) }); st.notes = st.notes.slice(0, 30); i.value = ''; save(); renderToday(); }
+  function tdAdd() { const i = $('auiTdIn'); const x = i ? i.value.trim() : ''; if (!x) return; st.todos.push({ id: uid(), t: x.slice(0, 60), done: 0 }); st.todos = st.todos.slice(-50); i.value = ''; save(); renderToday(); }
+
   function renderToday() {
     const root = $('tab-today'); if (!root) return;
     const d = briefing(), now = new Date();
@@ -21235,7 +21396,7 @@ const AtlasUI = (() => {
     let sc = st.pins.filter(id => nmAll.has(id)), scNote = '';
     if (!sc.length) { sc = rec.filter(id => nmAll.has(id)).slice(0, 4); scNote = sc.length ? '최근에 연 탭이에요. ☰ 메뉴에서 탭을 길게 눌러 ★로 담으면 여기에 고정돼요.' : '☰ 메뉴에서 탭을 길게 눌러 ★로 담으면 여기에 나타나요.'; }
     const shortcuts = `<div class="aui-sect"><b>바로가기</b></div>` + (sc.length ? `<div class="aui-short">${sc.slice(0, 8).map(id => `<button type="button" class="aui-card aui-st" data-go="${esc(id)}">${ic(iconOf(id), 22)}<b>${esc(tabLabel(id, nmAll))}</b></button>`).join('')}</div>` : '') + (scNote ? `<p class="aui-hint" style="margin:6px 4px 0">${scNote}</p>` : '');
-    const parts = { hero, movers, survey: t1, safe: t2, banner, shortcuts, fresh: freshCard(d), hogaprog: hogaCard(d), oneline: onelineCard(d), backup: backupCard(), watch: watchCard(), graph: graphCard(), landmark: landmarkCard(), rise: riseCard(d), recent: recentCard(d) };
+    const parts = { hero, movers, survey: t1, safe: t2, banner, shortcuts, fresh: freshCard(d), hogaprog: hogaCard(d), oneline: onelineCard(d), backup: backupCard(), watch: watchCard(), graph: graphCard(), landmark: landmarkCard(), rise: riseCard(d), recent: recentCard(d), memo: memoCard(), todo: todoCard(), term: termCard(), week: weekCard(), tmap: tmapCard() };
     const ord = st.cards.order.filter(isShown);
     let out = '';
     for (let k = 0; k < ord.length; k++) {
@@ -21247,8 +21408,10 @@ const AtlasUI = (() => {
       } else out += parts[id] || '';
     }
     if (!ord.length) out = '<p class="aui-none">표시할 카드가 없어요.<br>☰ 메뉴 → 홈 화면 꾸미기에서 다시 넣을 수 있어요.</p>';
+    const keep = {}; root.querySelectorAll('[data-keep]').forEach(el => { keep[el.id] = el.value; }); const fid = document.activeElement && document.activeElement.id;   // 글 쓰는 도중 화면이 다시 그려져도 입력한 글을 지키기
     root.innerHTML = defs + greet + out;
-    safeTile(); if ($('auiBkRows')) backupFill();
+    Object.keys(keep).forEach(id => { const el = $(id); if (el) el.value = keep[id]; }); if (fid && keep[fid] !== undefined && $(fid)) $(fid).focus();
+    safeTile(); if ($('auiBkRows')) backupFill(); if ($('auiTMap')) drawTodayMap();
   }
   async function safeTile() {
     const seq = ++healthSeq;
@@ -21264,6 +21427,19 @@ const AtlasUI = (() => {
   function todayClick(e) {
     if (e.target.closest('[data-fresh-check]')) return freshCheck();
     if (e.target.closest('[data-lm-load]')) return landLoad();
+    if (e.target.closest('[data-memo-add]')) return memoAdd();
+    const mrm = e.target.closest('[data-memo-rm]'); if (mrm) { st.notes = st.notes.filter(n => String(n.t) !== mrm.dataset.memoRm); save(); return renderToday(); }
+    if (e.target.closest('[data-memo-more]')) { memoMore = !memoMore; return renderToday(); }
+    if (e.target.closest('[data-td-add]')) return tdAdd();
+    const trm = e.target.closest('[data-td-rm]'); if (trm) { st.todos = st.todos.filter(t => t.id !== trm.dataset.tdRm); save(); return renderToday(); }
+    const tdk = e.target.closest('input[data-td]'); if (tdk) { const t = st.todos.find(x => x.id === tdk.dataset.td); if (t) { t.done = tdk.checked ? 1 : 0; save(); renderToday(); } return; }
+    if (e.target.closest('[data-td-clear]')) { st.todos = st.todos.filter(t => !t.done); save(); return renderToday(); }
+    if (e.target.closest('[data-term-next]')) { termShift++; return renderToday(); }
+    const eadd = e.target.closest('[data-ev-add]'); if (eadd) return openEvent(null, eadd.dataset.evKind);
+    const edn = e.target.closest('input[data-evdone]'); if (edn) { const ev = st.events.find(x => x.id === edn.dataset.evdone); if (ev) { ev.done = edn.checked ? 1 : 0; save(); renderToday(); } return; }
+    const eed = e.target.closest('[data-ev]'); if (eed) return openEvent(eed.dataset.ev);
+    const wkn = e.target.closest('[data-wk-nav]'); if (wkn) { const n = +wkn.dataset.wkNav; wkOff = n === 0 ? 0 : wkOff + n; return renderToday(); }
+    const tcx = e.target.closest('[data-tcx]'); if (tcx) { const ev = st.events.find(x => x.id === tcx.dataset.tcx); if (ev && ev.cx) { go('home'); setTimeout(() => { try { Search.openComplex(ev.cx); } catch (x) { /* 무시 */ } }, 250); } return; }
     const wx = e.target.closest('[data-wx]'); if (wx) { const id = wx.dataset.wx; if (wExp.has(id)) wExp.delete(id); else wExp.add(id); return renderToday(); }
     const wk = e.target.closest('[data-wk]'); if (wk) { st.wopt.kind = wk.dataset.wk === 'rent' ? 'rent' : 'sale'; save(); return renderToday(); }
     const wrg = e.target.closest('[data-wr]'); if (wrg) { st.wopt.range = +wrg.dataset.wr; save(); return renderToday(); }
@@ -21414,7 +21590,7 @@ const AtlasUI = (() => {
     if (inited) return; inited = true;
     load();
     try { const q = new URLSearchParams(location.search).get('aui'); if (q === '0' || q === '1') { st.on = +q; save(); } } catch (e) { /* 무시 */ }
-    const root = $('tab-today'); if (root) root.addEventListener('click', todayClick);
+    const root = $('tab-today'); if (root) { root.addEventListener('click', todayClick); root.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'auiMemoIn') { e.preventDefault(); memoAdd(); } else if (e.target.id === 'auiTdIn') { e.preventDefault(); tdAdd(); } }); }
     obs = new MutationObserver(onTab);
     document.querySelectorAll('main.tab').forEach(el => obs.observe(el, { attributes: true, attributeFilter: ['hidden'] }));
     const tc = $('trackCount'); if (tc) new MutationObserver(() => { if (active()) { drawNav(); trkSub(); } }).observe(tc, { childList: true, characterData: true, subtree: true });

@@ -18,7 +18,7 @@ body.aui {
   padding-bottom: calc(var(--aui-navh) + 34px + env(safe-area-inset-bottom, 0px));
 }
 [data-theme="white"] body.aui, [data-theme="cream"] body.aui, [data-theme="mint"] body.aui { --aui-glass: color-mix(in srgb, var(--panel) 94%, transparent); }
-[data-theme="white"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .tcard, #svTable.aui-cards tr), [data-theme="cream"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .tcard, #svTable.aui-cards tr), [data-theme="mint"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .tcard, #svTable.aui-cards tr) { background: var(--panel); box-shadow: 0 6px 20px rgba(30, 40, 70, .08); }
+[data-theme="white"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc, .tcard, #svTable.aui-cards tr), [data-theme="cream"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc, .tcard, #svTable.aui-cards tr), [data-theme="mint"] body.aui :is(.aui-mv, .aui-tile, .aui-banner, .aui-fresh, .aui-hp, .aui-one, .aui-bk, .aui-wl, .aui-gc, .aui-lm, .aui-rise, .aui-recent, .aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc, .tcard, #svTable.aui-cards tr) { background: var(--panel); box-shadow: 0 6px 20px rgba(30, 40, 70, .08); }
 [data-theme="white"] body.aui, [data-theme="cream"] body.aui, [data-theme="mint"] body.aui { --aui-shadow: 0 10px 26px rgba(30, 40, 70, .16); }
 body.aui.mnav-open { padding-bottom: calc(var(--aui-navh) + 34px + env(safe-area-inset-bottom, 0px)); }
 
@@ -550,3 +550,48 @@ body.aui #tab-today button.aui-wrh { min-height: 0; padding: 10px 2px; border: 0
 body.aui #auiSheet .aui-mini { height: 40px; min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--aui-line); background: var(--aui-soft); color: var(--text); font-size: 14px; font-weight: 700; align-self: flex-start; }
 body.aui #auiSheet .aui-mini.on { border: 0; background: var(--aui-grad); color: var(--aui-on-grad); font-weight: 800; }
 body.aui #auiSheet .aui-mini:disabled { opacity: .5; }
+
+/* ═════════ 3차 추가 카드: 빠른 메모 · 오늘 할 일 · 부동산 용어 · 이번 주 일정표 · 오늘 임장 지도 ═════════ */
+.aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc { padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 8px; }
+body.aui #tab-today :is(.aui-memo, .aui-todo, .aui-term, .aui-week, .aui-tmc) { flex: none; }
+.aui-inrow { display: flex; gap: 8px; }
+.aui-inrow input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border-radius: 16px; font-size: 16px; box-sizing: border-box; }
+.aui-nts, .aui-tds { display: flex; flex-direction: column; }
+.aui-nt { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--aui-line); font-size: 14px; }
+.aui-nt:first-child { border-top: 0; }
+.aui-nd { flex: none; width: 36px; font-size: 12px; color: var(--sub); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.aui-nx { flex: 1; min-width: 0; line-height: 1.45; word-break: break-all; }
+body.aui #tab-today :is(.aui-nt, .aui-td) button { min-height: 32px; width: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--sub); font-size: 13px; flex: none; }
+.aui-td { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--aui-line); font-size: 14.5px; }
+.aui-td:first-child { border-top: 0; }
+.aui-td input { width: 22px; height: 22px; flex: none; }
+.aui-td span { flex: 1; min-width: 0; word-break: break-all; }
+.aui-td.done span { text-decoration: line-through; color: var(--sub); }
+.aui-tw { font-size: 24px; font-weight: 800; letter-spacing: -.6px; }
+.aui-wds { display: flex; flex-direction: column; }
+.aui-wd { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--aui-line); }
+.aui-wd:first-child { border-top: 0; }
+.aui-wd.today { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 12px; padding-left: 8px; padding-right: 8px; margin: 0 -8px; }
+.aui-wdh { flex: none; width: 34px; display: flex; flex-direction: column; align-items: center; }
+.aui-wdh b { font-size: 14px; font-weight: 800; }
+.aui-wdh small { font-size: 10.5px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.aui-wd.today .aui-wdh b { color: var(--accent); }
+.aui-wde { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; justify-content: center; }
+.aui-evr { display: flex; align-items: center; gap: 6px; }
+.aui-evc input { width: 20px; height: 20px; }
+body.aui #tab-today button.aui-ev { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; gap: 8px; padding: 4px 0; border: 0; border-radius: 0; background: none; color: var(--text); text-align: left; font-weight: 400; letter-spacing: normal; }
+.aui-ev.done .aui-evt b { text-decoration: line-through; color: var(--sub); }
+.aui-kd { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--sub); }
+.k-imjang { background: #ff6b6b; } .k-pay { background: #fbbf24; } .k-loan { background: #4ade80; } .k-etc { background: #8b7cff; }
+.aui-evt { display: flex; flex-direction: column; min-width: 0; }
+.aui-evt b { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aui-evt small { font-size: 11.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aui-tmap { height: 220px; border-radius: 16px; overflow: hidden; background: var(--aui-soft); display: flex; align-items: center; justify-content: center; text-align: center; padding: 0; }
+.aui-tmap > .aui-fn { padding: 0 16px; }
+.aui-tsts { display: flex; flex-direction: column; }
+body.aui #tab-today button.aui-tst { display: flex; align-items: center; gap: 10px; min-height: 0; padding: 8px 2px; border: 0; border-top: 1px solid var(--aui-line); border-radius: 0; background: none; color: var(--text); text-align: left; font-weight: 400; letter-spacing: normal; }
+.aui-tst:first-child { border-top: 0; }
+.aui-tst:disabled { opacity: .75; }
+.aui-tn { flex: none; width: 26px; height: 26px; border-radius: 50%; background: #ff3b30; color: #fff; font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.aui-tst:disabled .aui-tn { background: var(--sub); }
+.aui-slot input[type=date], .aui-slot input[type=time] { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border-radius: 16px; font-size: 15px; box-sizing: border-box; }
