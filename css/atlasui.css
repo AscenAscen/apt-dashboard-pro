@@ -383,6 +383,28 @@ body.aui.st-full .cxtip.sheet { bottom: 10px; }
 body.aui #tab-start .lk-btn { right: 12px; top: 66px; min-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--text); border: 1px solid var(--aui-line); background: color-mix(in srgb, var(--panel) 90%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 8px 24px rgba(0,0,0,.3); }
 body.aui #tab-start .lk-btn b { color: var(--text); }
 
+/* ═════════ 홈 화면 꾸미기 · 자주 쓰는 탭 ═════════ */
+.aui-ni span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aui-tiles.one .aui-tile { width: 100%; }
+.aui-hint { margin: 12px 4px 0; font-size: 12.5px; line-height: 1.55; color: var(--sub); }
+.aui-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 4px; }
+.aui-chips button { min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid var(--aui-line); background: var(--aui-soft); color: var(--text); font-size: 14px; font-weight: 700; }
+.aui-chips button.pin { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.aui-grid button, .aui-chips button { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.aui-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.aui-slots button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 2px; border-radius: 16px; border: 1px solid var(--aui-line); background: var(--aui-soft); color: var(--text); min-width: 0; }
+.aui-slots button small { font-size: 10.5px; color: var(--sub); font-weight: 700; }
+.aui-slots button b { font-size: 12px; font-weight: 800; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aui-slots button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.aui-slot { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
+.aui-slot span { flex: none; width: 54px; font-size: 13px; font-weight: 800; color: var(--sub); }
+.aui-slot select { flex: 1; min-width: 0; height: 46px; border-radius: 16px; font-size: 15px; }
+.aui-crow { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 6px 8px 6px 14px; border-radius: 16px; border: 1px solid var(--aui-line); background: var(--aui-soft); }
+.aui-crow label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 700; color: var(--text); }
+.aui-crow input[type=checkbox] { width: 22px; height: 22px; flex: none; }
+.aui-crow button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--panel2); color: var(--text); font-size: 13px; }
+.aui-crow button:disabled { opacity: .3; }
+
 /* 지도 화면: 높이는 js/start.js 의 fitHeight 가 하단 둥근 메뉴 자리를 빼고 맞춤 */
 body.aui #tab-start .st-wrap { border-radius: 0; }
 
