@@ -1,5 +1,5 @@
 {
- "updatedAt": "2026-12-01 11:19",
+ "updatedAt": "2026-12-01 13:30",
  "lastUpdate": "2026-11-27",
  "progress": {
   "sale": {
@@ -20,7 +20,7 @@
    "sale": 450,
    "rent": 450
   },
-  "savedMonths": 844,
+  "savedMonths": 854,
   "failed": 0,
   "stop": "",
   "closed": {
@@ -28,15 +28,15 @@
    "sale": "이번 실행 호출 한도(450) 도달"
   },
   "months": {
-   "sale": 435,
-   "rent": 409
+   "sale": 443,
+   "rent": 411
   },
   "cooldowns": 0,
-  "minutes": 29,
+  "minutes": 24,
   "usedToday": {
    "date": "2026-12-01",
-   "sale": 2700,
-   "rent": 2700
+   "sale": 3150,
+   "rent": 3150
   },
   "warnings": []
  },
