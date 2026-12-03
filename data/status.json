@@ -1,9 +1,9 @@
 {
- "updatedAt": "2026-12-03 07:11",
+ "updatedAt": "2026-12-03 09:15",
  "lastUpdate": "2026-12-03",
  "progress": {
   "sale": {
-   "done": 62482,
+   "done": 62932,
    "total": 64260,
    "priorityDone": 11676,
    "priorityTotal": 11676
@@ -31,10 +31,10 @@
    "rent": 0
   },
   "cooldowns": 0,
-  "minutes": 8,
+  "minutes": 14,
   "usedToday": {
    "date": "2026-12-03",
-   "sale": 1351,
+   "sale": 1801,
    "rent": 285
   },
   "warnings": []
