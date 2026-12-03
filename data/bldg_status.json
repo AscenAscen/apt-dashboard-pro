@@ -1,12 +1,12 @@
 {
- "updatedAt": "2026-12-03 03:14",
- "calls": 149,
- "errors": 20,
- "found": 64,
- "noRecord": 5,
- "noCode": 0,
- "left": 37164,
- "complexes": 8809,
- "jibunsDone": 9489,
+ "updatedAt": "2026-12-04 03:54",
+ "calls": 1576,
+ "errors": 90,
+ "found": 700,
+ "noRecord": 75,
+ "noCode": 2,
+ "left": 36395,
+ "complexes": 9512,
+ "jibunsDone": 10266,
  "stop": "일시 오류로 중단: HTTP Error 503: Service Unavailable"
 }
