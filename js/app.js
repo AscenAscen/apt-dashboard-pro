@@ -142,7 +142,7 @@ const App = (() => {
     initTheme();
     await gate();
     if (typeof RegFix !== 'undefined') { try { await RegFix.run(); } catch (e) { console.error(e); } }   // 행정구역 개편으로 바뀐 코드 → 내 기록에 반영
-    if (!Store.get('apt.troughRule.v2', 0)) { Store.set('apt.troughRule.v2', 1); setTimeout(() => U.toast('전저점 기준이 바뀌었습니다: 2020년 이후 최저가 → 전고점 이후 최저가(하락장 바닥). 모든 탭에 적용됩니다.'), 4500); }
+    if (!Store.get('apt.peakRule.v3', 0)) { Store.set('apt.peakRule.v3', 1); Store.set('apt.troughRule.v2', 1); setTimeout(() => U.toast('전고점·전저점 기준이 바뀌었습니다: 같은 평형의 월평균으로 전고점(2021~2022 최고 달)·전저점(~2024 바닥 달)을 찾고, 하락률은 최근 월평균 기준입니다.'), 4500); }
     document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
     $('mapClose').onclick = closeMap;
     $('mapModal').onclick = (e) => { if (e.target.id === 'mapModal') closeMap(); };

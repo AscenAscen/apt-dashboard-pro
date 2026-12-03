@@ -4,7 +4,7 @@
    · 마우스를 올리면 창: A = 한 평형씩(◀▶) / B = 평형별 표(전고점·전저점 금액·날짜·%) — 라벨 누르면 📌 고정, 휴대폰은 아래서 올라오는 판
    · 처음엔 📍 내 위치 주변, 지도를 옮기면 옆 시군구도 저절로 불러옴
    · 단지 위치는 카카오 주소 검색을 그때그때 씀 (좌표는 저장하지 않음 — 카카오 약관). 한 번 찾은 위치는 이번 접속 동안만 기억
-   · 전고점 = 2020년 이후 최고가, 전저점 = 전고점 이후 최저가 (Data.peakTrough, 직거래 제외)
+   · 전고점·전저점 = Data.peakTrough (2021~2022 월평균 최고 달 · 그 뒤~2024 바닥 달, 직거래 제외), 대비 % = 최근 월평균 기준
    저장: apt.cxmap.v1 (지역·필터) · apt.cxmapStyle.v1 (라벨 꾸미기) · apt.cxmapPresets.v1 (내 프리셋)
    ───────────────────────────────────────────────────────── */
 const CxMap = (() => {
@@ -156,7 +156,7 @@ const CxMap = (() => {
     const pc = focusPc(cx), c = pc && cx.cls[pc], last = c && c.last, mine = tracked.has(cx.id);
     const bd = (cx.leader ? '<b class="lk-bd lead">대장</b>' : '') + (cx.isNew ? '<b class="lk-bd new">NEW</b>' : '') + (mine ? '<b class="lk-bd mine" title="시세트래킹에 담은 단지">★</b>' : '');
     return { id: cx.id, name: (cx.alias || '').split(',')[0].trim() || cx.name, year: cx.year, hh: cx.hh,
-      py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: last && c.peak ? (last.price / c.peak.price - 1) * 100 : null,
+      py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: c && c.peak && Data.refPrice(c) ? (Data.refPrice(c) / c.peak.price - 1) * 100 : null,
       emph: !!cx.leader, badges: bd, cls: st.hide.includes(cx.id) ? 'hid' : '' };
   }
   function place(cx) {
@@ -283,15 +283,15 @@ const CxMap = (() => {
     } else { t.style.left = ''; t.style.top = ''; }
   }
   function viewA(cx, pc) {
-    const c = cx.cls[pc] || cx.cls[cx.main], last = c.last, ref = last ? last.price : null;
-    const drop = ref && c.peak ? (ref / c.peak.price - 1) * 100 : null, rise = ref && c.trough ? (ref / c.trough.price - 1) * 100 : null;
+    const c = cx.cls[pc] || cx.cls[cx.main], last = c.last, ref = last ? last.price : null, rv = Data.refPrice(c);     // 하락률·상승률 = 최근 월평균 기준
+    const drop = rv && c.peak ? (rv / c.peak.price - 1) * 100 : null, rise = rv && c.trough ? (rv / c.trough.price - 1) * 100 : null;
     const rent = c.rentLast, ratio = ref && rent ? rent.price / ref * 100 : null, gap = ref && rent ? ref - rent.price : null, q = quoteOf(cx, c.g);
     const tabs = cx.pcs.length > 1 ? `<div class="cxt-t"><button data-a="prev" title="이전 평형 (←)">◀</button>${cx.pcs.map(p => `<button data-pc="${p}" class="${p === c.pc ? 'on' : ''}">${PYN[p]}</button>`).join('')}<button data-a="next" title="다음 평형 (→)">▶</button></div>` : '';
     return `${tabs}<div class="cxt-a"><div class="cxt-g">전용 ${c.g}㎡ (${CONFIG.toPyeong(c.g)}평)</div>
       <div><span>매매</span><b>${eok(last && last.price)}</b><small>${last ? ym(last.d) + ' 실거래' : ''}</small></div>
       <div><span>전세</span><b class="rent">${eok(rent && rent.price)}</b><small>${rent ? ym(rent.d) + ' 실거래' : ''}</small></div>
-      <div><span>전고점</span><b>${eok(c.peak && c.peak.price)}</b><small>${c.peak ? ym(c.peak.d) : ''}</small><em class="${U.cls(drop)}">${drop == null ? '' : `지금 ${pct(drop)} ▼`}</em></div>
-      <div><span>전저점</span>${c.trough ? `<b>${eok(c.trough.price)}</b><small>${ym(c.trough.d)}</small><em class="${U.cls(rise)}">지금 ${pct(rise)} ▲</em>` : c.peak ? '<b class="hot">🔥 신고가 중</b>' : '<b>-</b>'}</div>
+      <div><span>전고점</span><b>${eok(c.peak && c.peak.price)}</b><small>${c.peak ? U.ptd(c.peak) : '기간 내 거래 없음'}</small><em class="${U.cls(drop)}">${drop == null ? '' : `지금 ${pct(drop)} ${drop > 0 ? '▲' : '▼'}`}</em>${c.warn || c.hot ? `<small>${U.ptMark(c)}</small>` : ''}</div>
+      <div><span>전저점</span>${c.trough ? `<b>${eok(c.trough.price)}</b><small>${U.ptd(c.trough)}</small><em class="${U.cls(rise)}">지금 ${pct(rise)} ▲</em>` : '<b>-</b>'}</div>
       <div><span>전세가율</span><b>${ratio == null ? '-' : ratio.toFixed(0) + '%'}</b>${gap != null ? `<small>갭 ${eok(gap)}</small>` : ''}</div>
       ${q && (q.s != null || q.r != null) ? `<div class="cxt-q"><span>내 호가</span><b>매 ${eok(q.s)} · 전 ${eok(q.r)}</b><small>${Kit.ymText(q.ym)}</small></div>` : ''}</div>`;
   }
@@ -300,14 +300,14 @@ const CxMap = (() => {
     const cell = (t, ref, sign) => {
       if (!t) return '<td>-</td>' + (P && A ? '<td></td>' : '');
       const r = ref ? (ref / t.price - 1) * 100 : null;
-      const amt = A ? `${eok(t.price)}${D ? `<small>${ym(t.d)}</small>` : ''}` : '';
+      const amt = A ? `${eok(t.price)}${D ? `<small>${U.ptd(t)}</small>` : ''}` : '';
       return A && P ? `<td>${amt}</td><td class="${U.cls(r)}">${pct(r)}${sign}</td>` : P ? `<td class="${U.cls(r)}">${pct(r)}${sign}</td>` : `<td>${amt}</td>`;
     };
     const head = `<tr><th class="l">평형</th><th>최근 매매</th>${A && P ? '<th>전고점</th><th>대비</th><th>전저점</th><th>대비</th>' : '<th>전고점</th><th>전저점</th>'}</tr>`;
     const rows = cx.pcs.map(pc => {
-      const c = cx.cls[pc], ref = c.last && c.last.price;
-      const tr = c.trough ? cell(c.trough, ref, '▲') : c.peak ? `<td colspan="${A && P ? 2 : 1}" class="hot">🔥 신고가 중</td>` : '<td>-</td>' + (A && P ? '<td></td>' : '');
-      return `<tr class="${pc === cx.main ? 'main' : ''}${pyFilterOn() && matchPcs(cx).includes(pc) ? ' sel' : ''}"><td class="l"><b>${PYN[pc]}</b><small>${c.g}㎡</small></td><td>${eok(ref)}${D && c.last ? `<small>${ym(c.last.d)}</small>` : ''}</td>${cell(c.peak, ref, '▼')}${tr}</tr>`;
+      const c = cx.cls[pc], ref = Data.refPrice(c);     // 대비 % = 최근 월평균 기준
+      const tr = c.trough ? cell(c.trough, ref, '▲') : '<td>-</td>' + (A && P ? '<td></td>' : '');
+      return `<tr class="${pc === cx.main ? 'main' : ''}${pyFilterOn() && matchPcs(cx).includes(pc) ? ' sel' : ''}"><td class="l"><b>${PYN[pc]}</b><small>${c.g}㎡</small></td><td>${eok(c.last && c.last.price)}${D && c.last ? `<small>${ym(c.last.d)}</small>` : ''}</td>${cell(c.peak, ref, '▼')}${tr}</tr>`;
     }).join('');
     const m = cx.cls[focusPc(cx)] || cx.cls[cx.main], rr = m && m.rentLast, ratio = m && m.last && rr ? rr.price / m.last.price * 100 : null;
     return `<table class="cxt-tb">${head}${rows}</table>${ls.bRent && m ? `<div class="cxt-r">전세(${PYN[m.pc]}) ${eok(rr && rr.price)}${rr && D ? ` (${ym(rr.d)})` : ''} · 전세가율 ${ratio == null ? '-' : ratio.toFixed(0) + '%'}</div>` : ''}`;
@@ -410,8 +410,8 @@ const CxMap = (() => {
       gu: T('구', cx => cx.sgg), dong: T('동', cx => cx.dong), name: T('단지', cx => nameOf(cx)),
       year: N('연식', cx => cx.year), hh: N('세대수', cx => cx.hh), n5: N('5년 매매', cx => cx.n5),
       py: T('평형', cx => (M(cx).pc ? PYN[M(cx).pc] : '')), last: N('최근 매매', last),
-      drop: N('전고 대비', cx => (last(cx) && M(cx).peak ? (last(cx) / M(cx).peak.price - 1) * 100 : null), 'pct'),
-      rise: N('전저 대비', cx => (last(cx) && M(cx).trough ? (last(cx) / M(cx).trough.price - 1) * 100 : null), 'pct'),
+      drop: N('전고 대비', cx => (Data.refPrice(M(cx)) && M(cx).peak ? (Data.refPrice(M(cx)) / M(cx).peak.price - 1) * 100 : null), 'pct'),
+      rise: N('전저 대비', cx => (Data.refPrice(M(cx)) && M(cx).trough ? (Data.refPrice(M(cx)) / M(cx).trough.price - 1) * 100 : null), 'pct'),
     };
   }
   const F = () => f || (f = ColFilter.create({ key: 'cxm', cols, bar: 'cxmCfBar', onChange: drawList }));

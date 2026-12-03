@@ -428,7 +428,9 @@ def build_names(regions):
 def build_summary(regions, today):
     """대시보드 첫 탭용 요약 → data/summary.json
        · 지역별 최근 30일 / 그 직전 30일 거래 건수, 평균가, 최고가 거래
-       · 지역별 최근 30일 고가 거래 5건(매매: 2020년 이후 전고점 포함, 전세) → 가로 막대그래프"""
+       · 지역별 최근 30일 고가 거래 5건(매매: 전고점 포함, 전세) → 가로 막대그래프
+         전고점 = scripts/peakrule.py (화면과 같은 기준: 2021~2022 월평균이 가장 높은 달)"""
+    from peakrule import peak_trough
     def ymd(d):
         return d.year * 10000 + d.month * 100 + d.day
     hi, mid, lo = ymd(today), ymd(today - dt.timedelta(days=30)), ymd(today - dt.timedelta(days=60))
@@ -438,7 +440,7 @@ def build_summary(regions, today):
         code = r["code"]
         cur = {"s": 0, "sp": 0, "r": 0, "rp": 0}
         total, n, top = 0, 0, None
-        peaks, recent = {}, {"sale": [], "rent": []}   # peaks[(단지키, 평형)] = 2020년 이후 매매 최고가(직거래 제외)
+        peaks, recent = {}, {"sale": [], "rent": []}   # peaks[(단지키, 평형)] = 2020년 이후 매매 [(날짜, 금액)…] (직거래 제외) → 아래에서 전고점으로
         for kind in ("sale", "rent"):
             for y in (range(peak_from_year, today.year + 1) if kind == "sale" else sorted({today.year, (today - dt.timedelta(days=60)).year})):
                 ydata = read_json(year_path(kind, code, y), {})
@@ -448,8 +450,8 @@ def build_summary(regions, today):
                         g = int(float(akey[:-1] if direct else akey))
                         for i in range(0, len(flat), 3):
                             d, price = y * 10000 + flat[i], flat[i + 2]
-                            if kind == "sale" and not direct and d <= hi and price > peaks.get((key, g), 0):
-                                peaks[(key, g)] = price
+                            if kind == "sale" and not direct and d <= hi:
+                                peaks.setdefault((key, g), []).append((d, price))
                             if d <= lo or d > hi:
                                 continue
                             is_recent = d > mid
@@ -479,7 +481,8 @@ def build_summary(regions, today):
                 parts = key.split("|")
                 row = [code, parts[0], "|".join(parts[2:]), g, price, d]
                 if kind == "sale":
-                    row.append(peaks.get((key, g), price))
+                    pk = peak_trough(peaks.get((key, g), []))["peak"]
+                    row.append(pk[1] if pk else None)      # 전고점(월평균) — 2021~2022 거래가 없으면 null
                 deals[kind].append(row)
                 if len(seen) >= 5:
                     break

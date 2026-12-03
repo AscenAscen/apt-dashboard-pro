@@ -1327,6 +1327,11 @@ label.yd-gs small { color: var(--sub); margin-left: 2px; font-weight: 400; }
 .tabmvbar { position: sticky; bottom: 10px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
 .tabmvbar button { min-height: 36px; padding: 6px 12px; }
 @media (max-width: 760px) { .tabsettings { max-width: none; } .tabrow .mini { min-width: 34px; min-height: 34px; } }
+
+/* 전고점 표시: ⚠ 기간 밖 고점 · 🔥 전고점 돌파 (js/data.js 의 U.ptMark) */
+.ptwarn { display: inline-block; font-size: 11px; font-weight: 600; color: #b26a00; background: rgba(255, 176, 32, .16); border-radius: 4px; padding: 0 4px; white-space: nowrap; cursor: help; }
+.pthot { display: inline-block; font-size: 11px; font-weight: 600; color: var(--up); white-space: nowrap; }
+td small .ptwarn, td small .pthot { margin-top: 2px; }
 /* ===== css/start.css ===== */
 /* ─────────────────────────────────────────────────────────
    start.css — [홈] 탭 전용 모양 (js/start.js). 다른 탭에는 쓰이지 않습니다.

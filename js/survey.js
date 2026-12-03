@@ -344,7 +344,7 @@ const Survey = (() => {
     const sub = (a, b) => (a == null || b == null ? null : a - b);
     const ratio = (s, x) => (s && x ? x / s * 100 : null);
     return { rc, q, peak, trough, base: bs, quoted: q.s != null, band: bs ? CONFIG.priceBand(bs) : '',
-      drop: bs && peak ? (bs / peak - 1) * 100 : null, rise: bs && trough ? (bs / trough - 1) * 100 : null,
+      drop: (q.s ?? Data.refPrice(r)) && peak ? ((q.s ?? Data.refPrice(r)) / peak - 1) * 100 : null, rise: (q.s ?? Data.refPrice(r)) && trough ? ((q.s ?? Data.refPrice(r)) / trough - 1) * 100 : null,   // 호가, 없으면 최근 월평균
       askGap: q.s != null && r.sale ? q.s - r.sale.price : null,
       isNew: !!(rc.seenSale && r.sale && r.sale.d > rc.seenSale),
       sd: sub(q.s, p.s), rd: sub(q.r, p.r), gap: sub(q.s, q.r), gd: sub(sub(q.s, q.r), sub(p.s, p.r)),
@@ -484,7 +484,8 @@ const Survey = (() => {
         const est = !own && (f === 'rooms' || f === 'baths');
         return `<span${est ? ' class="est" title="전용면적·연식으로 추정한 흔한 구성"' : ''}>${U.esc(f === 'households' && !isNaN(+v) ? (+v).toLocaleString() : v)}</span>`; };
       const inp = (f, ph = '', cls = '') => { const own = rc[f] != null && String(rc[f]).trim() !== '', v = own ? rc[f] : (ai[f] || ''); return `<input class="${cls}${!own && v ? ' auto' : ''}" data-f="${f}" value="${U.esc(v)}" placeholder="${ph}" title="${!own && v ? (f === 'rooms' || f === 'baths' ? '평형·연식으로 추정한 값 — 고치면 직접 적은 값이 됩니다' : 'K-apt 자료로 자동 입력 — 고치면 직접 적은 값이 됩니다') : ''}">`; };
-      const over = (f, v, auto) => `<td><input class="num${rc[f] != null ? ' edited' : ''}" data-o="${f}" inputmode="decimal" value="${eok(v)}" placeholder="자동" title="${auto ? `실거래 ${U.price(auto.price)} (${U.date(auto.d)}) · 눌러서 수정, 지우면 자동값` : '실거래 자료 없음 · 직접 입력'}"></td>`;
+      const mk = rc.peakO == null ? U.ptMark(r) : '';
+      const over = (f, v, auto) => `<td><input class="num${rc[f] != null ? ' edited' : ''}" data-o="${f}" inputmode="decimal" value="${eok(v)}" placeholder="자동" title="${auto ? `실거래 월평균 ${U.price(auto.price)} (${U.ptdn(auto)}) · 눌러서 수정, 지우면 자동값` : '자동값 없음(기간 내 거래 없음) · 직접 입력'}">${mk && f === 'peakO' ? `<small>${mk}</small>` : ''}</td>`;
       const qin = (f, ph, isPrice, first) => `<td class="${first ? 'gl' : ''}"><input class="num" data-m="${m}" data-q="${f}" inputmode="decimal" value="${isPrice ? eok(c.q[f]) : (c.q[f] ?? '')}" placeholder="${ph}"></td>`;
       const link = rc.link || U.landLink(r.sgg, r.dong, r.name);
       return `<tr data-i="${i}" class="${Tracking.has(r.id) ? 'tracked' : ''}${c.isNew ? ' newtrade' : ''}"><td class="c"><input type="checkbox" data-chk="${i}" ${checked.has(r.id) ? 'checked' : ''}></td>` +
@@ -643,7 +644,7 @@ const Survey = (() => {
       { name: '전수조사', rows: [top, [...F, ...(m ? G : []), ...tail], ...out] },
       { name: '설명', rows: [['항목', '설명'], ['금액 단위', '만원'], ['매매·전세·개수', '기록한 달에 직접 적은 호가와 매물 수'], ['전월 대비', '기록한 달 값 - 바로 앞 기록 달 값'],
         ['가격대', '적은 매매 호가 기준. 호가가 없으면 최근 실거래가 기준("가격대 기준" 열에 표시)'], ['호가-실거래', '적은 매매 호가 - 최근 매매 실거래가'],
-        ['전고점·전저점', `${String(CONFIG.PEAK_FROM).slice(0, 4)}년 이후 매매 실거래 최고·최저가(직거래 제외). 직접 고친 값이 있으면 그 값`], ['실거래 자료', '국토교통부 실거래가 공개시스템']] },
+        ['전고점·전저점', '같은 평형의 달마다 평균 매매가(직거래 제외) 기준. 전고점 = 2021~2022년 중 월평균이 가장 높은 달, 전저점 = 전고점 다음 달~2024년 중 가장 낮은 달. 하락률·상승률은 적은 호가, 없으면 최근 월평균 기준. 직접 고친 값이 있으면 그 값'], ['실거래 자료', '국토교통부 실거래가 공개시스템']] },
     ], 'xlsx');
   }
 

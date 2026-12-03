@@ -121,7 +121,7 @@ const Start = (() => {
     const pc = focusPc(cx), c = pc && cx.cls[pc], last = c && c.last;
     const bd = (lands.has(cx.id) ? '<b class="lk-bd land">랜드마크</b>' : tracked.has(cx.id) ? '<b class="lk-bd mine" title="시세트래킹 단지">★</b>' : '');
     return { id: cx.id, name: (cx.alias || '').split(',')[0].trim() || cx.name, year: cx.year, hh: cx.hh,
-      py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: last && c.peak ? (last.price / c.peak.price - 1) * 100 : null,
+      py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: c && c.peak && Data.refPrice(c) ? (Data.refPrice(c) / c.peak.price - 1) * 100 : null,
       emph: isEmph(cx), on: !!(OL.cx && OL.cx.id === cx.id), badges: bd };
   }
   function place(cx) {
@@ -239,28 +239,28 @@ const Start = (() => {
     } else { t.style.left = ''; t.style.top = ''; }
   }
   function viewA(cx, pc) {
-    const c = cx.cls[pc] || cx.cls[cx.main], last = c.last, ref = last ? last.price : null;
-    const drop = ref && c.peak ? (ref / c.peak.price - 1) * 100 : null, rise = ref && c.trough ? (ref / c.trough.price - 1) * 100 : null;
+    const c = cx.cls[pc] || cx.cls[cx.main], last = c.last, ref = last ? last.price : null, rv = Data.refPrice(c);     // 하락률·상승률 = 최근 월평균 기준
+    const drop = rv && c.peak ? (rv / c.peak.price - 1) * 100 : null, rise = rv && c.trough ? (rv / c.trough.price - 1) * 100 : null;
     const rent = c.rentLast, ratio = ref && rent ? rent.price / ref * 100 : null, gap = ref && rent ? ref - rent.price : null;
     const tabs = cx.pcs.length > 1 ? `<div class="cxt-t"><button data-a="prev" title="이전 평형 (←)">◀</button>${cx.pcs.map(p => `<button data-pc="${p}" class="${p === c.pc ? 'on' : ''}">${PYN[p]}</button>`).join('')}<button data-a="next" title="다음 평형 (→)">▶</button></div>` : '';
     return `${tabs}<div class="cxt-a"><div class="cxt-g">전용 ${c.g}㎡ (${CONFIG.toPyeong(c.g)}평)</div>
       <div><span>매매</span><b>${eok(last && last.price)}</b><small>${last ? ym(last.d) + ' 실거래' : ''}</small></div>
       <div><span>전세</span><b class="rent">${eok(rent && rent.price)}</b><small>${rent ? ym(rent.d) + ' 실거래' : ''}</small></div>
-      <div><span>전고점</span><b>${eok(c.peak && c.peak.price)}</b><small>${c.peak ? ym(c.peak.d) : ''}</small><em class="${U.cls(drop)}">${drop == null ? '' : `지금 ${pct(drop)} ▼`}</em></div>
-      <div><span>전저점</span>${c.trough ? `<b>${eok(c.trough.price)}</b><small>${ym(c.trough.d)}</small><em class="${U.cls(rise)}">지금 ${pct(rise)} ▲</em>` : c.peak ? '<b class="hot">🔥 신고가 중</b>' : '<b>-</b>'}</div>
+      <div><span>전고점</span><b>${eok(c.peak && c.peak.price)}</b><small>${c.peak ? U.ptd(c.peak) : '기간 내 거래 없음'}</small><em class="${U.cls(drop)}">${drop == null ? '' : `지금 ${pct(drop)} ${drop > 0 ? '▲' : '▼'}`}</em>${c.warn || c.hot ? `<small>${U.ptMark(c)}</small>` : ''}</div>
+      <div><span>전저점</span>${c.trough ? `<b>${eok(c.trough.price)}</b><small>${U.ptd(c.trough)}</small><em class="${U.cls(rise)}">지금 ${pct(rise)} ▲</em>` : '<b>-</b>'}</div>
       <div><span>전세가율</span><b>${ratio == null ? '-' : ratio.toFixed(0) + '%'}</b>${gap != null ? `<small>갭 ${eok(gap)}</small>` : ''}</div></div>`;
   }
   function tableB(cx) {
     const cell = (t, ref, sign) => {
       if (!t) return '<td>-</td><td></td>';
       const r = ref ? (ref / t.price - 1) * 100 : null;
-      return `<td>${eok(t.price)}<small>${ym(t.d)}</small></td><td class="${U.cls(r)}">${pct(r)}${sign}</td>`;
+      return `<td>${eok(t.price)}<small>${U.ptd(t)}</small></td><td class="${U.cls(r)}">${pct(r)}${sign}</td>`;
     };
     const head = '<tr><th class="l">평형</th><th>최근 매매</th><th>전고점</th><th>대비</th><th>전저점</th><th>대비</th></tr>';
     const rows = cx.pcs.map(pc => {
-      const c = cx.cls[pc], ref = c.last && c.last.price;
-      const tr = c.trough ? cell(c.trough, ref, '▲') : c.peak ? '<td colspan="2" class="hot">🔥 신고가 중</td>' : '<td>-</td><td></td>';
-      return `<tr class="${pc === cx.main ? 'main' : ''}${st.pys.includes(pc) ? ' sel' : ''}"><td class="l"><b>${PYN[pc]}</b><small>${c.g}㎡</small></td><td>${eok(ref)}${c.last ? `<small>${ym(c.last.d)}</small>` : ''}</td>${cell(c.peak, ref, '▼')}${tr}</tr>`;
+      const c = cx.cls[pc], ref = Data.refPrice(c);     // 대비 % = 최근 월평균 기준
+      const tr = c.trough ? cell(c.trough, ref, '▲') : '<td>-</td><td></td>';
+      return `<tr class="${pc === cx.main ? 'main' : ''}${st.pys.includes(pc) ? ' sel' : ''}"><td class="l"><b>${PYN[pc]}</b><small>${c.g}㎡</small></td><td>${eok(c.last && c.last.price)}${c.last ? `<small>${ym(c.last.d)}</small>` : ''}</td>${cell(c.peak, ref, '▼')}${tr}</tr>`;
     }).join('');
     const m = cx.cls[focusPc(cx)] || cx.cls[cx.main], rr = m && m.rentLast, ratio = m && m.last && rr ? rr.price / m.last.price * 100 : null;
     return `<table class="cxt-tb">${head}${rows}</table>${m ? `<div class="cxt-r">전세(${PYN[m.pc]}) ${eok(rr && rr.price)}${rr ? ` (${ym(rr.d)})` : ''} · 전세가율 ${ratio == null ? '-' : ratio.toFixed(0) + '%'}</div>` : ''}`;

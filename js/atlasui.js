@@ -574,7 +574,8 @@ const AtlasUI = (() => {
     const rl = typeof Real !== 'undefined' ? Real.get(l.id) : null; if (!rl) return null;
     const q = Kit.quote(l), T = TR(), tr = T && T.has(l.id) ? T.rec(l.id) : null;
     const v = q && q.s != null ? q.s : (rl.sale ? rl.sale.price : null), peak = tr && tr.peakO != null ? tr.peakO : (rl.peak ? rl.peak.price : null);
-    return { id: l.id, name: l.name, sgg: l.sgg || '', g: l.g, v, quoted: !!(q && q.s != null), peak, drop: v && peak ? (v / peak - 1) * 100 : null };
+    const dv = q && q.s != null ? q.s : Data.refPrice(rl);          // 하락률: 내 호가, 없으면 최근 월평균
+    return { id: l.id, name: l.name, sgg: l.sgg || '', g: l.g, v, quoted: !!(q && q.s != null), peak, drop: dv && peak ? (dv / peak - 1) * 100 : null };
   }
   function landState() {
     const all = lmList(); if (!all.length) return { none: 1 };
@@ -1068,7 +1069,8 @@ const AtlasUI = (() => {
   }
 
   /* ── ②③④ 지역 분석: 신고가 경신 · 전고점 회복률 · 전저점 대비 상승률 분포 ──
-     기준은 대시보드 전체와 같아요: 전고점 = 2020년 이후 가장 비싼 거래, 전저점 = 전고점 뒤 가장 싼 거래 (직거래 제외, 전용면적 평형 그룹별) */
+     회복률·상승률은 대시보드 전체와 같은 기준(Data.peakTrough: 2021~2022 월평균 전고점, ~2024 전저점, 최근 월평균)을 써요.
+     신고가 경신 카드만 '거래 1건'이 2020년 이후 최고가를 넘었는지를 봐요 (직거래 제외, 전용면적 평형 그룹별) */
   const rgCache = new Map();
   function rgSeries(code, g) {
     const k = code + '|' + g;
@@ -1084,7 +1086,7 @@ const AtlasUI = (() => {
     })().catch(e => { rgCache.delete(k); throw e; }));
     return rgCache.get(k);
   }
-  const RCL = ['전고점 이상 (신고가 중)', '전고점의 95~100%', '전고점의 90~95%', '전고점의 80~90%', '전고점의 80% 미만'], RSL = ['0~10%', '10~20%', '20~30%', '30~50%', '50% 이상', '전저점 없음 (신고가 중)'];
+  const RCL = ['전고점 이상 (돌파)', '전고점의 95~100%', '전고점의 90~95%', '전고점의 80~90%', '전고점의 80% 미만'], RSL = ['0~10%', '10~20%', '20~30%', '30~50%', '50% 이상', '전저점 없음 (기간 내 거래 없음)'];
   async function rgRun() {
     const r = RG(); if (!r.code || rgBusy) return; rgBusy = true; rgMsg = ''; renderToday();
     try {
@@ -1092,9 +1094,11 @@ const AtlasUI = (() => {
       const hi = [], rcL = [[], [], [], [], []], rsL = [[], [], [], [], [], []], ups = []; let few = 0, old = 0;
       for (const s of ser) {
         if (s.t.length < 3) { few++; continue; }
-        const arr = s.t.map(x => ({ d: x[0], price: x[1], floor: x[2] })), last = arr[arr.length - 1], pt = Data.peakTrough(arr), pk = pt.peak, tr = pt.trough;
-        if (pk && pk.d >= cut) { let pv = 0; for (const x of arr) if (x.d < pk.d && x.price > pv) pv = x.price; if (pv && pk.price > pv) hi.push([s.k, s.g, pk.price, pv, pk.d, pk.floor]); }
-        if (!pk || last.d < yAgo) { old++; continue; }                          // 최근 1년 거래가 없으면 지금 위치를 말하기 어려워 뺌
+        const arr = s.t.map(x => ({ d: x[0], price: x[1], floor: x[2] })), lastT = arr[arr.length - 1], pt = Data.peakTrough(arr), pk = pt.peak, tr = pt.trough;
+        let top = null; for (const x of arr) if (!top || x.price >= top.price) top = x;          // 신고가 경신 = 거래 1건 기준 (2020년 이후 최고가)
+        if (top && top.d >= cut) { let pv = 0; for (const x of arr) if (x.d < top.d && x.price > pv) pv = x.price; if (pv && top.price > pv) hi.push([s.k, s.g, top.price, pv, top.d, top.floor]); }
+        if (!pk || lastT.d < yAgo) { old++; continue; }                         // 최근 1년 거래가 없거나 2021~2022 거래가 없으면 뺌
+        const last = { d: lastT.d, price: pt.recent.price };                    // 회복률·상승률 = 최근 월평균 기준
         const ratio = last.price / pk.price, bi = ratio >= 1 ? 0 : ratio >= 0.95 ? 1 : ratio >= 0.9 ? 2 : ratio >= 0.8 ? 3 : 4;
         rcL[bi].push([s.k, s.g, last.price, pk.price, (ratio - 1) * 100, last.d]);
         if (!tr) rsL[5].push([s.k, s.g, last.price, 0, null, last.d]);
@@ -1129,17 +1133,17 @@ const AtlasUI = (() => {
     if (!tot) return '<p class="aui-fn">최근 1년 안에 거래가 있고 거래가 3건 이상인 단지·평형이 없어요.</p>';
     const rec = b[0] + b[1], pct = Math.round(rec / tot * 100);
     return `<div class="aui-rcg">${ring(86, pct, 9, pct + '%')}<p class="aui-qst"><b>${tot}곳</b> 중 <b>${rec}곳</b>이<br>전고점의 95% 이상으로<br>회복했어요</p></div>` +
-      hbars(b.map((n, i) => [RCL[i], n, 'rc:' + i]), 'data-rgb') + `<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 최근 거래가 ÷ 전고점(2020년 이후 최고가) 기준 · 최근 1년 거래 없는 ${c.rc.old}곳, 거래 3건 미만 ${c.rc.few}곳은 뺐어요.</small>`;
+      hbars(b.map((n, i) => [RCL[i], n, 'rc:' + i]), 'data-rgb') + `<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 최근 월평균 ÷ 전고점(2021~2022 월평균 최고) 기준 · 최근 1년 거래가 없거나 2021~2022 거래가 없는 ${c.rc.old}곳, 거래 3건 미만 ${c.rc.few}곳은 뺐어요.</small>`;
   });
   const rsCard = () => rgCard('aui-rrs', '전저점 대비 상승률 분포', '지역과 평형을 정하면, 단지들이 바닥(전저점)에서 얼마나 올랐는지 구간별로 보여 드려요.', (c) => {
     const b = c.rs.b, tot = b.reduce((a, x) => a + x, 0);
     if (!tot) return '<p class="aui-fn">최근 1년 안에 거래가 있고 거래가 3건 이상인 단지·평형이 없어요.</p>';
     return `<p class="aui-qst"><b>${tot}곳</b>${c.rs.med != null ? `<br><span class="aui-sm">전저점이 있는 ${tot - b[5]}곳의 중간값 +${c.rs.med.toFixed(1)}%</span>` : ''}</p>` + hbars(b.map((n, i) => [RSL[i], n, 'rs:' + i]), 'data-rgb') +
-      '<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 전저점 = 전고점 뒤 가장 싼 거래 · 최근 거래가 기준이에요.</small>';
+      '<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 전저점 = 전고점 뒤~2024년 월평균 바닥 · 최근 월평균 기준이에요.</small>';
   });
   function openBucket(kind, i) {
     const c = lsGet(RKEY, null), r = RG(); if (!c) return; const D = kind === 'rc' ? c.rc : c.rs, L = (D.l && D.l[i]) || [], nm = (kind === 'rc' ? RCL : RSL)[i], tot = D.b[i];
-    const rows = L.map((x, j) => crow('b', j, 'data-rgx', x, kind === 'rc' ? `최근 ${eok(x[2])} / 전고점 ${eok(x[3])} (${sgn(x[4])})` : (x[4] == null ? `최근 ${eok(x[2])} · 신고가 중` : `최근 ${eok(x[2])} / 전저점 ${eok(x[3])} (${sgn(x[4])})`))).join('');
+    const rows = L.map((x, j) => crow('b', j, 'data-rgx', x, kind === 'rc' ? `최근 ${eok(x[2])} / 전고점 ${eok(x[3])} (${sgn(x[4])})` : (x[4] == null ? `최근 ${eok(x[2])} · 전저점 없음` : `최근 ${eok(x[2])} / 전저점 ${eok(x[3])} (${sgn(x[4])})`))).join('');
     showSheet(`<div class="aui-ph"><b>${esc(nm)} · ${tot}곳</b><button type="button" data-close aria-label="닫기">${ic('x', 20)}</button></div><p class="aui-fn">${esc(regNames.get(r.code) || '')} · ${r.g === 'all' ? '평형 전체' : r.g + '㎡'}${tot > L.length ? ` · 위쪽 ${L.length}곳만 보여요` : ''}</p>` +
       `<div class="aui-qrs">${rows || '<p class="aui-none">없어요.</p>'}</div><div class="aui-foot"><button type="button" data-close>닫기</button></div>`);
     $('auiPBody').onclick = (e) => { const x = e.target.closest('[data-rgx]'); if (x && L[+x.dataset.rgx]) { const k = L[+x.dataset.rgx][0]; closeSheet(); openCx(r.code, k); } };

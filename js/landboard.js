@@ -161,7 +161,7 @@ const LandBoard = (() => {
     box.hidden = false;
     box.innerHTML = `<div class="bar"><strong>${esc(cell.n)} — S(대표) 단지 ${list.length}개</strong><span class="hint" style="margin:0">줄을 누르면 아래 카드에 자세히 나옵니다 · 칸에는 최근 실거래가 가장 높은 단지가 보입니다</span></div>
       <div class="tablewrap short"><table><thead><tr><th class="l">단지</th><th>평형</th><th>최근 실거래</th><th>거래일</th><th>층</th><th>전고점</th><th>전고 대비</th></tr></thead><tbody>${list.map(x => {
-        const p = x.sale, pk = x.peak, dr = p && pk ? (p.price / pk.price - 1) * 100 : null;
+        const p = x.sale, pk = x.peak, rv = Data.refPrice(x.rl), dr = rv && pk ? (rv / pk.price - 1) * 100 : null;   // 전고 대비 = 최근 월평균 기준
         return `<tr data-id="${esc(x.l.id)}"><td class="l"><b>${esc(x.l.name)}</b><small> ${esc(x.l.sgg || '')} ${esc(x.l.dong || '')}</small></td><td>${x.l.g}㎡<small>${pyeong(x.l.g)}</small></td>
           <td>${p ? eok(p.price) + '억' : '-'}</td><td>${p ? fmtDate(p.d) : '-'}</td><td>${p ? p.floor : '-'}</td><td>${pk ? eok(pk.price) + '억' : '-'}</td>
           <td class="${dr == null ? '' : U.cls(dr)}">${dr == null ? '-' : U.pct(dr)}</td></tr>`;

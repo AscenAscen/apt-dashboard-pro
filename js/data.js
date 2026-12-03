@@ -91,32 +91,89 @@ const Data = (() => {
     }
   }
 
-  /** 전고점·전저점 (대시보드 전체가 이 한 곳의 기준을 씀)
-      · 전고점 = 2020년(CONFIG.PEAK_FROM) 이후 가장 비싼 거래 (같으면 나중 거래)
-      · 전저점 = 전고점 뒤에 나온 가장 싼 거래 = 하락장 바닥 (같으면 먼저 거래). 전고점 뒤 거래가 없으면 null → '신고가 중'
-      거래 순서는 상관없음 */
+  /** 전고점·전저점 (대시보드 전체가 이 한 곳의 기준을 씀). trades = 한 단지·한 평형의 거래 (순서 상관없음)
+      같은 평형의 "달마다 평균 매매가"(월평균)로 찾습니다. 기간은 js/config.js 의 PEAK_RANGE · TROUGH_TO (전국 공통)
+      · 전고점 peak   = PEAK_RANGE(2021.01~2022.12) 중 월평균이 가장 높은 달 (1건짜리 달도 인정, 같으면 나중 달)
+      · 전저점 trough = 전고점 다음 달 ~ TROUGH_TO(2024.12): 앞뒤 달을 묶은 3개월 평균이 가장 낮은 구간을 고른 뒤,
+                        그 앞뒤 한 달 안에서 실제 월평균이 가장 낮은 달 (같으면 먼저 달). 한두 건 튀는 거래를 거르기 위함
+      · 최근 recent   = 가장 최근에 거래가 있던 달의 월평균 → 하락률·상승률의 기준
+      · 기간 밖 고점 outside = 2020년(PEAK_FROM~) 또는 2023년 이후에 3개월 평균이 전고점보다 높은 구간의 가장 높은 달
+      · hot  = 최근 월평균이 전고점보다 높음 (🔥 전고점 돌파)
+      · warn = 기간 밖 고점이 있고, 지금(최근 3개월 평균)이 그보다 OUTSIDE_DROP(5%) 이상 내려와 있음 (⚠ 직접 확인 권장)
+      돌려주는 달 값: { d: 연월일(그 달 1일), ym, price: 월평균(만원), n: 건수, m: 1(월평균 표시), floor: null } */
+  const ymAdd = (ym, k) => { const t = Math.floor(ym / 100) * 12 + (ym % 100) - 1 + k; return Math.floor(t / 12) * 100 + (t % 12) + 1; };
   function peakTrough(trades) {
-    let peak = null, trough = null;
-    for (const t of trades) if (t && t.d >= CONFIG.PEAK_FROM && (!peak || t.price > peak.price || (t.price === peak.price && t.d > peak.d))) peak = t;
-    if (peak) for (const t of trades) if (t && t.d > peak.d && (!trough || t.price < trough.price || (t.price === trough.price && t.d < trough.d))) trough = t;
-    return { peak, trough };
+    const PR = CONFIG.PEAK_RANGE || [202101, 202212], TT = CONFIG.TROUGH_TO || 202412, SCAN = Math.floor((CONFIG.PEAK_FROM || 20200101) / 100);
+    const mp = new Map();                                      // 연월 → { s: 합계, n: 건수 }
+    for (const t of trades || []) {
+      if (!t || !(t.price > 0) || !t.d) continue;
+      const ym = Math.floor(t.d / 100), o = mp.get(ym);
+      if (o) { o.s += t.price; o.n++; } else mp.set(ym, { s: t.price, n: 1 });
+    }
+    const yms = [...mp.keys()].sort((a, b) => a - b);
+    const avg = (ym) => { const o = mp.get(ym); return o ? o.s / o.n : null; };
+    const win = (ym, lo, hi, a = -1, b = 1) => {               // ym 앞뒤 달을 묶은 평균 (lo~hi 밖의 달은 섞지 않음)
+      let s = 0, n = 0;
+      for (let k = a; k <= b; k++) { const x = ymAdd(ym, k); if (x < lo || x > hi) continue; const o = mp.get(x); if (o) { s += o.s; n += o.n; } }
+      return n ? s / n : null;
+    };
+    const snap = (ym, lo, hi, low) => {                        // ym 앞뒤 한 달 안에서 실제 월평균이 가장 낮은(높은) 달
+      let best = null;
+      for (let k = -1; k <= 1; k++) {
+        const x = ymAdd(ym, k); if (x < lo || x > hi || !mp.has(x)) continue;
+        const p = avg(x); if (best == null || (low ? p < avg(best) : p > avg(best))) best = x;
+      }
+      return best;
+    };
+    const mk = (ym) => { const o = mp.get(ym); return { d: ym * 100 + 1, ym, price: Math.round(o.s / o.n), n: o.n, m: 1, floor: null }; };
+
+    let pk = null;                                             // 전고점 달
+    for (const ym of yms) if (ym >= PR[0] && ym <= PR[1] && (pk == null || avg(ym) >= avg(pk))) pk = ym;
+    let tr = null;                                             // 전저점 달
+    if (pk != null) {
+      const lo = ymAdd(pk, 1), hi = TT;
+      let c = null, cw = null;
+      for (const ym of yms) if (ym >= lo && ym <= hi) { const w = win(ym, lo, hi); if (cw == null || w < cw) { c = ym; cw = w; } }
+      if (c != null) tr = snap(c, lo, hi, true);
+    }
+    const last = yms.length ? yms[yms.length - 1] : null;
+    let out = null, outW = null;                               // 기간 밖 고점 (2020년 / 2023년 이후)
+    const pkP = pk != null ? avg(pk) : null;
+    for (const ym of yms) {
+      if (ym < SCAN || (ym >= PR[0] && ym <= PR[1])) continue;
+      const before = ym < PR[0], lo = before ? SCAN : ymAdd(PR[1], 1), hi = before ? ymAdd(PR[0], -1) : 999912;
+      const w = win(ym, lo, hi);
+      if (w != null && (pkP == null || w > pkP) && (outW == null || w > outW)) { out = ym; outW = w; }
+    }
+    if (out != null) { const before = out < PR[0]; out = snap(out, before ? SCAN : ymAdd(PR[1], 1), before ? ymAdd(PR[0], -1) : 999912, false); }
+
+    const peak = pk != null ? mk(pk) : null, trough = tr != null ? mk(tr) : null, recent = last != null ? mk(last) : null;
+    const outside = out != null ? mk(out) : null;
+    const now3 = last != null ? win(last, 0, 999912, -2, 0) : null;           // 최근 3개월(마지막 거래 달 포함) 평균
+    const warn = !!(outside && now3 != null && outW != null && now3 <= outW * (1 - (CONFIG.OUTSIDE_DROP ?? 0.05)));
+    const hot = !!(peak && recent && recent.price > peak.price);
+    return { peak, trough, recent, outside, warn, hot };
   }
 
-  /** 전고점·전저점·등락률 계산. sale/rent = 날짜순 거래 배열 */
+  /** 전고점·전저점·등락률 계산. sale/rent = 날짜순 거래 배열
+      · last = 최근 거래 1건(화면의 "최근 매매"), recent = 최근 거래가 있던 달의 월평균 → 하락률·상승률은 recent 기준 */
   function stats(sale, rent, noDirect) {
     const s = noDirect ? sale.filter(t => !t.direct) : sale;
     const pick = (arr) => ({ last: arr[arr.length - 1] || null, ...peakTrough(arr) });
     const a = pick(s), b = pick(rent);
     const rate = (x, base) => (x && base ? (x.price / base.price - 1) * 100 : null);
     return {
-      last: a.last, peak: a.peak, trough: a.trough,
-      drop: rate(a.last, a.peak),          // 전고대비 하락률(%)
-      rise: rate(a.last, a.trough),        // 전저대비 상승률(%)
-      rentLast: b.last, rentPeak: b.peak, rentTrough: b.trough,
-      rentDrop: rate(b.last, b.peak), rentRise: rate(b.last, b.trough),
+      last: a.last, peak: a.peak, trough: a.trough, recent: a.recent, outside: a.outside, warn: a.warn, hot: a.hot,
+      drop: rate(a.recent, a.peak),        // 전고대비 하락률(%) — 최근 월평균 기준
+      rise: rate(a.recent, a.trough),      // 전저대비 상승률(%) — 최근 월평균 기준
+      rentLast: b.last, rentPeak: b.peak, rentTrough: b.trough, rentRecent: b.recent,
+      rentDrop: rate(b.recent, b.peak), rentRise: rate(b.recent, b.trough),
       ratio: a.last && b.last ? b.last.price / a.last.price * 100 : null,  // 전세가율(%)
     };
   }
+
+  /** 하락률·상승률 기준값: 내가 적은 값(호가 등)이 없을 때 쓰는 실거래 기준 = 최근 월평균 (없으면 최근 거래 1건) */
+  const refPrice = (rl) => (rl ? (rl.recent?.price ?? rl.sale?.price ?? rl.last?.price ?? null) : null);
 
   /** 한 단지·한 평형의 거래를 날짜순으로 → { sale:[…], rent:[…] }. g 를 비우면 모든 평형 */
   async function complexTrades(code, key, g, fromYear, toYear) {
@@ -192,7 +249,7 @@ const Data = (() => {
   const cx = (sd) => getJson(`cx/${sd}.json`, null);   // 단지 요약 (비슷한 단지 찾기용, scripts/cx_summary.py)
   const kaptFile = () => getJson('kapt_file_status.json', null);   // K-apt 엑셀 → 세대수 변환 결과 (scripts/kapt_file.py)
 
-  return { json: getJson, refreshStatus, regions, status, index, loadYears, parseKey, eachTrade, stats, peakTrough, complexTrades, refresh, summary, kapt, vlRat, extraOf, bldgStatus, signals, rone, monthly, kbWeekly, extraStatus, kaptFile, cx, names };
+  return { json: getJson, refreshStatus, regions, status, index, loadYears, parseKey, eachTrade, stats, peakTrough, refPrice, ymAdd, complexTrades, refresh, summary, kapt, vlRat, extraOf, bldgStatus, signals, rone, monthly, kbWeekly, extraStatus, kaptFile, cx, names };
 })();
 
 /* ───────────── 공통 도구 ───────────── */
@@ -207,6 +264,21 @@ const U = {
     return (neg ? '-' : '') + txt;
   },
   date: (d) => (d ? `${String(d).slice(2, 4)}.${String(d).slice(4, 6)}.${String(d).slice(6, 8)}` : ''),
+  /** 전고점·전저점 날짜 글자: 월평균 값이면 "2022.05"(+ 1건이면 " · 1건"), 거래 1건이면 예전처럼 "22.05.14" */
+  ptd: (t) => (!t ? '' : t.m ? `${String(t.ym).slice(0, 4)}.${String(t.ym).slice(4, 6)}${t.n === 1 ? ' · 1건' : ''}` : U.date(t.d)),
+  /** 월평균 값의 "2022.05 · 3건 평균" (거래 1건 값이면 날짜만) */
+  ptdn: (t) => (!t ? '' : t.m ? `${String(t.ym).slice(0, 4)}.${String(t.ym).slice(4, 6)} · ${t.n}건 평균` : U.date(t.d)),
+  /** 🔥 전고점 돌파 / ⚠ 기간 밖 고점 표시 (pt = Data.peakTrough·stats 결과 또는 Real.get 값). text=true 면 글자만 */
+  ptMark(pt, text) {
+    if (!pt) return '';
+    const o = pt.outside, out = [];
+    if (pt.warn && o) {
+      const tip = `기간 밖에 더 높은 달: ${U.ptd(o)} (${U.price(o.price)}). 2021~2022년 전고점보다 높았다가 내려왔어요. 맞다고 보면 전고점을 직접 고쳐 적으세요.`;
+      out.push(text ? `⚠ 기간 밖 고점 ${U.ptd(o)} ${U.price(o.price)}` : `<span class="ptwarn" title="${U.esc(tip)}">⚠ 기간 밖 고점 ${U.ptd(o)}</span>`);
+    }
+    if (pt.hot) out.push(text ? '🔥 전고점 돌파' : '<span class="pthot" title="최근 월평균이 2021~2022년 전고점보다 높아요">🔥 전고점 돌파</span>');
+    return out.join(' ');
+  },
   pct: (v, digits = 1) => (v == null ? '-' : `${v > 0 ? '+' : ''}${v.toFixed(digits)}%`),
   cls: (v) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'down'),
   diff: (v) => (v == null ? '-' : v === 0 ? '0' : `${v > 0 ? '+' : '-'}${U.price(Math.abs(v))}`),

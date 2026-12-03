@@ -44,7 +44,7 @@ const My = (() => {
       ask: q?.s != null && rl.sale ? (q.s / rl.sale.price - 1) * 100 : null,
       snChg: q?.sn != null && q.p?.sn ? (q.sn / q.p.sn - 1) * 100 : null,
       turn: q?.sn ? (rl.n90 || 0) / 3 / q.sn * 100 : null,
-      drop: s && peak ? (s / peak - 1) * 100 : null,
+      drop: (q?.s ?? Data.refPrice(rl)) && peak ? ((q?.s ?? Data.refPrice(rl)) / peak - 1) * 100 : null,   // 호가, 없으면 최근 월평균
       hh: parseInt(x.rec.households, 10) || rl.hh || null, buildYear: x.rec.buildYear || rl.buildYear || null };
     o.lead = typeof Land !== 'undefined' ? Land.leadOf(o) : null;
     return o;

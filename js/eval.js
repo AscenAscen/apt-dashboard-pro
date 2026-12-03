@@ -53,7 +53,7 @@ const Eval = (() => {
     { k: 'hh', kind: 'auto', scope: 'local', label: '세대수', auto: (a) => (a.hh ? a.hh.toLocaleString() + '세대' : '-') },
     { k: 'supply', kind: 'input', scope: 'local', label: '소속 구/군 최근 입주 물량 (세대)', ph: '직접 입력 (공공 입주 자료 연결 전)' },
     { group: '💰 가격', scope: 'local' },
-    { k: 'peak', kind: 'auto', scope: 'local', label: '전고점 (2020년~ 실거래 최고가)', auto: (a) => (a.peak ? `${U.price(a.peak.price)} <small>${U.date(a.peak.d)}</small>` : '-') },
+    { k: 'peak', kind: 'auto', scope: 'local', label: '전고점 (2021~2022 월평균 최고)', auto: (a) => (a.peak ? `${U.price(a.peak.price)} <small>${U.ptd(a.peak)}</small>` : '-') },
     { k: 'cur', kind: 'price', scope: 'local', label: '현재가격 (직접 입력, 억)' },
     { k: 'drop', kind: 'auto', scope: 'local', label: '현재가 기준 전고점 대비', auto: (a, _t, cur) => (a.peak && cur ? `<b class="${U.cls(((cur / a.peak.price) - 1) * 100)}">${U.pct((cur / a.peak.price - 1) * 100)}</b>` : '<small>현재가를 적으면 계산</small>') },
   ];

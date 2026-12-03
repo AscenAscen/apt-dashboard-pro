@@ -154,7 +154,7 @@ const QLog = (() => {
 
 /* ───────────── 단지별 실거래 요약 ─────────────
    Real.load([{id, code, key, g}]) → 끝나면 Real.get(id) 로 꺼냄
-   { sale, rent, peak, trough(2020년~, 직거래 제외), n30, n90(매매 건수), r90(전세 건수), mon[12](월평균 매매가, 없으면 null), buildYear, hh(세대수) } */
+   { sale, rent, peak, trough, recent, outside, warn, hot (Data.peakTrough: 2021~2022 월평균 전고점 · ~2024 전저점, 직거래 제외), n30, n90(매매 건수), r90(전세 건수), mon[12](월평균 매매가, 없으면 null), buildYear, hh(세대수) } */
 const Real = (() => {
   const cache = new Map(), loaded = new Set();
   async function load(list, force) {

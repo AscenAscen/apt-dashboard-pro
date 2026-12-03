@@ -124,6 +124,8 @@ const Home = (() => {
   }
 
   /* ── 계산 ── */
+  /** 매매 전고점(만원) = Data.peakTrough 기준 (2021~2022 월평균 최고, 직거래 제외). 단지·평형마다 한 번만 계산 */
+  const pkOf = (o) => { if (o._pk === undefined) { const p = Data.peakTrough(o.tr.filter(t => !t.direct)).peak; o._pk = p ? p.price : null; } return o._pk; };
   const okT = (t) => !(st.direct && t.direct) && !(st.low && t.floor != null && t.floor <= 3);
   function info(o) {
     const reg = regBy.get(o.code) || [o.code, '', ''];
@@ -147,8 +149,9 @@ const Home = (() => {
       m.forEach(o => {
         const tm = o.tr.filter(t => t.d >= start && t.d <= end && okT(t));
         if (!tm.length) return;
-        let peak = null;
-        for (const t of o.tr) { if (t.d >= start) break; if (t.d >= CONFIG.PEAK_FROM && !t.direct && (peak == null || t.price > peak)) peak = t.price; }
+        let top = null;          // 이 거래 전까지의 최고가 (거래 1건 기준) → 신고가 표시용
+        for (const t of o.tr) { if (t.d >= start) break; if (t.d >= CONFIG.PEAK_FROM && !t.direct && (top == null || t.price > top)) top = t.price; }
+        const peak = kind === 'rent' ? top : pkOf(o);          // 매매 전고점 = 2021~2022 월평균 최고 (대시보드 공통 기준)
         const byB = new Map();
         tm.forEach(t => { const b = bandOf(t.price); if (!byB.has(b)) byB.set(b, []); byB.get(b).push(t); });
         const fo = info(o);
@@ -158,7 +161,7 @@ const Home = (() => {
           for (const t of o.tr) { if (t === rep) break; if (!t.direct && t.d <= rep.d) prev = t; }
           const r = { rid: `${o.id}@${b}`, o, ...fo, area: o.area, g: o.g, pc: pyClass(o.area), band: b, rep, trades: list, cnt: list.length,
             peak, drop: peak ? (rep.price / peak - 1) * 100 : null, prevd: prev ? rep.price - prev.price : null, prevr: prev ? (rep.price / prev.price - 1) * 100 : null };
-          r.high = peak != null && rep.price > peak;
+          r.high = top != null && rep.price > top; r.top = top;
           r.fall = r.prevr != null && r.prevr <= -10;
           r.mine = Tracking.has(o.id);
           r.leader = leaderOf(o.code)?.key === o.key;
@@ -190,12 +193,13 @@ const Home = (() => {
         let rep = null;
         for (let i = o.tr.length - 1; i >= 0; i--) { const t = o.tr[i]; if (t.d <= end && okT(t)) { rep = t; break; } }
         if (!rep || rep.d < from) return;
-        let peak = null, prev = null;
-        for (const t of o.tr) { if (t === rep) break; if (t.d >= CONFIG.PEAK_FROM && !t.direct && (peak == null || t.price > peak)) peak = t.price; if (!t.direct) prev = t; }
+        let top = null, prev = null;
+        for (const t of o.tr) { if (t === rep) break; if (t.d >= CONFIG.PEAK_FROM && !t.direct && (top == null || t.price > top)) top = t.price; if (!t.direct) prev = t; }
+        const peak = kind === 'rent' ? top : pkOf(o);
         const tm = o.tr.filter(t => t.d >= mStart && t.d <= end && okT(t));
         const r = { rid: `${o.id}@all`, o, ...info(o), area: o.area, g: o.g, pc: pyClass(o.area), band: bandOf(rep.price), rep, trades: tm.length ? tm : [rep], cnt: tm.length,
           peak, drop: peak ? (rep.price / peak - 1) * 100 : null, prevd: prev ? rep.price - prev.price : null, prevr: prev ? (rep.price / prev.price - 1) * 100 : null, thisMonth: tm.length > 0, old: rep.d < ymAdd(M, -5) * 100 };
-        r.high = peak != null && rep.price > peak;
+        r.high = top != null && rep.price > top; r.top = top;
         r.fall = r.prevr != null && r.prevr <= -10;
         r.mine = Tracking.has(o.id);
         r.leader = leaderOf(o.code)?.key === o.key;
@@ -361,9 +365,9 @@ const Home = (() => {
     $('hmCardTitle').textContent = `평형별 ${st.kind === 'rent' ? '전세 ' : ''}신고가`;
     $('hmCards').innerHTML = PYC.map(([c, nm]) => {
       const rs = rows.filter(r => r.pc === c), hs = rs.filter(r => r.high);
-      const top = hs.slice().sort((a, b) => (b.rep.price / b.peak) - (a.rep.price / a.peak))[0];
+      const top = hs.slice().sort((a, b) => (b.rep.price / b.top) - (a.rep.price / a.top))[0];    // 신고가 = 이전 최고 거래 대비
       return `<div class="hmcard${st.pys.includes(c) ? ' on' : ''}${st.pys.length && !st.pys.includes(c) ? ' dim' : ''}"><div class="k">${nm}</div><div class="v">${hs.length}<small> / ${rs.length}곳</small></div>` +
-        `<div class="s">${top ? `${U.esc(top.name)} <b class="up">+${((top.rep.price / top.peak - 1) * 100).toFixed(1)}%</b>` : '-'}</div>` +
+        `<div class="s">${top ? `${U.esc(top.name)} <b class="up">+${((top.rep.price / top.top - 1) * 100).toFixed(1)}%</b>` : '-'}</div>` +
         (hs.length ? `<button class="mini" data-card="${c}">보기</button>` : '') + '</div>';
     }).join('');
   }

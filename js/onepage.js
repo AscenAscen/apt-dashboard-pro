@@ -136,10 +136,10 @@ const OnePage = (() => {
       return s < 0 ? { e, v: vals[e] } : { e, s, v: vals[e], v0: vals[s], pct: (vals[e] / vals[s] - 1) * 100, diff: vals[e] - vals[s] };
     };
     const cs = change(sv), cr = change(rv);
-    const all2020 = sale.filter(t => t.d >= CONFIG.PEAK_FROM), pk = Data.peakTrough(all2020).peak, last = sale[sale.length - 1] || null;
+    const all2020 = sale.filter(t => t.d >= CONFIG.PEAK_FROM), pt = Data.peakTrough(all2020), pk = pt.peak, last = sale[sale.length - 1] || null;   // 전고점 = 2021~2022 월평균 최고
     const cnt = (arr, a, b) => arr.slice(a, b).reduce((s, x) => s + x.length, 0), n = months.length;
     return { months, sv, rv, sn: sl.map(a => a.length), rn: rl.map(a => a.length), cs, cr, peak: pk, last,
-      newHigh: !!(pk && Math.floor(pk.d / 100) === endYm), fromPeak: last && pk ? (last.price / pk.price - 1) * 100 : null,
+      newHigh: pt.hot, warn: pt.warn, fromPeak: pt.recent && pk ? (pt.recent.price / pk.price - 1) * 100 : null,       // 최근 월평균 ÷ 전고점
       c3: cnt(sl, n - 3, n), p3: cnt(sl, n - 6, n - 3), rc3: cnt(rl, n - 3, n), rp3: cnt(rl, n - 6, n - 3) };
   }
 
@@ -236,8 +236,8 @@ const OnePage = (() => {
       const s = c.cs, r = c.cr;
       if (s && s.pct != null) out.sum.push(`${lm.name} 34평 매매 6개월(${ymDot(c.months[s.s])}~${ymDot(c.months[s.e])}) ${pct1(s.pct)}(${s.diff > 0 ? '+' : ''}${eok(s.diff)})${r && r.pct != null ? `, 전세 ${pct1(r.pct)}` : ''}.`);
       else if (s) out.sum.push(`${lm.name} 34평 ${ymDot(c.months[s.e])} 매매 평균 ${eok(s.v)} (6개월 전 비교 자료 없음).`);
-      if (c.newHigh) out.sum.push('최근 랜드마크 매매가 신고가를 갱신했습니다.');
-      else if (c.fromPeak != null) out.sum.push(`최근 매매가는 2020년 이후 전고점 대비 ${pct1(c.fromPeak)}.`);
+      if (c.newHigh) out.sum.push(`최근 랜드마크 매매 월평균이 2021~2022년 전고점을 넘었습니다(${pct1(c.fromPeak)}).`);
+      else if (c.fromPeak != null) out.sum.push(`최근 매매 월평균은 2021~2022년 전고점 대비 ${pct1(c.fromPeak)}.`);
       if (c.c3 || c.p3) out.sum.push(`랜드마크 34평 매매 거래 최근 3개월 ${c.c3}건 (직전 3개월 ${c.p3}건), 전세 ${c.rc3}건 (직전 ${c.rp3}건).`);
     } else if (lm) out.sum.push(`${lm.name} 34평 실거래가 없어 가격 흐름을 계산하지 못했습니다.`);
     else out.sum.push('이 지역에 등록한 랜드마크가 없습니다.');
@@ -350,7 +350,7 @@ const OnePage = (() => {
     const chg = (k, v) => (v && v.pct != null ? `${k} <b class="${U.cls(v.pct)}">${pct1(v.pct)}</b> <small>(${v.diff > 0 ? '+' : ''}${eok(v.diff)})</small>` : '');
     return `<div class="op-info">${line('매매', s, c.sn)}${line('전세', r, c.rn)}` +
       `<div class="op-ch">${p ? `<span>${p} (6개월)</span> ` : ''}${[chg('매매', s), chg('전세', r)].filter(Boolean).join(' / ') || '<small>6개월 전 비교 자료 없음</small>'}</div>` +
-      `<div class="op-sub">${c.newHigh ? '🔺 최근 매매 신고가 갱신 · ' : c.fromPeak != null ? `전고점(${eok(c.peak.price)}, ${U.date(c.peak.d)}) 대비 ${pct1(c.fromPeak)} · ` : ''}거래 최근 3개월 매매 ${c.c3}건(직전 ${c.p3}건) · 전세 ${c.rc3}건(직전 ${c.rp3}건)</div></div>`;
+      `<div class="op-sub">${c.newHigh ? `🔥 전고점 돌파 ${pct1(c.fromPeak)} · ` : c.fromPeak != null ? `전고점(${eok(c.peak.price)}, ${U.ptd(c.peak)}) 대비 ${pct1(c.fromPeak)} · ` : ''}거래 최근 3개월 매매 ${c.c3}건(직전 ${c.p3}건) · 전세 ${c.rc3}건(직전 ${c.rp3}건)</div></div>`;
   }
   const imgSlot = (k, title) => `<div class="op-slot${imgs[k] ? ' has' : ''}${activeSlot === k ? ' act' : ''}" data-slot="${k}" tabindex="0" title="클릭한 뒤 Ctrl+V 로 붙여넣기 · 사진을 끌어 놓기 · 두 번 눌러 파일 고르기">` +
     (imgs[k] ? `<img src="${imgs[k].data}" alt="${esc(title)}"><button class="mini op-x" data-delimg="${k}" title="사진 지우기">✕</button>` : `<div class="op-ph"><b>${esc(title)}</b><span>여기를 한 번 누르고 <kbd>Ctrl</kbd>+<kbd>V</kbd><br>(사진을 끌어 놓거나, 두 번 눌러 파일 고르기)</span></div>`) + '</div>';
@@ -469,7 +469,7 @@ const OnePage = (() => {
         if (ch) ln(`6개월 (${ymDot(c.months[ch.s])}~${ymDot(c.months[ch.e])})`, { color: GR });
         if (s && s.pct != null) ln(`매매 ${pct1(s.pct)} (${s.diff > 0 ? '+' : ''}${eok(s.diff)})`, { color: s.pct >= 0 ? 'C00000' : '1F4E9E', bold: true });
         if (r && r.pct != null) ln(`전세 ${pct1(r.pct)} (${r.diff > 0 ? '+' : ''}${eok(r.diff)})`, { color: r.pct >= 0 ? 'C00000' : '1F4E9E', bold: true });
-        ln(c.newHigh ? '최근 매매 신고가 갱신' : c.fromPeak != null ? `전고점 대비 ${pct1(c.fromPeak)}` : '', { fontSize: 9, color: GR });
+        ln(c.newHigh ? `전고점 돌파 ${pct1(c.fromPeak)}` : c.fromPeak != null ? `전고점 대비 ${pct1(c.fromPeak)}` : '', { fontSize: 9, color: GR });
         ln(`거래 최근 3개월 매매 ${c.c3}건 (직전 ${c.p3}건) · 전세 ${c.rc3}건 (직전 ${c.rp3}건)`, { fontSize: 9, color: GR });
         slide.addText(runs, { x: AX + 0.1, y: AY + 4.1, w: AW - 0.2, h: 1.8, fontFace: F, valign: 'top', margin: 0.03 });
       } else slide.addText(m.lm ? '34평형(전용 84㎡형) 실거래가 없어 그래프를 그리지 못했습니다.' : '이 지역에 등록한 랜드마크가 없습니다.', { x: AX + 0.1, y: AY + 1.5, w: AW - 0.2, h: 1, fontFace: F, fontSize: 11, color: GR, align: 'center' });

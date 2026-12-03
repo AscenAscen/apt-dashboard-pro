@@ -21,7 +21,7 @@ const Search = (() => {
     { id: 'hh', label: '세대수', val: r => r.hh || 0, html: r => (r.hh ? r.hh.toLocaleString() : '-') },
     { id: 'g', label: '전용㎡(평형)', val: r => r.g, html: r => `${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small>` },
     { id: 'last', label: '최근 매매', val: r => r.st.last?.price ?? -1, html: r => priceDate(r.st.last, 'sale') },
-    { id: 'peak', label: '전고점', val: r => r.st.peak?.price ?? -1, html: r => priceDate(r.st.peak) },
+    { id: 'peak', label: '전고점', val: r => r.st.peak?.price ?? -1, html: r => priceDate(r.st.peak) + (r.st.warn || r.st.hot ? `<small>${U.ptMark(r.st)}</small>` : '') },
     { id: 'drop', label: '전고대비', val: r => r.st.drop ?? -999, html: r => pctCell(r.st.drop) },
     { id: 'trough', label: '전저점', val: r => r.st.trough?.price ?? -1, html: r => priceDate(r.st.trough) },
     { id: 'rise', label: '전저대비', val: r => r.st.rise ?? -999, html: r => pctCell(r.st.rise) },
@@ -31,7 +31,7 @@ const Search = (() => {
     { id: 'nSale', label: '매매건수', val: r => r.nSale, html: r => r.nSale },
     { id: 'nRent', label: '전세건수', val: r => r.nRent, html: r => r.nRent },
   ];
-  const priceDate = (t, cls = '') => (t ? `<span class="${cls}">${U.price(t.price)}</span><small>${U.date(t.d)}${cls ? Kit.badge(t.d) : ''}</small>` : '-');
+  const priceDate = (t, cls = '') => (t ? `<span class="${cls}">${U.price(t.price)}</span><small>${U.ptd(t)}${cls && !t.m ? Kit.badge(t.d) : ''}</small>` : '-');
   const pctCell = (v) => `<span class="${U.cls(v)}">${U.pct(v)}</span>`;
 
   /* ── 지역 선택 상자 ── */
@@ -236,15 +236,15 @@ const Search = (() => {
     if (!sel.length) return;
     const show = sel.slice(0, 12);
     $('briefTitle').textContent = `선택 단지 브리핑 · ${sel.length}개` + (sel.length > show.length ? ` (앞 ${show.length}개만 표시)` : '');
-    const tp = (t, cls = '') => (t ? `<span class="${cls}">${U.price(t.price)}</span> <small>${U.date(t.d)}${cls ? Kit.badge(t.d) : ''}</small>` : '-');
+    const tp = (t, cls = '') => (t ? `<span class="${cls}">${U.price(t.price)}</span> <small>${U.ptd(t)}${cls && !t.m ? Kit.badge(t.d) : ''}</small>` : '-');
     $('briefGrid').innerHTML = show.map(r => {
       const st = r.st, q = Kit.quote(Tracking.rec(r.id));
       const gap = st.last && st.rentLast ? st.last.price - st.rentLast.price : null;
       const ask = q?.s != null && st.last ? (q.s / st.last.price - 1) * 100 : null;
       return `<div class="brief"><h4><a href="#" data-open="${U.esc(r.id)}">${U.esc(r.name)}</a> <small style="color:var(--sub)">${U.esc(r.dong)} · ${r.g}㎡(${CONFIG.toPyeong(r.g)}평)${r.buildYear ? ` · ${r.buildYear}년` : ''}${r.hh ? ` · ${r.hh.toLocaleString()}세대` : ''}</small></h4><dl>` +
         `<dt>최근 매매</dt><dd>${tp(st.last, 'sale')}</dd>` +
-        `<dt>전고점 (2020~)</dt><dd>${tp(st.peak)}</dd>` +
-        `<dt>전고 대비</dt><dd><b class="${U.cls(st.drop)}">${U.pct(st.drop)}</b>${st.peak && st.last ? ` <small>${U.diff(st.last.price - st.peak.price)}</small>` : ''}</dd>` +
+        `<dt>전고점 (21~22 월평균)</dt><dd>${tp(st.peak)}${st.warn || st.hot ? ` <small>${U.ptMark(st)}</small>` : ''}</dd>` +
+        `<dt>전고 대비</dt><dd><b class="${U.cls(st.drop)}">${U.pct(st.drop)}</b>${st.peak && st.recent ? ` <small>${U.diff(st.recent.price - st.peak.price)}</small>` : ''}</dd>` +
         `<dt>전저 대비</dt><dd><span class="${U.cls(st.rise)}">${U.pct(st.rise)}</span></dd>` +
         `<dt>최근 전세</dt><dd>${tp(st.rentLast, 'rent')}</dd>` +
         `<dt>전세가율 · 매-전</dt><dd>${st.ratio == null ? '-' : st.ratio.toFixed(0) + '%'}${gap != null ? ` · ${U.price(gap)}` : ''}</dd>` +
@@ -275,13 +275,13 @@ const Search = (() => {
     $('detailTitle').textContent = `${r.sgg} ${r.dong} ${r.name} · 전용 ${r.g}㎡(${CONFIG.toPyeong(r.g)}평)` + (r.buildYear ? ` · ${r.buildYear}년식` : '') + (r.hh ? ` · ${r.hh.toLocaleString()}세대` : '');
     showAlias();
     const card = (k, v, s = '', cls = '') => `<div class="card"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
-    const when = (t) => (t ? `${U.date(t.d)} · ${t.floor}층` : '');
+    const when = (t) => (!t ? '' : t.m ? U.ptdn(t) : `${U.date(t.d)} · ${t.floor}층`);
     $('detailCards').innerHTML = [
       card('최근 매매 실거래', st.last ? U.price(st.last.price) : '-', when(st.last)),
-      card('전고점 (2020년~)', st.peak ? U.price(st.peak.price) : '-', when(st.peak)),
-      card('전고대비 하락률', U.pct(st.drop), st.peak && st.last ? U.diff(st.last.price - st.peak.price) : '', U.cls(st.drop)),
-      card('전저점 (전고점 이후)', st.trough ? U.price(st.trough.price) : st.peak ? '🔥 신고가 중' : '-', st.trough ? when(st.trough) : st.peak ? '전고점 뒤 더 싼 거래 없음' : ''),
-      card('전저대비 상승률', U.pct(st.rise), st.trough && st.last ? U.diff(st.last.price - st.trough.price) : '', U.cls(st.rise)),
+      card('전고점 (2021~2022 월평균 최고)', st.peak ? U.price(st.peak.price) : '-', when(st.peak) + (st.warn ? `<br>${U.ptMark({ warn: 1, outside: st.outside })}` : '')),
+      card('전고대비 (최근 월평균)', U.pct(st.drop), st.peak && st.recent ? `${U.diff(st.recent.price - st.peak.price)} · 최근 ${when(st.recent)}${st.hot ? ' · 🔥 전고점 돌파' : ''}` : '', U.cls(st.drop)),
+      card('전저점 (전고점 이후~2024)', st.trough ? U.price(st.trough.price) : '-', st.trough ? when(st.trough) : st.peak ? '전고점 뒤 2024년까지 거래 없음' : ''),
+      card('전저대비 (최근 월평균)', U.pct(st.rise), st.trough && st.recent ? U.diff(st.recent.price - st.trough.price) : '', U.cls(st.rise)),
       card('최근 전세 실거래', st.rentLast ? U.price(st.rentLast.price) : '-', when(st.rentLast)),
       card('전세 전고점 / 전저점', st.rentPeak ? `${U.price(st.rentPeak.price)}` : '-', st.rentTrough ? `전저 ${U.price(st.rentTrough.price)}` : ''),
       card('전세가율 / 매-전', st.ratio == null ? '-' : st.ratio.toFixed(0) + '%', st.last && st.rentLast ? `차이 ${U.price(st.last.price - st.rentLast.price)}` : ''),
@@ -434,12 +434,12 @@ const Search = (() => {
   function excel(list, label) {
     const sheets = [{
       name: '요약',
-      rows: [['시도', '시군구', '동', '단지명', '연식', '전용㎡', '평형', '최근 매매(만원)', '매매 계약일', '전고점(만원)', '전고점 계약일', '전고대비 하락률(%)',
-        '전저점(만원)', '전저점 계약일', '전저대비 상승률(%)', '최근 전세(만원)', '전세 계약일', '전세가율(%)', '매매건수', '전세건수']]
+      rows: [['시도', '시군구', '동', '단지명', '연식', '전용㎡', '평형', '최근 매매(만원)', '매매 계약일', '전고점(만원, 월평균)', '전고점 달', '전고대비 하락률(%)',
+        '전저점(만원, 월평균)', '전저점 달', '전저대비 상승률(%)', '기간 밖 고점', '최근 전세(만원)', '전세 계약일', '전세가율(%)', '매매건수', '전세건수']]
         .concat(list.map(r => {
           const s = r.st, n = (v, d = 1) => (v == null ? '' : +v.toFixed(d));
-          return [r.sido, r.sgg, r.dong, r.name, r.buildYear || '', r.g, CONFIG.toPyeong(r.g), s.last?.price ?? '', U.date(s.last?.d), s.peak?.price ?? '', U.date(s.peak?.d), n(s.drop),
-            s.trough?.price ?? '', U.date(s.trough?.d), n(s.rise), s.rentLast?.price ?? '', U.date(s.rentLast?.d), n(s.ratio), r.nSale, r.nRent];
+          return [r.sido, r.sgg, r.dong, r.name, r.buildYear || '', r.g, CONFIG.toPyeong(r.g), s.last?.price ?? '', U.date(s.last?.d), s.peak?.price ?? '', U.ptd(s.peak), n(s.drop),
+            s.trough?.price ?? '', U.ptd(s.trough), n(s.rise), U.ptMark(s, true), s.rentLast?.price ?? '', U.date(s.rentLast?.d), n(s.ratio), r.nSale, r.nRent];
         })),
     }];
     const detail = (kind, name) => {

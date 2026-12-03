@@ -189,9 +189,10 @@ const Compare = (() => {
         maxN = Math.max(maxN, ...r.mon.map(p => p.n));
         sets.push({ type: 'bar', label: `${NAMES[r.i]} 거래 건수`, data: r.mon.map(p => ({ x: p.x, y: p.n, ym: p.ym })), backgroundColor: c + '55', barThickness: 3, yAxisID: 'y2', order: 3 });
       }
-      if (opt.peak && r.main.length) {      // 기간 안의 최고·최저 거래
-        const hi = r.main.reduce((p, t) => (t.price >= p.price ? t : p)), lo = r.main.reduce((p, t) => (t.price < p.price ? t : p));
-        marks.push({ x: toX(hi.d), y: hi.price / 10000, text: `${NAMES[r.i]} 전고 ${eokText(hi.price)}`, c, up: true }, { x: toX(lo.d), y: lo.price / 10000, text: `${NAMES[r.i]} 전저 ${eokText(lo.price)}`, c, up: false });
+      if (opt.peak && r.main.length && kind === 'sale') {      // 전고점·전저점 (월평균 기준, 그래프 기간 안에 있을 때만)
+        const d0 = r.main[0].d, d1 = r.main[r.main.length - 1].d, inR = (t) => t && t.d >= Math.floor(d0 / 100) * 100 && t.d <= d1;
+        if (inR(r.st.peak)) marks.push({ x: toX(r.st.peak.d + 14), y: r.st.peak.price / 10000, text: `${NAMES[r.i]} 전고 ${eokText(r.st.peak.price)}`, c, up: true });
+        if (inR(r.st.trough)) marks.push({ x: toX(r.st.trough.d + 14), y: r.st.trough.price / 10000, text: `${NAMES[r.i]} 전저 ${eokText(r.st.trough.price)}`, c, up: false });
       }
     });
     const xs = sets.flatMap(d => d.data.map(p => p.x));
@@ -293,17 +294,17 @@ const Compare = (() => {
       [`기간 내 ${kind === 'sale' ? '매매' : '전세'} 건수`, r => r.main.length + '건'],
       ['기간 최고가 / 최저가', r => (r.main.length ? `${U.price(Math.max(...r.main.map(t => t.price)))} / ${U.price(Math.min(...r.main.map(t => t.price)))}` : '-')],
       ['최근 매매 실거래', r => (r.st.last ? `${U.price(r.st.last.price)}<small>${U.date(r.st.last.d)}</small>` : '-')],
-      ['전고점 (2020년~)', r => (r.st.peak ? `${U.price(r.st.peak.price)}<small>${U.date(r.st.peak.d)}</small>` : '-')],
-      ['전고 대비', r => `<span class="${U.cls(r.st.drop)}">${U.pct(r.st.drop)}</span>`],
+      ['전고점 (2021~2022 월평균)', r => (r.st.peak ? `${U.price(r.st.peak.price)}<small>${U.ptdn(r.st.peak)}</small>` : '-') + (r.st.warn || r.st.hot ? `<small>${U.ptMark(r.st)}</small>` : '')],
+      ['전고 대비 (최근 월평균)', r => `<span class="${U.cls(r.st.drop)}">${U.pct(r.st.drop)}</span>${r.st.recent ? `<small>${U.ptdn(r.st.recent)}</small>` : ''}`],
       ['현재 가격 (직접 입력, 억)', r => { const p = curPrice(r.id), q = Kit.quote(Tracking.rec(r.id)); return `<input class="cur num" inputmode="decimal" data-cur="${U.esc(r.id)}" value="${p == null ? '' : +(p / 10000).toFixed(4)}" placeholder="${q?.s != null ? '호가 ' + +(q.s / 10000).toFixed(2) : '예: 15.3'}">`; }],
       ['현재가 기준 전고점 대비', r => {
         const p = curPrice(r.id);
         if (p == null || !r.st.peak) return '<small>현재 가격을 적으면 계산됩니다</small>';
         const pct = (p / r.st.peak.price - 1) * 100;
-        return `<b class="${U.cls(pct)}">${U.pct(pct)}</b><small>${U.diff(p - r.st.peak.price)} · 전고점 ${U.price(r.st.peak.price)} (${U.date(r.st.peak.d)})</small>`;
+        return `<b class="${U.cls(pct)}">${U.pct(pct)}</b><small>${U.diff(p - r.st.peak.price)} · 전고점 ${U.price(r.st.peak.price)} (${U.ptd(r.st.peak)})</small>`;
       }],
-      ['전저점 (전고점 이후)', r => (r.st.trough ? `${U.price(r.st.trough.price)}<small>${U.date(r.st.trough.d)}</small>` : '-')],
-      ['전저 대비', r => `<span class="${U.cls(r.st.rise)}">${U.pct(r.st.rise)}</span>`],
+      ['전저점 (전고점 이후~2024)', r => (r.st.trough ? `${U.price(r.st.trough.price)}<small>${U.ptdn(r.st.trough)}</small>` : '-')],
+      ['전저 대비 (최근 월평균)', r => `<span class="${U.cls(r.st.rise)}">${U.pct(r.st.rise)}</span>`],
       ['최근 전세 실거래', r => (r.st.rentLast ? `${U.price(r.st.rentLast.price)}<small>${U.date(r.st.rentLast.d)}</small>` : '-')],
       ['전세가율 / 매-전', r => (r.st.ratio == null ? '-' : `${r.st.ratio.toFixed(0)}% / ${U.price(r.st.last.price - r.st.rentLast.price)}`)],
     ]);

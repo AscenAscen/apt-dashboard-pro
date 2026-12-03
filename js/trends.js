@@ -207,7 +207,7 @@ const Trends = (() => {
     const el = $(id);
     if (!shown.length) { el.innerHTML = '<tbody><tr><td class="c" style="color:var(--sub);padding:24px">해당 거래가 없습니다.</td></tr></tbody>'; return; }
     el.innerHTML = '<thead><tr><th class="c">계약일</th><th class="l">동</th><th class="l">단지명</th><th>연식</th><th>전용㎡(평형)</th><th>층</th><th>거래가</th>' +
-      `<th>이전 최고가</th><th>${isHigh ? '상승폭' : '하락폭'}</th><th>전고대비</th><th class="c">지도</th></tr></thead><tbody>` +
+      `<th>이전 최고가</th><th>${isHigh ? '상승폭' : '하락폭'}</th><th>이전 최고가 대비</th><th class="c">지도</th></tr></thead><tbody>` +
       shown.map((r, i) => `<tr><td class="c">${U.date(r.t.d)}</td><td class="l">${U.esc(r.dong)}</td><td class="l">${U.esc(r.name)}</td><td>${r.buildYear || '-'}</td>` +
         `<td>${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small></td><td>${r.t.floor}</td><td class="sale">${U.price(r.t.price)}</td>` +
         `<td>${U.price(r.peak.price)}<small>${U.date(r.peak.d)}</small></td><td class="${U.cls(r.pct)}">${U.diff(r.t.price - r.peak.price)}</td>` +
@@ -217,7 +217,7 @@ const Trends = (() => {
 
   function excel() {
     if (!last || !last.vol.size) return U.toast('먼저 [보기]를 눌러 주세요.');
-    const head = ['계약일', '시군구', '동', '단지명', '연식', '전용㎡', '평형', '층', '거래가(만원)', '이전 최고가(만원)', '이전 최고가 계약일', '차이(만원)', '전고대비(%)'];
+    const head = ['계약일', '시군구', '동', '단지명', '연식', '전용㎡', '평형', '층', '거래가(만원)', '이전 최고가(만원)', '이전 최고가 계약일', '차이(만원)', '이전 최고가 대비(%)'];
     const rows = (list) => [head].concat(list.map(r => [U.date(r.t.d), r.sgg, r.dong, r.name, r.buildYear || '', r.g, CONFIG.toPyeong(r.g), r.t.floor, r.t.price, r.peak.price, U.date(r.peak.d), r.t.price - r.peak.price, +r.pct.toFixed(1)]));
     const yms = [...last.vol.keys()].sort((a, b) => a - b);
     U.xlsx(`지역동향_${last.reg[2]}_${U.stamp()}.xlsx`, [

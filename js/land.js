@@ -93,15 +93,16 @@ const Land = (() => {
   function info(l) {
     const p = price(l), rl = Real.get(l.id) || {}, tr = Tracking.has(l.id) ? Tracking.rec(l.id) : null;     // 시세트래킹에서 직접 고친 전고점·전저점이 있으면 그 값
     const peak = tr?.peakO ?? rl.peak?.price, trough = tr?.troughO ?? rl.trough?.price;
-    return { p, rl, peak, trough, drop: p && peak ? (p.v / peak - 1) * 100 : null, rise: p && trough ? (p.v / trough - 1) * 100 : null };
+    const dv = p ? (p.quoted ? p.v : (Data.refPrice(rl) ?? p.v)) : null;      // 하락률·상승률: 호가, 없으면 최근 월평균
+    return { p, rl, peak, trough, drop: dv && peak ? (dv / peak - 1) * 100 : null, rise: dv && trough ? (dv / trough - 1) * 100 : null };
   }
   function table(list) {
     $('ldTable').innerHTML = '<thead><tr><th>등급</th><th class="l">지역</th><th class="l">단지</th><th>평형</th><th>지금 가격</th><th>최근 실거래</th><th>전고점</th><th>전고 대비</th><th>전저점</th><th>전저 대비</th><th>12개월 실거래</th><th>세대수</th><th class="c">관리</th></tr></thead><tbody>' +
       list.map(l => { const x = info(l); return `<tr data-id="${U.esc(l.id)}"><td><select class="st" data-grade>${CONFIG.GRADES.map(g => `<option value="${g.k}" ${g.k === l.grade ? 'selected' : ''}>${g.k}</option>`).join('')}</select></td>` +
         `<td class="l">${U.esc(l.sgg)} ${U.esc(l.dong)}</td><td class="l"><b style="color:${grade(l.grade).color}">●</b> <a href="#" class="cxlink" data-cx="${U.esc(l.id)}">${U.esc(l.name)}</a></td><td>${l.g}㎡<small>${CONFIG.toPyeong(l.g)}평</small></td>` +
         `<td class="sale">${x.p ? U.price(x.p.v) + (x.p.quoted ? '' : ' <span class="star">실</span>') : '-'}</td><td>${x.rl.sale ? `${U.price(x.rl.sale.price)}<small>${U.date(x.rl.sale.d)}${Kit.badge(x.rl.sale.d)}</small>` : '-'}</td>` +
-        `<td>${x.peak ? `${U.price(x.peak)}<small>${x.rl.peak && x.rl.peak.price === x.peak ? U.date(x.rl.peak.d) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.drop)}">${U.pct(x.drop)}</td>` +
-        `<td>${x.trough ? `${U.price(x.trough)}<small>${x.rl.trough && x.rl.trough.price === x.trough ? U.date(x.rl.trough.d) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.rise)}">${U.pct(x.rise)}</td><td>${Kit.spark(x.rl.mon || [])}</td><td>${x.rl.hh ? x.rl.hh.toLocaleString() : '-'}</td>` +
+        `<td>${x.peak ? `${U.price(x.peak)}<small>${x.rl.peak && x.rl.peak.price === x.peak ? U.ptd(x.rl.peak) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.drop)}">${U.pct(x.drop)}</td>` +
+        `<td>${x.trough ? `${U.price(x.trough)}<small>${x.rl.trough && x.rl.trough.price === x.trough ? U.ptd(x.rl.trough) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.rise)}">${U.pct(x.rise)}</td><td>${Kit.spark(x.rl.mon || [])}</td><td>${x.rl.hh ? x.rl.hh.toLocaleString() : '-'}</td>` +
         `<td class="c"><button class="mini" data-track>${Tracking.has(l.id) ? '★' : '트래킹 담기'}</button> <button class="mini danger" data-del>빼기</button></td></tr>`; }).join('') + '</tbody>';
   }
   function excel() {
@@ -156,7 +157,7 @@ const Land = (() => {
       c(`<b style="color:${grade(l.grade).color}">●</b> ${U.esc(grade(l.grade).name)}`, U.esc(l.name), `${U.esc(l.sgg)} ${U.esc(l.dong)} · ${l.g}㎡(${CONFIG.toPyeong(l.g)}평)${x.rl.hh ? ` · ${x.rl.hh.toLocaleString()}세대` : ''}`),
       c('지금 가격', x.p ? U.price(x.p.v) : '-', x.p ? (x.p.quoted ? `적어 둔 호가 (${Kit.ymText(q.ym)})` : '최근 실거래 기준') : '', 'sale'),
       c('최근 실거래', x.rl.sale ? U.price(x.rl.sale.price) : '-', x.rl.sale ? `${U.date(x.rl.sale.d)} · ${x.rl.sale.floor}층 ${Kit.badge(x.rl.sale.d)}` : ''),
-      c('전고 대비', U.pct(x.drop), x.rl.peak ? `전고점 ${U.price(x.rl.peak.price)} (${U.date(x.rl.peak.d)})` : '', U.cls(x.drop)),
+      c('전고 대비', U.pct(x.drop), x.rl.peak ? `전고점 ${U.price(x.rl.peak.price)} (${U.ptd(x.rl.peak)})` : '', U.cls(x.drop)),
       c('12개월 실거래 흐름', Kit.spark(x.rl.mon || [], 130, 30), `최근 90일 매매 ${x.rl.n90 ?? 0}건 · <button class="mini" data-open="${U.esc(l.id)}">실거래 그래프</button>`),
     ].join('') + `<div style="grid-column:1/-1">${Loc.summary(l)}</div>`;      // 입지 메모(단지 비교에서 적은 값)도 함께
   }

@@ -1530,7 +1530,7 @@ const QLog = (() => {
 
 /* ───────────── 단지별 실거래 요약 ─────────────
    Real.load([{id, code, key, g}]) → 끝나면 Real.get(id) 로 꺼냄
-   { sale, rent, peak, trough(2020년~, 직거래 제외), n30, n90(매매 건수), r90(전세 건수), mon[12](월평균 매매가, 없으면 null), buildYear, hh(세대수) } */
+   { sale, rent, peak, trough, recent, outside, warn, hot (Data.peakTrough: 2021~2022 월평균 전고점 · ~2024 전저점, 직거래 제외), n30, n90(매매 건수), r90(전세 건수), mon[12](월평균 매매가, 없으면 null), buildYear, hh(세대수) } */
 const Real = (() => {
   const cache = new Map(), loaded = new Set();
   async function load(list, force) {
@@ -2314,6 +2314,8 @@ const Home = (() => {
   }
 
   /* ── 계산 ── */
+  /** 매매 전고점(만원) = Data.peakTrough 기준 (2021~2022 월평균 최고, 직거래 제외). 단지·평형마다 한 번만 계산 */
+  const pkOf = (o) => { if (o._pk === undefined) { const p = Data.peakTrough(o.tr.filter(t => !t.direct)).peak; o._pk = p ? p.price : null; } return o._pk; };
   const okT = (t) => !(st.direct && t.direct) && !(st.low && t.floor != null && t.floor <= 3);
   function info(o) {
     const reg = regBy.get(o.code) || [o.code, '', ''];
@@ -2337,8 +2339,9 @@ const Home = (() => {
       m.forEach(o => {
         const tm = o.tr.filter(t => t.d >= start && t.d <= end && okT(t));
         if (!tm.length) return;
-        let peak = null;
-        for (const t of o.tr) { if (t.d >= start) break; if (t.d >= CONFIG.PEAK_FROM && !t.direct && (peak == null || t.price > peak)) peak = t.price; }
+        let top = null;          // 이 거래 전까지의 최고가 (거래 1건 기준) → 신고가 표시용
+        for (const t of o.tr) { if (t.d >= start) break; if (t.d >= CONFIG.PEAK_FROM && !t.direct && (top == null || t.price > top)) top = t.price; }
+        const peak = kind === 'rent' ? top : pkOf(o);          // 매매 전고점 = 2021~2022 월평균 최고 (대시보드 공통 기준)
         const byB = new Map();
         tm.forEach(t => { const b = bandOf(t.price); if (!byB.has(b)) byB.set(b, []); byB.get(b).push(t); });
         const fo = info(o);
@@ -2348,7 +2351,7 @@ const Home = (() => {
           for (const t of o.tr) { if (t === rep) break; if (!t.direct && t.d <= rep.d) prev = t; }
           const r = { rid: `${o.id}@${b}`, o, ...fo, area: o.area, g: o.g, pc: pyClass(o.area), band: b, rep, trades: list, cnt: list.length,
             peak, drop: peak ? (rep.price / peak - 1) * 100 : null, prevd: prev ? rep.price - prev.price : null, prevr: prev ? (rep.price / prev.price - 1) * 100 : null };
-          r.high = peak != null && rep.price > peak;
+          r.high = top != null && rep.price > top; r.top = top;
           r.fall = r.prevr != null && r.prevr <= -10;
           r.mine = Tracking.has(o.id);
           r.leader = leaderOf(o.code)?.key === o.key;
@@ -2380,12 +2383,13 @@ const Home = (() => {
         let rep = null;
         for (let i = o.tr.length - 1; i >= 0; i--) { const t = o.tr[i]; if (t.d <= end && okT(t)) { rep = t; break; } }
         if (!rep || rep.d < from) return;
-        let peak = null, prev = null;
-        for (const t of o.tr) { if (t === rep) break; if (t.d >= CONFIG.PEAK_FROM && !t.direct && (peak == null || t.price > peak)) peak = t.price; if (!t.direct) prev = t; }
+        let top = null, prev = null;
+        for (const t of o.tr) { if (t === rep) break; if (t.d >= CONFIG.PEAK_FROM && !t.direct && (top == null || t.price > top)) top = t.price; if (!t.direct) prev = t; }
+        const peak = kind === 'rent' ? top : pkOf(o);
         const tm = o.tr.filter(t => t.d >= mStart && t.d <= end && okT(t));
         const r = { rid: `${o.id}@all`, o, ...info(o), area: o.area, g: o.g, pc: pyClass(o.area), band: bandOf(rep.price), rep, trades: tm.length ? tm : [rep], cnt: tm.length,
           peak, drop: peak ? (rep.price / peak - 1) * 100 : null, prevd: prev ? rep.price - prev.price : null, prevr: prev ? (rep.price / prev.price - 1) * 100 : null, thisMonth: tm.length > 0, old: rep.d < ymAdd(M, -5) * 100 };
-        r.high = peak != null && rep.price > peak;
+        r.high = top != null && rep.price > top; r.top = top;
         r.fall = r.prevr != null && r.prevr <= -10;
         r.mine = Tracking.has(o.id);
         r.leader = leaderOf(o.code)?.key === o.key;
@@ -2551,9 +2555,9 @@ const Home = (() => {
     $('hmCardTitle').textContent = `평형별 ${st.kind === 'rent' ? '전세 ' : ''}신고가`;
     $('hmCards').innerHTML = PYC.map(([c, nm]) => {
       const rs = rows.filter(r => r.pc === c), hs = rs.filter(r => r.high);
-      const top = hs.slice().sort((a, b) => (b.rep.price / b.peak) - (a.rep.price / a.peak))[0];
+      const top = hs.slice().sort((a, b) => (b.rep.price / b.top) - (a.rep.price / a.top))[0];    // 신고가 = 이전 최고 거래 대비
       return `<div class="hmcard${st.pys.includes(c) ? ' on' : ''}${st.pys.length && !st.pys.includes(c) ? ' dim' : ''}"><div class="k">${nm}</div><div class="v">${hs.length}<small> / ${rs.length}곳</small></div>` +
-        `<div class="s">${top ? `${U.esc(top.name)} <b class="up">+${((top.rep.price / top.peak - 1) * 100).toFixed(1)}%</b>` : '-'}</div>` +
+        `<div class="s">${top ? `${U.esc(top.name)} <b class="up">+${((top.rep.price / top.top - 1) * 100).toFixed(1)}%</b>` : '-'}</div>` +
         (hs.length ? `<button class="mini" data-card="${c}">보기</button>` : '') + '</div>';
     }).join('');
   }
@@ -3027,7 +3031,7 @@ const Search = (() => {
     { id: 'hh', label: '세대수', val: r => r.hh || 0, html: r => (r.hh ? r.hh.toLocaleString() : '-') },
     { id: 'g', label: '전용㎡(평형)', val: r => r.g, html: r => `${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small>` },
     { id: 'last', label: '최근 매매', val: r => r.st.last?.price ?? -1, html: r => priceDate(r.st.last, 'sale') },
-    { id: 'peak', label: '전고점', val: r => r.st.peak?.price ?? -1, html: r => priceDate(r.st.peak) },
+    { id: 'peak', label: '전고점', val: r => r.st.peak?.price ?? -1, html: r => priceDate(r.st.peak) + (r.st.warn || r.st.hot ? `<small>${U.ptMark(r.st)}</small>` : '') },
     { id: 'drop', label: '전고대비', val: r => r.st.drop ?? -999, html: r => pctCell(r.st.drop) },
     { id: 'trough', label: '전저점', val: r => r.st.trough?.price ?? -1, html: r => priceDate(r.st.trough) },
     { id: 'rise', label: '전저대비', val: r => r.st.rise ?? -999, html: r => pctCell(r.st.rise) },
@@ -3037,7 +3041,7 @@ const Search = (() => {
     { id: 'nSale', label: '매매건수', val: r => r.nSale, html: r => r.nSale },
     { id: 'nRent', label: '전세건수', val: r => r.nRent, html: r => r.nRent },
   ];
-  const priceDate = (t, cls = '') => (t ? `<span class="${cls}">${U.price(t.price)}</span><small>${U.date(t.d)}${cls ? Kit.badge(t.d) : ''}</small>` : '-');
+  const priceDate = (t, cls = '') => (t ? `<span class="${cls}">${U.price(t.price)}</span><small>${U.ptd(t)}${cls && !t.m ? Kit.badge(t.d) : ''}</small>` : '-');
   const pctCell = (v) => `<span class="${U.cls(v)}">${U.pct(v)}</span>`;
 
   /* ── 지역 선택 상자 ── */
@@ -3242,15 +3246,15 @@ const Search = (() => {
     if (!sel.length) return;
     const show = sel.slice(0, 12);
     $('briefTitle').textContent = `선택 단지 브리핑 · ${sel.length}개` + (sel.length > show.length ? ` (앞 ${show.length}개만 표시)` : '');
-    const tp = (t, cls = '') => (t ? `<span class="${cls}">${U.price(t.price)}</span> <small>${U.date(t.d)}${cls ? Kit.badge(t.d) : ''}</small>` : '-');
+    const tp = (t, cls = '') => (t ? `<span class="${cls}">${U.price(t.price)}</span> <small>${U.ptd(t)}${cls && !t.m ? Kit.badge(t.d) : ''}</small>` : '-');
     $('briefGrid').innerHTML = show.map(r => {
       const st = r.st, q = Kit.quote(Tracking.rec(r.id));
       const gap = st.last && st.rentLast ? st.last.price - st.rentLast.price : null;
       const ask = q?.s != null && st.last ? (q.s / st.last.price - 1) * 100 : null;
       return `<div class="brief"><h4><a href="#" data-open="${U.esc(r.id)}">${U.esc(r.name)}</a> <small style="color:var(--sub)">${U.esc(r.dong)} · ${r.g}㎡(${CONFIG.toPyeong(r.g)}평)${r.buildYear ? ` · ${r.buildYear}년` : ''}${r.hh ? ` · ${r.hh.toLocaleString()}세대` : ''}</small></h4><dl>` +
         `<dt>최근 매매</dt><dd>${tp(st.last, 'sale')}</dd>` +
-        `<dt>전고점 (2020~)</dt><dd>${tp(st.peak)}</dd>` +
-        `<dt>전고 대비</dt><dd><b class="${U.cls(st.drop)}">${U.pct(st.drop)}</b>${st.peak && st.last ? ` <small>${U.diff(st.last.price - st.peak.price)}</small>` : ''}</dd>` +
+        `<dt>전고점 (21~22 월평균)</dt><dd>${tp(st.peak)}${st.warn || st.hot ? ` <small>${U.ptMark(st)}</small>` : ''}</dd>` +
+        `<dt>전고 대비</dt><dd><b class="${U.cls(st.drop)}">${U.pct(st.drop)}</b>${st.peak && st.recent ? ` <small>${U.diff(st.recent.price - st.peak.price)}</small>` : ''}</dd>` +
         `<dt>전저 대비</dt><dd><span class="${U.cls(st.rise)}">${U.pct(st.rise)}</span></dd>` +
         `<dt>최근 전세</dt><dd>${tp(st.rentLast, 'rent')}</dd>` +
         `<dt>전세가율 · 매-전</dt><dd>${st.ratio == null ? '-' : st.ratio.toFixed(0) + '%'}${gap != null ? ` · ${U.price(gap)}` : ''}</dd>` +
@@ -3281,13 +3285,13 @@ const Search = (() => {
     $('detailTitle').textContent = `${r.sgg} ${r.dong} ${r.name} · 전용 ${r.g}㎡(${CONFIG.toPyeong(r.g)}평)` + (r.buildYear ? ` · ${r.buildYear}년식` : '') + (r.hh ? ` · ${r.hh.toLocaleString()}세대` : '');
     showAlias();
     const card = (k, v, s = '', cls = '') => `<div class="card"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
-    const when = (t) => (t ? `${U.date(t.d)} · ${t.floor}층` : '');
+    const when = (t) => (!t ? '' : t.m ? U.ptdn(t) : `${U.date(t.d)} · ${t.floor}층`);
     $('detailCards').innerHTML = [
       card('최근 매매 실거래', st.last ? U.price(st.last.price) : '-', when(st.last)),
-      card('전고점 (2020년~)', st.peak ? U.price(st.peak.price) : '-', when(st.peak)),
-      card('전고대비 하락률', U.pct(st.drop), st.peak && st.last ? U.diff(st.last.price - st.peak.price) : '', U.cls(st.drop)),
-      card('전저점 (전고점 이후)', st.trough ? U.price(st.trough.price) : st.peak ? '🔥 신고가 중' : '-', st.trough ? when(st.trough) : st.peak ? '전고점 뒤 더 싼 거래 없음' : ''),
-      card('전저대비 상승률', U.pct(st.rise), st.trough && st.last ? U.diff(st.last.price - st.trough.price) : '', U.cls(st.rise)),
+      card('전고점 (2021~2022 월평균 최고)', st.peak ? U.price(st.peak.price) : '-', when(st.peak) + (st.warn ? `<br>${U.ptMark({ warn: 1, outside: st.outside })}` : '')),
+      card('전고대비 (최근 월평균)', U.pct(st.drop), st.peak && st.recent ? `${U.diff(st.recent.price - st.peak.price)} · 최근 ${when(st.recent)}${st.hot ? ' · 🔥 전고점 돌파' : ''}` : '', U.cls(st.drop)),
+      card('전저점 (전고점 이후~2024)', st.trough ? U.price(st.trough.price) : '-', st.trough ? when(st.trough) : st.peak ? '전고점 뒤 2024년까지 거래 없음' : ''),
+      card('전저대비 (최근 월평균)', U.pct(st.rise), st.trough && st.recent ? U.diff(st.recent.price - st.trough.price) : '', U.cls(st.rise)),
       card('최근 전세 실거래', st.rentLast ? U.price(st.rentLast.price) : '-', when(st.rentLast)),
       card('전세 전고점 / 전저점', st.rentPeak ? `${U.price(st.rentPeak.price)}` : '-', st.rentTrough ? `전저 ${U.price(st.rentTrough.price)}` : ''),
       card('전세가율 / 매-전', st.ratio == null ? '-' : st.ratio.toFixed(0) + '%', st.last && st.rentLast ? `차이 ${U.price(st.last.price - st.rentLast.price)}` : ''),
@@ -3440,12 +3444,12 @@ const Search = (() => {
   function excel(list, label) {
     const sheets = [{
       name: '요약',
-      rows: [['시도', '시군구', '동', '단지명', '연식', '전용㎡', '평형', '최근 매매(만원)', '매매 계약일', '전고점(만원)', '전고점 계약일', '전고대비 하락률(%)',
-        '전저점(만원)', '전저점 계약일', '전저대비 상승률(%)', '최근 전세(만원)', '전세 계약일', '전세가율(%)', '매매건수', '전세건수']]
+      rows: [['시도', '시군구', '동', '단지명', '연식', '전용㎡', '평형', '최근 매매(만원)', '매매 계약일', '전고점(만원, 월평균)', '전고점 달', '전고대비 하락률(%)',
+        '전저점(만원, 월평균)', '전저점 달', '전저대비 상승률(%)', '기간 밖 고점', '최근 전세(만원)', '전세 계약일', '전세가율(%)', '매매건수', '전세건수']]
         .concat(list.map(r => {
           const s = r.st, n = (v, d = 1) => (v == null ? '' : +v.toFixed(d));
-          return [r.sido, r.sgg, r.dong, r.name, r.buildYear || '', r.g, CONFIG.toPyeong(r.g), s.last?.price ?? '', U.date(s.last?.d), s.peak?.price ?? '', U.date(s.peak?.d), n(s.drop),
-            s.trough?.price ?? '', U.date(s.trough?.d), n(s.rise), s.rentLast?.price ?? '', U.date(s.rentLast?.d), n(s.ratio), r.nSale, r.nRent];
+          return [r.sido, r.sgg, r.dong, r.name, r.buildYear || '', r.g, CONFIG.toPyeong(r.g), s.last?.price ?? '', U.date(s.last?.d), s.peak?.price ?? '', U.ptd(s.peak), n(s.drop),
+            s.trough?.price ?? '', U.ptd(s.trough), n(s.rise), U.ptMark(s, true), s.rentLast?.price ?? '', U.date(s.rentLast?.d), n(s.ratio), r.nSale, r.nRent];
         })),
     }];
     const detail = (kind, name) => {
@@ -4153,9 +4157,10 @@ const Compare = (() => {
         maxN = Math.max(maxN, ...r.mon.map(p => p.n));
         sets.push({ type: 'bar', label: `${NAMES[r.i]} 거래 건수`, data: r.mon.map(p => ({ x: p.x, y: p.n, ym: p.ym })), backgroundColor: c + '55', barThickness: 3, yAxisID: 'y2', order: 3 });
       }
-      if (opt.peak && r.main.length) {      // 기간 안의 최고·최저 거래
-        const hi = r.main.reduce((p, t) => (t.price >= p.price ? t : p)), lo = r.main.reduce((p, t) => (t.price < p.price ? t : p));
-        marks.push({ x: toX(hi.d), y: hi.price / 10000, text: `${NAMES[r.i]} 전고 ${eokText(hi.price)}`, c, up: true }, { x: toX(lo.d), y: lo.price / 10000, text: `${NAMES[r.i]} 전저 ${eokText(lo.price)}`, c, up: false });
+      if (opt.peak && r.main.length && kind === 'sale') {      // 전고점·전저점 (월평균 기준, 그래프 기간 안에 있을 때만)
+        const d0 = r.main[0].d, d1 = r.main[r.main.length - 1].d, inR = (t) => t && t.d >= Math.floor(d0 / 100) * 100 && t.d <= d1;
+        if (inR(r.st.peak)) marks.push({ x: toX(r.st.peak.d + 14), y: r.st.peak.price / 10000, text: `${NAMES[r.i]} 전고 ${eokText(r.st.peak.price)}`, c, up: true });
+        if (inR(r.st.trough)) marks.push({ x: toX(r.st.trough.d + 14), y: r.st.trough.price / 10000, text: `${NAMES[r.i]} 전저 ${eokText(r.st.trough.price)}`, c, up: false });
       }
     });
     const xs = sets.flatMap(d => d.data.map(p => p.x));
@@ -4257,17 +4262,17 @@ const Compare = (() => {
       [`기간 내 ${kind === 'sale' ? '매매' : '전세'} 건수`, r => r.main.length + '건'],
       ['기간 최고가 / 최저가', r => (r.main.length ? `${U.price(Math.max(...r.main.map(t => t.price)))} / ${U.price(Math.min(...r.main.map(t => t.price)))}` : '-')],
       ['최근 매매 실거래', r => (r.st.last ? `${U.price(r.st.last.price)}<small>${U.date(r.st.last.d)}</small>` : '-')],
-      ['전고점 (2020년~)', r => (r.st.peak ? `${U.price(r.st.peak.price)}<small>${U.date(r.st.peak.d)}</small>` : '-')],
-      ['전고 대비', r => `<span class="${U.cls(r.st.drop)}">${U.pct(r.st.drop)}</span>`],
+      ['전고점 (2021~2022 월평균)', r => (r.st.peak ? `${U.price(r.st.peak.price)}<small>${U.ptdn(r.st.peak)}</small>` : '-') + (r.st.warn || r.st.hot ? `<small>${U.ptMark(r.st)}</small>` : '')],
+      ['전고 대비 (최근 월평균)', r => `<span class="${U.cls(r.st.drop)}">${U.pct(r.st.drop)}</span>${r.st.recent ? `<small>${U.ptdn(r.st.recent)}</small>` : ''}`],
       ['현재 가격 (직접 입력, 억)', r => { const p = curPrice(r.id), q = Kit.quote(Tracking.rec(r.id)); return `<input class="cur num" inputmode="decimal" data-cur="${U.esc(r.id)}" value="${p == null ? '' : +(p / 10000).toFixed(4)}" placeholder="${q?.s != null ? '호가 ' + +(q.s / 10000).toFixed(2) : '예: 15.3'}">`; }],
       ['현재가 기준 전고점 대비', r => {
         const p = curPrice(r.id);
         if (p == null || !r.st.peak) return '<small>현재 가격을 적으면 계산됩니다</small>';
         const pct = (p / r.st.peak.price - 1) * 100;
-        return `<b class="${U.cls(pct)}">${U.pct(pct)}</b><small>${U.diff(p - r.st.peak.price)} · 전고점 ${U.price(r.st.peak.price)} (${U.date(r.st.peak.d)})</small>`;
+        return `<b class="${U.cls(pct)}">${U.pct(pct)}</b><small>${U.diff(p - r.st.peak.price)} · 전고점 ${U.price(r.st.peak.price)} (${U.ptd(r.st.peak)})</small>`;
       }],
-      ['전저점 (전고점 이후)', r => (r.st.trough ? `${U.price(r.st.trough.price)}<small>${U.date(r.st.trough.d)}</small>` : '-')],
-      ['전저 대비', r => `<span class="${U.cls(r.st.rise)}">${U.pct(r.st.rise)}</span>`],
+      ['전저점 (전고점 이후~2024)', r => (r.st.trough ? `${U.price(r.st.trough.price)}<small>${U.ptdn(r.st.trough)}</small>` : '-')],
+      ['전저 대비 (최근 월평균)', r => `<span class="${U.cls(r.st.rise)}">${U.pct(r.st.rise)}</span>`],
       ['최근 전세 실거래', r => (r.st.rentLast ? `${U.price(r.st.rentLast.price)}<small>${U.date(r.st.rentLast.d)}</small>` : '-')],
       ['전세가율 / 매-전', r => (r.st.ratio == null ? '-' : `${r.st.ratio.toFixed(0)}% / ${U.price(r.st.last.price - r.st.rentLast.price)}`)],
     ]);
@@ -6511,7 +6516,7 @@ const CmdK = (() => {
    · 마우스를 올리면 창: A = 한 평형씩(◀▶) / B = 평형별 표(전고점·전저점 금액·날짜·%) — 라벨 누르면 📌 고정, 휴대폰은 아래서 올라오는 판
    · 처음엔 📍 내 위치 주변, 지도를 옮기면 옆 시군구도 저절로 불러옴
    · 단지 위치는 카카오 주소 검색을 그때그때 씀 (좌표는 저장하지 않음 — 카카오 약관). 한 번 찾은 위치는 이번 접속 동안만 기억
-   · 전고점 = 2020년 이후 최고가, 전저점 = 전고점 이후 최저가 (Data.peakTrough, 직거래 제외)
+   · 전고점·전저점 = Data.peakTrough (2021~2022 월평균 최고 달 · 그 뒤~2024 바닥 달, 직거래 제외), 대비 % = 최근 월평균 기준
    저장: apt.cxmap.v1 (지역·필터) · apt.cxmapStyle.v1 (라벨 꾸미기) · apt.cxmapPresets.v1 (내 프리셋)
    ───────────────────────────────────────────────────────── */
 const CxMap = (() => {
@@ -6663,7 +6668,7 @@ const CxMap = (() => {
     const pc = focusPc(cx), c = pc && cx.cls[pc], last = c && c.last, mine = tracked.has(cx.id);
     const bd = (cx.leader ? '<b class="lk-bd lead">대장</b>' : '') + (cx.isNew ? '<b class="lk-bd new">NEW</b>' : '') + (mine ? '<b class="lk-bd mine" title="시세트래킹에 담은 단지">★</b>' : '');
     return { id: cx.id, name: (cx.alias || '').split(',')[0].trim() || cx.name, year: cx.year, hh: cx.hh,
-      py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: last && c.peak ? (last.price / c.peak.price - 1) * 100 : null,
+      py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: c && c.peak && Data.refPrice(c) ? (Data.refPrice(c) / c.peak.price - 1) * 100 : null,
       emph: !!cx.leader, badges: bd, cls: st.hide.includes(cx.id) ? 'hid' : '' };
   }
   function place(cx) {
@@ -6790,15 +6795,15 @@ const CxMap = (() => {
     } else { t.style.left = ''; t.style.top = ''; }
   }
   function viewA(cx, pc) {
-    const c = cx.cls[pc] || cx.cls[cx.main], last = c.last, ref = last ? last.price : null;
-    const drop = ref && c.peak ? (ref / c.peak.price - 1) * 100 : null, rise = ref && c.trough ? (ref / c.trough.price - 1) * 100 : null;
+    const c = cx.cls[pc] || cx.cls[cx.main], last = c.last, ref = last ? last.price : null, rv = Data.refPrice(c);     // 하락률·상승률 = 최근 월평균 기준
+    const drop = rv && c.peak ? (rv / c.peak.price - 1) * 100 : null, rise = rv && c.trough ? (rv / c.trough.price - 1) * 100 : null;
     const rent = c.rentLast, ratio = ref && rent ? rent.price / ref * 100 : null, gap = ref && rent ? ref - rent.price : null, q = quoteOf(cx, c.g);
     const tabs = cx.pcs.length > 1 ? `<div class="cxt-t"><button data-a="prev" title="이전 평형 (←)">◀</button>${cx.pcs.map(p => `<button data-pc="${p}" class="${p === c.pc ? 'on' : ''}">${PYN[p]}</button>`).join('')}<button data-a="next" title="다음 평형 (→)">▶</button></div>` : '';
     return `${tabs}<div class="cxt-a"><div class="cxt-g">전용 ${c.g}㎡ (${CONFIG.toPyeong(c.g)}평)</div>
       <div><span>매매</span><b>${eok(last && last.price)}</b><small>${last ? ym(last.d) + ' 실거래' : ''}</small></div>
       <div><span>전세</span><b class="rent">${eok(rent && rent.price)}</b><small>${rent ? ym(rent.d) + ' 실거래' : ''}</small></div>
-      <div><span>전고점</span><b>${eok(c.peak && c.peak.price)}</b><small>${c.peak ? ym(c.peak.d) : ''}</small><em class="${U.cls(drop)}">${drop == null ? '' : `지금 ${pct(drop)} ▼`}</em></div>
-      <div><span>전저점</span>${c.trough ? `<b>${eok(c.trough.price)}</b><small>${ym(c.trough.d)}</small><em class="${U.cls(rise)}">지금 ${pct(rise)} ▲</em>` : c.peak ? '<b class="hot">🔥 신고가 중</b>' : '<b>-</b>'}</div>
+      <div><span>전고점</span><b>${eok(c.peak && c.peak.price)}</b><small>${c.peak ? U.ptd(c.peak) : '기간 내 거래 없음'}</small><em class="${U.cls(drop)}">${drop == null ? '' : `지금 ${pct(drop)} ${drop > 0 ? '▲' : '▼'}`}</em>${c.warn || c.hot ? `<small>${U.ptMark(c)}</small>` : ''}</div>
+      <div><span>전저점</span>${c.trough ? `<b>${eok(c.trough.price)}</b><small>${U.ptd(c.trough)}</small><em class="${U.cls(rise)}">지금 ${pct(rise)} ▲</em>` : '<b>-</b>'}</div>
       <div><span>전세가율</span><b>${ratio == null ? '-' : ratio.toFixed(0) + '%'}</b>${gap != null ? `<small>갭 ${eok(gap)}</small>` : ''}</div>
       ${q && (q.s != null || q.r != null) ? `<div class="cxt-q"><span>내 호가</span><b>매 ${eok(q.s)} · 전 ${eok(q.r)}</b><small>${Kit.ymText(q.ym)}</small></div>` : ''}</div>`;
   }
@@ -6807,14 +6812,14 @@ const CxMap = (() => {
     const cell = (t, ref, sign) => {
       if (!t) return '<td>-</td>' + (P && A ? '<td></td>' : '');
       const r = ref ? (ref / t.price - 1) * 100 : null;
-      const amt = A ? `${eok(t.price)}${D ? `<small>${ym(t.d)}</small>` : ''}` : '';
+      const amt = A ? `${eok(t.price)}${D ? `<small>${U.ptd(t)}</small>` : ''}` : '';
       return A && P ? `<td>${amt}</td><td class="${U.cls(r)}">${pct(r)}${sign}</td>` : P ? `<td class="${U.cls(r)}">${pct(r)}${sign}</td>` : `<td>${amt}</td>`;
     };
     const head = `<tr><th class="l">평형</th><th>최근 매매</th>${A && P ? '<th>전고점</th><th>대비</th><th>전저점</th><th>대비</th>' : '<th>전고점</th><th>전저점</th>'}</tr>`;
     const rows = cx.pcs.map(pc => {
-      const c = cx.cls[pc], ref = c.last && c.last.price;
-      const tr = c.trough ? cell(c.trough, ref, '▲') : c.peak ? `<td colspan="${A && P ? 2 : 1}" class="hot">🔥 신고가 중</td>` : '<td>-</td>' + (A && P ? '<td></td>' : '');
-      return `<tr class="${pc === cx.main ? 'main' : ''}${pyFilterOn() && matchPcs(cx).includes(pc) ? ' sel' : ''}"><td class="l"><b>${PYN[pc]}</b><small>${c.g}㎡</small></td><td>${eok(ref)}${D && c.last ? `<small>${ym(c.last.d)}</small>` : ''}</td>${cell(c.peak, ref, '▼')}${tr}</tr>`;
+      const c = cx.cls[pc], ref = Data.refPrice(c);     // 대비 % = 최근 월평균 기준
+      const tr = c.trough ? cell(c.trough, ref, '▲') : '<td>-</td>' + (A && P ? '<td></td>' : '');
+      return `<tr class="${pc === cx.main ? 'main' : ''}${pyFilterOn() && matchPcs(cx).includes(pc) ? ' sel' : ''}"><td class="l"><b>${PYN[pc]}</b><small>${c.g}㎡</small></td><td>${eok(c.last && c.last.price)}${D && c.last ? `<small>${ym(c.last.d)}</small>` : ''}</td>${cell(c.peak, ref, '▼')}${tr}</tr>`;
     }).join('');
     const m = cx.cls[focusPc(cx)] || cx.cls[cx.main], rr = m && m.rentLast, ratio = m && m.last && rr ? rr.price / m.last.price * 100 : null;
     return `<table class="cxt-tb">${head}${rows}</table>${ls.bRent && m ? `<div class="cxt-r">전세(${PYN[m.pc]}) ${eok(rr && rr.price)}${rr && D ? ` (${ym(rr.d)})` : ''} · 전세가율 ${ratio == null ? '-' : ratio.toFixed(0) + '%'}</div>` : ''}`;
@@ -6917,8 +6922,8 @@ const CxMap = (() => {
       gu: T('구', cx => cx.sgg), dong: T('동', cx => cx.dong), name: T('단지', cx => nameOf(cx)),
       year: N('연식', cx => cx.year), hh: N('세대수', cx => cx.hh), n5: N('5년 매매', cx => cx.n5),
       py: T('평형', cx => (M(cx).pc ? PYN[M(cx).pc] : '')), last: N('최근 매매', last),
-      drop: N('전고 대비', cx => (last(cx) && M(cx).peak ? (last(cx) / M(cx).peak.price - 1) * 100 : null), 'pct'),
-      rise: N('전저 대비', cx => (last(cx) && M(cx).trough ? (last(cx) / M(cx).trough.price - 1) * 100 : null), 'pct'),
+      drop: N('전고 대비', cx => (Data.refPrice(M(cx)) && M(cx).peak ? (Data.refPrice(M(cx)) / M(cx).peak.price - 1) * 100 : null), 'pct'),
+      rise: N('전저 대비', cx => (Data.refPrice(M(cx)) && M(cx).trough ? (Data.refPrice(M(cx)) / M(cx).trough.price - 1) * 100 : null), 'pct'),
     };
   }
   const F = () => f || (f = ColFilter.create({ key: 'cxm', cols, bar: 'cxmCfBar', onChange: drawList }));
@@ -7560,6 +7565,7 @@ const Tracking = (() => {
     const peak = it.peakO ?? rl.peak?.price ?? null, trough = it.troughO ?? rl.trough?.price ?? null;
     const firstSale = months.map(m => it.quotes[m]?.s).find(v => v != null);
     const base = firstSale ?? rl.sale?.price ?? null;       // 현재 매매가: 가장 최근에 적은 값, 없으면 최근 실거래
+    const db = firstSale ?? Data.refPrice(rl);               // 하락률·상승률 기준: 적은 호가, 없으면 최근 월평균
     const sub = (a, b) => (a == null || b == null ? null : a - b);
     const ratio = (s, r) => (s && r ? r / s * 100 : null);
     const groups = months.map((m, k) => {
@@ -7568,8 +7574,8 @@ const Tracking = (() => {
         sd: sub(q.s, p.s), rd: sub(q.r, p.r), gap: sub(q.s, q.r), gd: sub(sub(q.s, q.r), sub(p.s, p.r)),
         ratio: ratio(q.s, q.r), rtd: sub(ratio(q.s, q.r), ratio(p.s, p.r)) };
     });
-    return { peak, trough, peakAuto: rl.peak || null, troughAuto: rl.trough || null, base, band: base ? CONFIG.priceBand(base) : '',
-      drop: base && peak ? (base / peak - 1) * 100 : null, rise: base && trough ? (base / trough - 1) * 100 : null,
+    return { peak, trough, peakAuto: rl.peak || null, troughAuto: rl.trough || null, auto: rl, base, band: base ? CONFIG.priceBand(base) : '',
+      drop: db && peak ? (db / peak - 1) * 100 : null, rise: db && trough ? (db / trough - 1) * 100 : null,
       askGap: firstSale != null && rl.sale ? firstSale - rl.sale.price : null,       // 호가 - 최근 실거래
       groups, realSale: rl.sale || null, realRent: rl.rent || null };
   }
@@ -7652,7 +7658,8 @@ const Tracking = (() => {
       const c = compute(it), cells = calcCells(c);
       const [si, gu] = U.siGu(it.sido, it.sgg);
       const cell = (k, extra = '') => `<td data-c="${k}" class="${cells[k][1]} ${extra}">${cells[k][0]}</td>`;
-      const over = (f, v, auto) => `<td><input class="num${it[f] != null ? ' edited' : ''}" data-o="${f}" inputmode="decimal" value="${eok(v)}" placeholder="자동" title="${auto ? `실거래 ${U.price(auto.price)} (${U.date(auto.d)}) · 눌러서 수정, 지우면 자동값` : '실거래 자료 없음 · 직접 입력'}"></td>`;
+      const mk = it.peakO == null ? U.ptMark(c.auto) : '';
+      const over = (f, v, auto) => `<td><input class="num${it[f] != null ? ' edited' : ''}" data-o="${f}" inputmode="decimal" value="${eok(v)}" placeholder="자동" title="${auto ? `실거래 월평균 ${U.price(auto.price)} (${U.ptdn(auto)}) · 눌러서 수정, 지우면 자동값` : '자동값 없음(기간 내 거래 없음) · 직접 입력'}">${mk && f === 'peakO' ? `<small>${mk}</small>` : ''}</td>`;
       const qin = (m, f, ph, isPrice, first) => { const v = (it.quotes[m] || {})[f]; return `<td class="${first ? 'gl' : ''}"><input class="num" data-m="${m}" data-q="${f}" inputmode="decimal" value="${isPrice ? eok(v) : (v ?? '')}" placeholder="${ph}"></td>`; };
       return `<tr data-i="${i}" class="${isNew(it) ? 'newtrade' : ''}"><td class="c"><input type="checkbox" data-chk="${i}" ${checked.has(it.id) ? 'checked' : ''}></td>` +
         `${cell('band')}<td class="l">${U.esc(si)}</td><td class="l">${U.esc(gu)}</td><td class="l">${U.esc(it.dong)}</td><td class="l info">${inp(it, 'zone', '', '생활권')}</td>` +
@@ -7739,7 +7746,7 @@ const Tracking = (() => {
     if (fresh.length) {
       out.push(`<b>새 실거래 ${fresh.length}곳</b> — ` + fresh.slice(0, 6).map(it => {
         const rl = real.get(it.id), c = compute(it), s = rl.sale && rl.sale.d > it.seenSale ? rl.sale : null, r = rl.rent && rl.rent.d > it.seenRent ? rl.rent : null;
-        const flag = s && c.peakAuto && s.d === c.peakAuto.d && s.price === c.peakAuto.price ? ' <span class="tag up">신고가</span>' : (s && c.groups[0]?.s != null && s.price < c.groups[0].s ? ' <span class="tag">호가보다 낮음</span>' : '');
+        const flag = s && c.peakAuto && s.price > c.peakAuto.price ? ' <span class="tag up">전고점 돌파</span>' : (s && c.groups[0]?.s != null && s.price < c.groups[0].s ? ' <span class="tag">호가보다 낮음</span>' : '');
         return `${U.esc(it.name)} ${it.g}㎡ ${s ? `매매 ${U.price(s.price)}(${U.date(s.d)})${flag}` : ''}${s && r ? ', ' : ''}${r ? `전세 ${U.price(r.price)}(${U.date(r.d)})` : ''}`;
       }).join(' · ') + (fresh.length > 6 ? ' …' : '') + ` <button class="mini" data-act="seen">확인했음</button> <button class="mini" data-act="shownew">이 단지만 보기</button>`);
     }
@@ -7790,7 +7797,7 @@ const Tracking = (() => {
       { name: '시세트래킹', rows: [top, head, ...rows] },
       { name: '설명', rows: [['항목', '설명'], ['금액 단위', '만원'], ['매매·전세·개수', '그 달에 직접 적은 가격과 매물 수'],
         ['전월 대비', '그 달 값 - 바로 앞 기록(오른쪽 묶음) 값'], ['매-전(투자금)', '매매 - 전세'], ['전세가율', '전세 ÷ 매매 × 100 (%)'],
-        ['전고점·전저점', `${String(CONFIG.PEAK_FROM).slice(0, 4)}년 이후 매매 실거래 최고가·최저가(직거래 제외). 직접 고친 값이 있으면 그 값`],
+        ['전고점·전저점', '같은 평형의 달마다 평균 매매가(직거래 제외) 기준. 전고점 = 2021~2022년 중 월평균이 가장 높은 달, 전저점 = 전고점 다음 달~2024년 중 가장 낮은 달(3개월 평균으로 골라 앞뒤 한 달 안에서 맞춤). 하락률·상승률은 적은 호가, 없으면 최근 월평균 기준. 직접 고친 값이 있으면 그 값'],
         ['전고 대비 하락률·전저 대비 상승률', '가장 최근에 적은 매매가(없으면 최근 실거래가) 기준 (%)'], ['호가-실거래', '가장 최근에 적은 매매 호가 - 최근 매매 실거래가'],
         ['최근 매매·전세 실거래', '가장 최근 실거래가와 계약일 (매매는 직거래 제외)'], ['실거래 자료', '국토교통부 실거래가 공개시스템']] },
     ], 'xlsx');
@@ -7894,7 +7901,7 @@ const Tracking = (() => {
     const list = items.filter(isNew).map(it => {
       const rl = real.get(it.id), c = compute(it), s = rl.sale && rl.sale.d > it.seenSale ? rl.sale : null, r = rl.rent && rl.rent.d > it.seenRent ? rl.rent : null;
       return { id: it.id, name: it.name, g: it.g, loc: `${it.sgg || ''} ${it.dong || ''}`.trim(), sp: s ? s.price : null, sd: s ? s.d : null, rp: r ? r.price : null, rd: r ? r.d : null,
-        hi: !!(s && c.peakAuto && s.d === c.peakAuto.d && s.price === c.peakAuto.price), low: !!(s && c.groups[0]?.s != null && s.price < c.groups[0].s) };
+        hi: !!(s && c.peakAuto && s.price > c.peakAuto.price), low: !!(s && c.groups[0]?.s != null && s.price < c.groups[0].s) };
     });
     const loc = (it) => `${it.sgg || ''} ${it.dong || ''}`.trim();
     const rise = items.map(it => ({ it, c: compute(it) })).filter(x => x.c.rise != null && x.c.trough).sort((a, b) => b.c.rise - a.c.rise).slice(0, 10)
@@ -8265,7 +8272,7 @@ const Survey = (() => {
     const sub = (a, b) => (a == null || b == null ? null : a - b);
     const ratio = (s, x) => (s && x ? x / s * 100 : null);
     return { rc, q, peak, trough, base: bs, quoted: q.s != null, band: bs ? CONFIG.priceBand(bs) : '',
-      drop: bs && peak ? (bs / peak - 1) * 100 : null, rise: bs && trough ? (bs / trough - 1) * 100 : null,
+      drop: (q.s ?? Data.refPrice(r)) && peak ? ((q.s ?? Data.refPrice(r)) / peak - 1) * 100 : null, rise: (q.s ?? Data.refPrice(r)) && trough ? ((q.s ?? Data.refPrice(r)) / trough - 1) * 100 : null,   // 호가, 없으면 최근 월평균
       askGap: q.s != null && r.sale ? q.s - r.sale.price : null,
       isNew: !!(rc.seenSale && r.sale && r.sale.d > rc.seenSale),
       sd: sub(q.s, p.s), rd: sub(q.r, p.r), gap: sub(q.s, q.r), gd: sub(sub(q.s, q.r), sub(p.s, p.r)),
@@ -8405,7 +8412,8 @@ const Survey = (() => {
         const est = !own && (f === 'rooms' || f === 'baths');
         return `<span${est ? ' class="est" title="전용면적·연식으로 추정한 흔한 구성"' : ''}>${U.esc(f === 'households' && !isNaN(+v) ? (+v).toLocaleString() : v)}</span>`; };
       const inp = (f, ph = '', cls = '') => { const own = rc[f] != null && String(rc[f]).trim() !== '', v = own ? rc[f] : (ai[f] || ''); return `<input class="${cls}${!own && v ? ' auto' : ''}" data-f="${f}" value="${U.esc(v)}" placeholder="${ph}" title="${!own && v ? (f === 'rooms' || f === 'baths' ? '평형·연식으로 추정한 값 — 고치면 직접 적은 값이 됩니다' : 'K-apt 자료로 자동 입력 — 고치면 직접 적은 값이 됩니다') : ''}">`; };
-      const over = (f, v, auto) => `<td><input class="num${rc[f] != null ? ' edited' : ''}" data-o="${f}" inputmode="decimal" value="${eok(v)}" placeholder="자동" title="${auto ? `실거래 ${U.price(auto.price)} (${U.date(auto.d)}) · 눌러서 수정, 지우면 자동값` : '실거래 자료 없음 · 직접 입력'}"></td>`;
+      const mk = rc.peakO == null ? U.ptMark(r) : '';
+      const over = (f, v, auto) => `<td><input class="num${rc[f] != null ? ' edited' : ''}" data-o="${f}" inputmode="decimal" value="${eok(v)}" placeholder="자동" title="${auto ? `실거래 월평균 ${U.price(auto.price)} (${U.ptdn(auto)}) · 눌러서 수정, 지우면 자동값` : '자동값 없음(기간 내 거래 없음) · 직접 입력'}">${mk && f === 'peakO' ? `<small>${mk}</small>` : ''}</td>`;
       const qin = (f, ph, isPrice, first) => `<td class="${first ? 'gl' : ''}"><input class="num" data-m="${m}" data-q="${f}" inputmode="decimal" value="${isPrice ? eok(c.q[f]) : (c.q[f] ?? '')}" placeholder="${ph}"></td>`;
       const link = rc.link || U.landLink(r.sgg, r.dong, r.name);
       return `<tr data-i="${i}" class="${Tracking.has(r.id) ? 'tracked' : ''}${c.isNew ? ' newtrade' : ''}"><td class="c"><input type="checkbox" data-chk="${i}" ${checked.has(r.id) ? 'checked' : ''}></td>` +
@@ -8564,7 +8572,7 @@ const Survey = (() => {
       { name: '전수조사', rows: [top, [...F, ...(m ? G : []), ...tail], ...out] },
       { name: '설명', rows: [['항목', '설명'], ['금액 단위', '만원'], ['매매·전세·개수', '기록한 달에 직접 적은 호가와 매물 수'], ['전월 대비', '기록한 달 값 - 바로 앞 기록 달 값'],
         ['가격대', '적은 매매 호가 기준. 호가가 없으면 최근 실거래가 기준("가격대 기준" 열에 표시)'], ['호가-실거래', '적은 매매 호가 - 최근 매매 실거래가'],
-        ['전고점·전저점', `${String(CONFIG.PEAK_FROM).slice(0, 4)}년 이후 매매 실거래 최고·최저가(직거래 제외). 직접 고친 값이 있으면 그 값`], ['실거래 자료', '국토교통부 실거래가 공개시스템']] },
+        ['전고점·전저점', '같은 평형의 달마다 평균 매매가(직거래 제외) 기준. 전고점 = 2021~2022년 중 월평균이 가장 높은 달, 전저점 = 전고점 다음 달~2024년 중 가장 낮은 달. 하락률·상승률은 적은 호가, 없으면 최근 월평균 기준. 직접 고친 값이 있으면 그 값'], ['실거래 자료', '국토교통부 실거래가 공개시스템']] },
     ], 'xlsx');
   }
 
@@ -9302,7 +9310,7 @@ const Trends = (() => {
     const el = $(id);
     if (!shown.length) { el.innerHTML = '<tbody><tr><td class="c" style="color:var(--sub);padding:24px">해당 거래가 없습니다.</td></tr></tbody>'; return; }
     el.innerHTML = '<thead><tr><th class="c">계약일</th><th class="l">동</th><th class="l">단지명</th><th>연식</th><th>전용㎡(평형)</th><th>층</th><th>거래가</th>' +
-      `<th>이전 최고가</th><th>${isHigh ? '상승폭' : '하락폭'}</th><th>전고대비</th><th class="c">지도</th></tr></thead><tbody>` +
+      `<th>이전 최고가</th><th>${isHigh ? '상승폭' : '하락폭'}</th><th>이전 최고가 대비</th><th class="c">지도</th></tr></thead><tbody>` +
       shown.map((r, i) => `<tr><td class="c">${U.date(r.t.d)}</td><td class="l">${U.esc(r.dong)}</td><td class="l">${U.esc(r.name)}</td><td>${r.buildYear || '-'}</td>` +
         `<td>${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small></td><td>${r.t.floor}</td><td class="sale">${U.price(r.t.price)}</td>` +
         `<td>${U.price(r.peak.price)}<small>${U.date(r.peak.d)}</small></td><td class="${U.cls(r.pct)}">${U.diff(r.t.price - r.peak.price)}</td>` +
@@ -9312,7 +9320,7 @@ const Trends = (() => {
 
   function excel() {
     if (!last || !last.vol.size) return U.toast('먼저 [보기]를 눌러 주세요.');
-    const head = ['계약일', '시군구', '동', '단지명', '연식', '전용㎡', '평형', '층', '거래가(만원)', '이전 최고가(만원)', '이전 최고가 계약일', '차이(만원)', '전고대비(%)'];
+    const head = ['계약일', '시군구', '동', '단지명', '연식', '전용㎡', '평형', '층', '거래가(만원)', '이전 최고가(만원)', '이전 최고가 계약일', '차이(만원)', '이전 최고가 대비(%)'];
     const rows = (list) => [head].concat(list.map(r => [U.date(r.t.d), r.sgg, r.dong, r.name, r.buildYear || '', r.g, CONFIG.toPyeong(r.g), r.t.floor, r.t.price, r.peak.price, U.date(r.peak.d), r.t.price - r.peak.price, +r.pct.toFixed(1)]));
     const yms = [...last.vol.keys()].sort((a, b) => a - b);
     U.xlsx(`지역동향_${last.reg[2]}_${U.stamp()}.xlsx`, [
@@ -10069,7 +10077,7 @@ const CxView = (() => {
     const hh = hhMan || (kp.m[q.key] ? kp.m[q.key][0] : null);
     const S = sale.filter(t => t.g === g).sort((a, b) => a.d - b.d), R = rent.filter(t => t.g === g).sort((a, b) => a.d - b.d);
     const real = S.filter(t => !t.direct), last = real[real.length - 1] || null, lastR = R[R.length - 1] || null;
-    const { peak, trough } = Data.peakTrough(real);
+    const pt = Data.peakTrough(real), { peak, trough } = pt;
     const d12 = +new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
     const n12 = S.filter(t => t.d >= d12).length;
     const qs = rec ? rec.quotes || {} : {}, ms = Object.keys(qs).map(Number).sort((a, b) => b - a);
@@ -10078,7 +10086,7 @@ const CxView = (() => {
     const land = Store.get('apt.land.v1', {});
     return { ...q, id: gid, g, sido: reg[1] || '', sgg: reg[2] || '', year: idx.c[q.key] || null, hh, hhAuto: !hhMan && !!hh, vl: Data.vlRat(kp, q.key), rec, areas,
       S, R, last, lastR, peak, trough, n12, qs, ms, qS, qR, nowS, nowR, land: !!land[gid] || Object.keys(land).some(k => k.startsWith(`${q.code}|${q.key}#`)),
-      ratio: nowS && nowR ? nowR / nowS * 100 : null, gap: nowS && nowR ? nowS - nowR : null, drop: peak && nowS ? (nowS / peak.price - 1) * 100 : null };
+      ratio: nowS && nowR ? nowR / nowS * 100 : null, gap: nowS && nowR ? nowS - nowR : null, pt, drop: peak && (qS ? qs[qS].s : pt.recent?.price) ? ((qS ? qs[qS].s : pt.recent.price) / peak.price - 1) * 100 : null };   // 호가, 없으면 최근 월평균
   }
 
   /* ── 화면 ── */
@@ -10102,8 +10110,8 @@ const CxView = (() => {
         ${stat('최근 매매 실거래', eok(c.last?.price), c.last ? U.date(c.last.d) + (c.last.floor ? ` · ${c.last.floor}층` : '') : '', spS)}
         ${stat('최근 전세 실거래', eok(c.lastR?.price), c.lastR ? U.date(c.lastR.d) : '')}
         ${stat('내 최신 호가', c.qS ? eok(c.qs[c.qS].s) : '-', c.qS ? Tracking.ymLabel(c.qS) + (c.qR ? ` · 전세 ${eok(c.qs[c.qR].r)}` : '') : c.rec ? '아직 안 적음' : '시세트래킹에 담으면 적을 수 있어요')}
-        ${stat('전고점 (2020년~)', eok(c.peak?.price), c.peak ? U.date(c.peak.d) : '')}
-        ${stat('전고점 대비', `<span class="${U.cls(c.drop)}">${pct(c.drop, 1)}</span>`, c.trough ? `전저점 ${eok(c.trough.price)} (${U.date(c.trough.d)})` : c.peak ? '🔥 신고가 중 (전고점 뒤 더 싼 거래 없음)' : '')}
+        ${stat('전고점 (21~22 월평균)', eok(c.peak?.price), (c.peak ? U.ptdn(c.peak) : '기간 내 거래 없음') + (c.pt.warn || c.pt.hot ? ` ${U.ptMark(c.pt)}` : ''))}
+        ${stat('전고점 대비', `<span class="${U.cls(c.drop)}">${pct(c.drop, 1)}</span>`, c.trough ? `전저점 ${eok(c.trough.price)} (${U.ptd(c.trough)})` : c.peak ? '전저점 없음 (전고점 뒤 2024년까지 거래 없음)' : '')}
         ${stat('전세가율', c.ratio == null ? '-' : c.ratio.toFixed(0) + '%', c.gap == null ? '' : `투자금 ${eok(c.gap)}`)}
         ${stat('1년 매매 거래', `${c.n12}건`, turn == null ? (c.hh ? '' : '세대수를 알면 회전율 계산') : `회전율 ${turn.toFixed(1)}% (세대수 대비)`, spN)}
       </div>
@@ -10137,7 +10145,7 @@ const CxView = (() => {
     chart = new Chart($('cxChart'), { type: 'scatter', data: { datasets: sets.filter(d => d.data.length) },
       options: { responsive: true, maintainAspectRatio: false,
         scales: { x: { min: years ? Math.floor(minX * 4) / 4 : undefined, ticks: { callback: fmtX, stepSize: years === 1 ? .25 : 1 } }, y: { ticks: { callback: (v) => v + '억' } } },
-        plugins: { ckPeak: c.peak ? [{ y: c.peak.price / 10000, text: `전고점 ${U.price(c.peak.price)} · ${U.date(c.peak.d)}` }] : [], ckEnd: { unit: '억', dec: 2 },
+        plugins: { ckPeak: c.peak ? [{ y: c.peak.price / 10000, text: `전고점 ${U.price(c.peak.price)} · ${U.ptd(c.peak)}` }] : [], ckEnd: { unit: '억', dec: 2 },
           legend: { labels: { filter: (it) => !/직거래/.test(it.text) } },
           tooltip: { callbacks: { label: (it) => { const t = it.raw.t; return t ? `${it.dataset.label} ${U.date(t.d)} ${U.price(t.price)}${t.floor ? ` · ${t.floor}층` : ''}` : `${it.dataset.label} ${it.raw.y.toFixed(2)}억`; } } } } } });
   }
@@ -10173,7 +10181,7 @@ const CxView = (() => {
     if (!any) { outEl.innerHTML = '아직 단지 요약 파일이 없습니다. 자동 수집이 한 번 돌면 생깁니다. (Actions → 실거래가 자동 수집 → Run workflow)'; return; }
     const bb = hhBand(c.hh), res = [];
     for (const r of rows) {
-      const [code, key, g, year, hh, sale, saleD, rent, peak, n12] = r;
+      const [code, key, g, year, hh, sale, saleD, rent, peak, n12, recent] = r;     // recent = 최근 월평균 (예전 파일엔 없음)
       if (code === c.code && key === c.key) continue;
       const ratio = sale && rent ? rent / sale * 100 : null;
       let sc = 0;
@@ -10183,7 +10191,7 @@ const CxView = (() => {
       if (o.hh && bb != null) { if (!hh) { if (!o.unknownHH) continue; sc += .5; } else if (hhBand(hh) !== bb) continue; else sc += Math.abs(Math.log(hh / c.hh)) / Math.log(3); }
       if (o.ratio && baseRatio != null) { if (ratio == null) continue; const d = Math.abs(ratio - baseRatio); if (d > o.rp) continue; sc += d / o.rp; }
       if (!n12) sc += .3;                                       // 1년 거래가 없으면 살짝 뒤로
-      res.push({ code, key, g, year, hh, sale, saleD, ratio, drop: peak ? (sale / peak - 1) * 100 : null, n12, sc });
+      res.push({ code, key, g, year, hh, sale, saleD, ratio, drop: peak ? ((recent || sale) / peak - 1) * 100 : null, n12, sc });
     }
     res.sort((a, b) => a.sc - b.sc);
     const top = res.slice(0, n), regs = await Kit.regions();
@@ -10716,7 +10724,7 @@ const My = (() => {
       ask: q?.s != null && rl.sale ? (q.s / rl.sale.price - 1) * 100 : null,
       snChg: q?.sn != null && q.p?.sn ? (q.sn / q.p.sn - 1) * 100 : null,
       turn: q?.sn ? (rl.n90 || 0) / 3 / q.sn * 100 : null,
-      drop: s && peak ? (s / peak - 1) * 100 : null,
+      drop: (q?.s ?? Data.refPrice(rl)) && peak ? ((q?.s ?? Data.refPrice(rl)) / peak - 1) * 100 : null,   // 호가, 없으면 최근 월평균
       hh: parseInt(x.rec.households, 10) || rl.hh || null, buildYear: x.rec.buildYear || rl.buildYear || null };
     o.lead = typeof Land !== 'undefined' ? Land.leadOf(o) : null;
     return o;
@@ -11275,7 +11283,7 @@ const LandBoard = (() => {
     box.hidden = false;
     box.innerHTML = `<div class="bar"><strong>${esc(cell.n)} — S(대표) 단지 ${list.length}개</strong><span class="hint" style="margin:0">줄을 누르면 아래 카드에 자세히 나옵니다 · 칸에는 최근 실거래가 가장 높은 단지가 보입니다</span></div>
       <div class="tablewrap short"><table><thead><tr><th class="l">단지</th><th>평형</th><th>최근 실거래</th><th>거래일</th><th>층</th><th>전고점</th><th>전고 대비</th></tr></thead><tbody>${list.map(x => {
-        const p = x.sale, pk = x.peak, dr = p && pk ? (p.price / pk.price - 1) * 100 : null;
+        const p = x.sale, pk = x.peak, rv = Data.refPrice(x.rl), dr = rv && pk ? (rv / pk.price - 1) * 100 : null;   // 전고 대비 = 최근 월평균 기준
         return `<tr data-id="${esc(x.l.id)}"><td class="l"><b>${esc(x.l.name)}</b><small> ${esc(x.l.sgg || '')} ${esc(x.l.dong || '')}</small></td><td>${x.l.g}㎡<small>${pyeong(x.l.g)}</small></td>
           <td>${p ? eok(p.price) + '억' : '-'}</td><td>${p ? fmtDate(p.d) : '-'}</td><td>${p ? p.floor : '-'}</td><td>${pk ? eok(pk.price) + '억' : '-'}</td>
           <td class="${dr == null ? '' : U.cls(dr)}">${dr == null ? '-' : U.pct(dr)}</td></tr>`;
@@ -11433,15 +11441,16 @@ const Land = (() => {
   function info(l) {
     const p = price(l), rl = Real.get(l.id) || {}, tr = Tracking.has(l.id) ? Tracking.rec(l.id) : null;     // 시세트래킹에서 직접 고친 전고점·전저점이 있으면 그 값
     const peak = tr?.peakO ?? rl.peak?.price, trough = tr?.troughO ?? rl.trough?.price;
-    return { p, rl, peak, trough, drop: p && peak ? (p.v / peak - 1) * 100 : null, rise: p && trough ? (p.v / trough - 1) * 100 : null };
+    const dv = p ? (p.quoted ? p.v : (Data.refPrice(rl) ?? p.v)) : null;      // 하락률·상승률: 호가, 없으면 최근 월평균
+    return { p, rl, peak, trough, drop: dv && peak ? (dv / peak - 1) * 100 : null, rise: dv && trough ? (dv / trough - 1) * 100 : null };
   }
   function table(list) {
     $('ldTable').innerHTML = '<thead><tr><th>등급</th><th class="l">지역</th><th class="l">단지</th><th>평형</th><th>지금 가격</th><th>최근 실거래</th><th>전고점</th><th>전고 대비</th><th>전저점</th><th>전저 대비</th><th>12개월 실거래</th><th>세대수</th><th class="c">관리</th></tr></thead><tbody>' +
       list.map(l => { const x = info(l); return `<tr data-id="${U.esc(l.id)}"><td><select class="st" data-grade>${CONFIG.GRADES.map(g => `<option value="${g.k}" ${g.k === l.grade ? 'selected' : ''}>${g.k}</option>`).join('')}</select></td>` +
         `<td class="l">${U.esc(l.sgg)} ${U.esc(l.dong)}</td><td class="l"><b style="color:${grade(l.grade).color}">●</b> <a href="#" class="cxlink" data-cx="${U.esc(l.id)}">${U.esc(l.name)}</a></td><td>${l.g}㎡<small>${CONFIG.toPyeong(l.g)}평</small></td>` +
         `<td class="sale">${x.p ? U.price(x.p.v) + (x.p.quoted ? '' : ' <span class="star">실</span>') : '-'}</td><td>${x.rl.sale ? `${U.price(x.rl.sale.price)}<small>${U.date(x.rl.sale.d)}${Kit.badge(x.rl.sale.d)}</small>` : '-'}</td>` +
-        `<td>${x.peak ? `${U.price(x.peak)}<small>${x.rl.peak && x.rl.peak.price === x.peak ? U.date(x.rl.peak.d) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.drop)}">${U.pct(x.drop)}</td>` +
-        `<td>${x.trough ? `${U.price(x.trough)}<small>${x.rl.trough && x.rl.trough.price === x.trough ? U.date(x.rl.trough.d) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.rise)}">${U.pct(x.rise)}</td><td>${Kit.spark(x.rl.mon || [])}</td><td>${x.rl.hh ? x.rl.hh.toLocaleString() : '-'}</td>` +
+        `<td>${x.peak ? `${U.price(x.peak)}<small>${x.rl.peak && x.rl.peak.price === x.peak ? U.ptd(x.rl.peak) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.drop)}">${U.pct(x.drop)}</td>` +
+        `<td>${x.trough ? `${U.price(x.trough)}<small>${x.rl.trough && x.rl.trough.price === x.trough ? U.ptd(x.rl.trough) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.rise)}">${U.pct(x.rise)}</td><td>${Kit.spark(x.rl.mon || [])}</td><td>${x.rl.hh ? x.rl.hh.toLocaleString() : '-'}</td>` +
         `<td class="c"><button class="mini" data-track>${Tracking.has(l.id) ? '★' : '트래킹 담기'}</button> <button class="mini danger" data-del>빼기</button></td></tr>`; }).join('') + '</tbody>';
   }
   function excel() {
@@ -11496,7 +11505,7 @@ const Land = (() => {
       c(`<b style="color:${grade(l.grade).color}">●</b> ${U.esc(grade(l.grade).name)}`, U.esc(l.name), `${U.esc(l.sgg)} ${U.esc(l.dong)} · ${l.g}㎡(${CONFIG.toPyeong(l.g)}평)${x.rl.hh ? ` · ${x.rl.hh.toLocaleString()}세대` : ''}`),
       c('지금 가격', x.p ? U.price(x.p.v) : '-', x.p ? (x.p.quoted ? `적어 둔 호가 (${Kit.ymText(q.ym)})` : '최근 실거래 기준') : '', 'sale'),
       c('최근 실거래', x.rl.sale ? U.price(x.rl.sale.price) : '-', x.rl.sale ? `${U.date(x.rl.sale.d)} · ${x.rl.sale.floor}층 ${Kit.badge(x.rl.sale.d)}` : ''),
-      c('전고 대비', U.pct(x.drop), x.rl.peak ? `전고점 ${U.price(x.rl.peak.price)} (${U.date(x.rl.peak.d)})` : '', U.cls(x.drop)),
+      c('전고 대비', U.pct(x.drop), x.rl.peak ? `전고점 ${U.price(x.rl.peak.price)} (${U.ptd(x.rl.peak)})` : '', U.cls(x.drop)),
       c('12개월 실거래 흐름', Kit.spark(x.rl.mon || [], 130, 30), `최근 90일 매매 ${x.rl.n90 ?? 0}건 · <button class="mini" data-open="${U.esc(l.id)}">실거래 그래프</button>`),
     ].join('') + `<div style="grid-column:1/-1">${Loc.summary(l)}</div>`;      // 입지 메모(단지 비교에서 적은 값)도 함께
   }
@@ -12449,7 +12458,8 @@ const PriceMap = (() => {
   function rates(r) {
     const rl = r.rl || {}, rec = r.rec || {};
     const peak = rec.peakO ?? rl.peak?.price ?? null, trough = rec.troughO ?? rl.trough?.price ?? null;
-    return { drop: r.s != null && peak ? (r.s / peak - 1) * 100 : null, rise: r.s != null && trough ? (r.s / trough - 1) * 100 : null };
+    const v = r.sQ ? r.s : (Data.refPrice(rl) ?? r.s);                 // 호가, 없으면 최근 월평균
+    return { drop: v != null && peak ? (v / peak - 1) * 100 : null, rise: v != null && trough ? (v / trough - 1) * 100 : null };
   }
   function textOf(r, dup) {
     const mode = $('pmShow').value, nm = $('pmName').value;
@@ -12472,7 +12482,7 @@ const PriceMap = (() => {
       c('매매', r.s == null ? '-' : U.price(r.s), r.sQ ? `적어 둔 호가 (${Kit.ymText(r.q.ym)})` : (rl.sale ? `최근 실거래 ${U.date(rl.sale.d)}` : ''), 'sale'),
       c('전세', r.r == null ? '-' : U.price(r.r), r.rQ ? '적어 둔 호가' : (rl.rent ? `최근 실거래 ${U.date(rl.rent.d)}` : ''), 'rent'),
       c('전세가율 · 매-전', r.ratio == null ? '-' : r.ratio.toFixed(0) + '%', r.gap == null ? '' : '투자금 ' + U.price(r.gap)),
-      c('전고 대비', U.pct(r.drop), rl.peak ? `전고점 ${U.price(rl.peak.price)} (${U.date(rl.peak.d)})` : '', U.cls(r.drop)),
+      c('전고 대비', U.pct(r.drop), rl.peak ? `전고점 ${U.price(rl.peak.price)} (${U.ptd(rl.peak)})${rl.warn ? ' ⚠' : ''}` : '', U.cls(r.drop)),
     ].join('') + `<div style="grid-column:1/-1">${typeof Loc !== 'undefined' ? Loc.summary(r) : ''}</div>`;
   }
 
@@ -13022,7 +13032,7 @@ const Eval = (() => {
     { k: 'hh', kind: 'auto', scope: 'local', label: '세대수', auto: (a) => (a.hh ? a.hh.toLocaleString() + '세대' : '-') },
     { k: 'supply', kind: 'input', scope: 'local', label: '소속 구/군 최근 입주 물량 (세대)', ph: '직접 입력 (공공 입주 자료 연결 전)' },
     { group: '💰 가격', scope: 'local' },
-    { k: 'peak', kind: 'auto', scope: 'local', label: '전고점 (2020년~ 실거래 최고가)', auto: (a) => (a.peak ? `${U.price(a.peak.price)} <small>${U.date(a.peak.d)}</small>` : '-') },
+    { k: 'peak', kind: 'auto', scope: 'local', label: '전고점 (2021~2022 월평균 최고)', auto: (a) => (a.peak ? `${U.price(a.peak.price)} <small>${U.ptd(a.peak)}</small>` : '-') },
     { k: 'cur', kind: 'price', scope: 'local', label: '현재가격 (직접 입력, 억)' },
     { k: 'drop', kind: 'auto', scope: 'local', label: '현재가 기준 전고점 대비', auto: (a, _t, cur) => (a.peak && cur ? `<b class="${U.cls(((cur / a.peak.price) - 1) * 100)}">${U.pct((cur / a.peak.price - 1) * 100)}</b>` : '<small>현재가를 적으면 계산</small>') },
   ];
@@ -14260,7 +14270,7 @@ const Yard = (() => {
       const lo = s != null ? bandLo(s, st) : null;
       return { ...r, v, p, rl, s, rr, gap: s != null && rr != null ? s - rr : null, chg: s != null && p?.s != null ? s - p.s : null,
         lo, plo: p?.s != null ? bandLo(p.s, st) : null, isFirst: lo != null && pk[lo]?.id === r.id, fresh: !v && now - (cx[r.cid]?.t || 0) < NEW_DAYS * 864e5,
-        drop: base && peak ? (base / peak - 1) * 100 : null, rise: base && trough ? (base / trough - 1) * 100 : null, by: rl.buildYear || cx[r.cid]?.by || null, hh: rl.hh || cx[r.cid]?.hh || null, manual: !!cx[r.cid]?.manual };
+        drop: (s ?? Data.refPrice(rl)) && peak ? ((s ?? Data.refPrice(rl)) / peak - 1) * 100 : null, rise: (s ?? Data.refPrice(rl)) && trough ? ((s ?? Data.refPrice(rl)) / trough - 1) * 100 : null, by: rl.buildYear || cx[r.cid]?.by || null, hh: rl.hh || cx[r.cid]?.hh || null, manual: !!cx[r.cid]?.manual };
     });
     const total = rows.length;
     if (ui.onlyPick) rows = rows.filter(r => picked(r.id));
@@ -15472,7 +15482,7 @@ const Start = (() => {
     const pc = focusPc(cx), c = pc && cx.cls[pc], last = c && c.last;
     const bd = (lands.has(cx.id) ? '<b class="lk-bd land">랜드마크</b>' : tracked.has(cx.id) ? '<b class="lk-bd mine" title="시세트래킹 단지">★</b>' : '');
     return { id: cx.id, name: (cx.alias || '').split(',')[0].trim() || cx.name, year: cx.year, hh: cx.hh,
-      py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: last && c.peak ? (last.price / c.peak.price - 1) * 100 : null,
+      py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: c && c.peak && Data.refPrice(c) ? (Data.refPrice(c) / c.peak.price - 1) * 100 : null,
       emph: isEmph(cx), on: !!(OL.cx && OL.cx.id === cx.id), badges: bd };
   }
   function place(cx) {
@@ -15590,28 +15600,28 @@ const Start = (() => {
     } else { t.style.left = ''; t.style.top = ''; }
   }
   function viewA(cx, pc) {
-    const c = cx.cls[pc] || cx.cls[cx.main], last = c.last, ref = last ? last.price : null;
-    const drop = ref && c.peak ? (ref / c.peak.price - 1) * 100 : null, rise = ref && c.trough ? (ref / c.trough.price - 1) * 100 : null;
+    const c = cx.cls[pc] || cx.cls[cx.main], last = c.last, ref = last ? last.price : null, rv = Data.refPrice(c);     // 하락률·상승률 = 최근 월평균 기준
+    const drop = rv && c.peak ? (rv / c.peak.price - 1) * 100 : null, rise = rv && c.trough ? (rv / c.trough.price - 1) * 100 : null;
     const rent = c.rentLast, ratio = ref && rent ? rent.price / ref * 100 : null, gap = ref && rent ? ref - rent.price : null;
     const tabs = cx.pcs.length > 1 ? `<div class="cxt-t"><button data-a="prev" title="이전 평형 (←)">◀</button>${cx.pcs.map(p => `<button data-pc="${p}" class="${p === c.pc ? 'on' : ''}">${PYN[p]}</button>`).join('')}<button data-a="next" title="다음 평형 (→)">▶</button></div>` : '';
     return `${tabs}<div class="cxt-a"><div class="cxt-g">전용 ${c.g}㎡ (${CONFIG.toPyeong(c.g)}평)</div>
       <div><span>매매</span><b>${eok(last && last.price)}</b><small>${last ? ym(last.d) + ' 실거래' : ''}</small></div>
       <div><span>전세</span><b class="rent">${eok(rent && rent.price)}</b><small>${rent ? ym(rent.d) + ' 실거래' : ''}</small></div>
-      <div><span>전고점</span><b>${eok(c.peak && c.peak.price)}</b><small>${c.peak ? ym(c.peak.d) : ''}</small><em class="${U.cls(drop)}">${drop == null ? '' : `지금 ${pct(drop)} ▼`}</em></div>
-      <div><span>전저점</span>${c.trough ? `<b>${eok(c.trough.price)}</b><small>${ym(c.trough.d)}</small><em class="${U.cls(rise)}">지금 ${pct(rise)} ▲</em>` : c.peak ? '<b class="hot">🔥 신고가 중</b>' : '<b>-</b>'}</div>
+      <div><span>전고점</span><b>${eok(c.peak && c.peak.price)}</b><small>${c.peak ? U.ptd(c.peak) : '기간 내 거래 없음'}</small><em class="${U.cls(drop)}">${drop == null ? '' : `지금 ${pct(drop)} ${drop > 0 ? '▲' : '▼'}`}</em>${c.warn || c.hot ? `<small>${U.ptMark(c)}</small>` : ''}</div>
+      <div><span>전저점</span>${c.trough ? `<b>${eok(c.trough.price)}</b><small>${U.ptd(c.trough)}</small><em class="${U.cls(rise)}">지금 ${pct(rise)} ▲</em>` : '<b>-</b>'}</div>
       <div><span>전세가율</span><b>${ratio == null ? '-' : ratio.toFixed(0) + '%'}</b>${gap != null ? `<small>갭 ${eok(gap)}</small>` : ''}</div></div>`;
   }
   function tableB(cx) {
     const cell = (t, ref, sign) => {
       if (!t) return '<td>-</td><td></td>';
       const r = ref ? (ref / t.price - 1) * 100 : null;
-      return `<td>${eok(t.price)}<small>${ym(t.d)}</small></td><td class="${U.cls(r)}">${pct(r)}${sign}</td>`;
+      return `<td>${eok(t.price)}<small>${U.ptd(t)}</small></td><td class="${U.cls(r)}">${pct(r)}${sign}</td>`;
     };
     const head = '<tr><th class="l">평형</th><th>최근 매매</th><th>전고점</th><th>대비</th><th>전저점</th><th>대비</th></tr>';
     const rows = cx.pcs.map(pc => {
-      const c = cx.cls[pc], ref = c.last && c.last.price;
-      const tr = c.trough ? cell(c.trough, ref, '▲') : c.peak ? '<td colspan="2" class="hot">🔥 신고가 중</td>' : '<td>-</td><td></td>';
-      return `<tr class="${pc === cx.main ? 'main' : ''}${st.pys.includes(pc) ? ' sel' : ''}"><td class="l"><b>${PYN[pc]}</b><small>${c.g}㎡</small></td><td>${eok(ref)}${c.last ? `<small>${ym(c.last.d)}</small>` : ''}</td>${cell(c.peak, ref, '▼')}${tr}</tr>`;
+      const c = cx.cls[pc], ref = Data.refPrice(c);     // 대비 % = 최근 월평균 기준
+      const tr = c.trough ? cell(c.trough, ref, '▲') : '<td>-</td><td></td>';
+      return `<tr class="${pc === cx.main ? 'main' : ''}${st.pys.includes(pc) ? ' sel' : ''}"><td class="l"><b>${PYN[pc]}</b><small>${c.g}㎡</small></td><td>${eok(c.last && c.last.price)}${c.last ? `<small>${ym(c.last.d)}</small>` : ''}</td>${cell(c.peak, ref, '▼')}${tr}</tr>`;
     }).join('');
     const m = cx.cls[focusPc(cx)] || cx.cls[cx.main], rr = m && m.rentLast, ratio = m && m.last && rr ? rr.price / m.last.price * 100 : null;
     return `<table class="cxt-tb">${head}${rows}</table>${m ? `<div class="cxt-r">전세(${PYN[m.pc]}) ${eok(rr && rr.price)}${rr ? ` (${ym(rr.d)})` : ''} · 전세가율 ${ratio == null ? '-' : ratio.toFixed(0) + '%'}</div>` : ''}`;
@@ -17447,10 +17457,10 @@ const OnePage = (() => {
       return s < 0 ? { e, v: vals[e] } : { e, s, v: vals[e], v0: vals[s], pct: (vals[e] / vals[s] - 1) * 100, diff: vals[e] - vals[s] };
     };
     const cs = change(sv), cr = change(rv);
-    const all2020 = sale.filter(t => t.d >= CONFIG.PEAK_FROM), pk = Data.peakTrough(all2020).peak, last = sale[sale.length - 1] || null;
+    const all2020 = sale.filter(t => t.d >= CONFIG.PEAK_FROM), pt = Data.peakTrough(all2020), pk = pt.peak, last = sale[sale.length - 1] || null;   // 전고점 = 2021~2022 월평균 최고
     const cnt = (arr, a, b) => arr.slice(a, b).reduce((s, x) => s + x.length, 0), n = months.length;
     return { months, sv, rv, sn: sl.map(a => a.length), rn: rl.map(a => a.length), cs, cr, peak: pk, last,
-      newHigh: !!(pk && Math.floor(pk.d / 100) === endYm), fromPeak: last && pk ? (last.price / pk.price - 1) * 100 : null,
+      newHigh: pt.hot, warn: pt.warn, fromPeak: pt.recent && pk ? (pt.recent.price / pk.price - 1) * 100 : null,       // 최근 월평균 ÷ 전고점
       c3: cnt(sl, n - 3, n), p3: cnt(sl, n - 6, n - 3), rc3: cnt(rl, n - 3, n), rp3: cnt(rl, n - 6, n - 3) };
   }
 
@@ -17547,8 +17557,8 @@ const OnePage = (() => {
       const s = c.cs, r = c.cr;
       if (s && s.pct != null) out.sum.push(`${lm.name} 34평 매매 6개월(${ymDot(c.months[s.s])}~${ymDot(c.months[s.e])}) ${pct1(s.pct)}(${s.diff > 0 ? '+' : ''}${eok(s.diff)})${r && r.pct != null ? `, 전세 ${pct1(r.pct)}` : ''}.`);
       else if (s) out.sum.push(`${lm.name} 34평 ${ymDot(c.months[s.e])} 매매 평균 ${eok(s.v)} (6개월 전 비교 자료 없음).`);
-      if (c.newHigh) out.sum.push('최근 랜드마크 매매가 신고가를 갱신했습니다.');
-      else if (c.fromPeak != null) out.sum.push(`최근 매매가는 2020년 이후 전고점 대비 ${pct1(c.fromPeak)}.`);
+      if (c.newHigh) out.sum.push(`최근 랜드마크 매매 월평균이 2021~2022년 전고점을 넘었습니다(${pct1(c.fromPeak)}).`);
+      else if (c.fromPeak != null) out.sum.push(`최근 매매 월평균은 2021~2022년 전고점 대비 ${pct1(c.fromPeak)}.`);
       if (c.c3 || c.p3) out.sum.push(`랜드마크 34평 매매 거래 최근 3개월 ${c.c3}건 (직전 3개월 ${c.p3}건), 전세 ${c.rc3}건 (직전 ${c.rp3}건).`);
     } else if (lm) out.sum.push(`${lm.name} 34평 실거래가 없어 가격 흐름을 계산하지 못했습니다.`);
     else out.sum.push('이 지역에 등록한 랜드마크가 없습니다.');
@@ -17661,7 +17671,7 @@ const OnePage = (() => {
     const chg = (k, v) => (v && v.pct != null ? `${k} <b class="${U.cls(v.pct)}">${pct1(v.pct)}</b> <small>(${v.diff > 0 ? '+' : ''}${eok(v.diff)})</small>` : '');
     return `<div class="op-info">${line('매매', s, c.sn)}${line('전세', r, c.rn)}` +
       `<div class="op-ch">${p ? `<span>${p} (6개월)</span> ` : ''}${[chg('매매', s), chg('전세', r)].filter(Boolean).join(' / ') || '<small>6개월 전 비교 자료 없음</small>'}</div>` +
-      `<div class="op-sub">${c.newHigh ? '🔺 최근 매매 신고가 갱신 · ' : c.fromPeak != null ? `전고점(${eok(c.peak.price)}, ${U.date(c.peak.d)}) 대비 ${pct1(c.fromPeak)} · ` : ''}거래 최근 3개월 매매 ${c.c3}건(직전 ${c.p3}건) · 전세 ${c.rc3}건(직전 ${c.rp3}건)</div></div>`;
+      `<div class="op-sub">${c.newHigh ? `🔥 전고점 돌파 ${pct1(c.fromPeak)} · ` : c.fromPeak != null ? `전고점(${eok(c.peak.price)}, ${U.ptd(c.peak)}) 대비 ${pct1(c.fromPeak)} · ` : ''}거래 최근 3개월 매매 ${c.c3}건(직전 ${c.p3}건) · 전세 ${c.rc3}건(직전 ${c.rp3}건)</div></div>`;
   }
   const imgSlot = (k, title) => `<div class="op-slot${imgs[k] ? ' has' : ''}${activeSlot === k ? ' act' : ''}" data-slot="${k}" tabindex="0" title="클릭한 뒤 Ctrl+V 로 붙여넣기 · 사진을 끌어 놓기 · 두 번 눌러 파일 고르기">` +
     (imgs[k] ? `<img src="${imgs[k].data}" alt="${esc(title)}"><button class="mini op-x" data-delimg="${k}" title="사진 지우기">✕</button>` : `<div class="op-ph"><b>${esc(title)}</b><span>여기를 한 번 누르고 <kbd>Ctrl</kbd>+<kbd>V</kbd><br>(사진을 끌어 놓거나, 두 번 눌러 파일 고르기)</span></div>`) + '</div>';
@@ -17780,7 +17790,7 @@ const OnePage = (() => {
         if (ch) ln(`6개월 (${ymDot(c.months[ch.s])}~${ymDot(c.months[ch.e])})`, { color: GR });
         if (s && s.pct != null) ln(`매매 ${pct1(s.pct)} (${s.diff > 0 ? '+' : ''}${eok(s.diff)})`, { color: s.pct >= 0 ? 'C00000' : '1F4E9E', bold: true });
         if (r && r.pct != null) ln(`전세 ${pct1(r.pct)} (${r.diff > 0 ? '+' : ''}${eok(r.diff)})`, { color: r.pct >= 0 ? 'C00000' : '1F4E9E', bold: true });
-        ln(c.newHigh ? '최근 매매 신고가 갱신' : c.fromPeak != null ? `전고점 대비 ${pct1(c.fromPeak)}` : '', { fontSize: 9, color: GR });
+        ln(c.newHigh ? `전고점 돌파 ${pct1(c.fromPeak)}` : c.fromPeak != null ? `전고점 대비 ${pct1(c.fromPeak)}` : '', { fontSize: 9, color: GR });
         ln(`거래 최근 3개월 매매 ${c.c3}건 (직전 ${c.p3}건) · 전세 ${c.rc3}건 (직전 ${c.rp3}건)`, { fontSize: 9, color: GR });
         slide.addText(runs, { x: AX + 0.1, y: AY + 4.1, w: AW - 0.2, h: 1.8, fontFace: F, valign: 'top', margin: 0.03 });
       } else slide.addText(m.lm ? '34평형(전용 84㎡형) 실거래가 없어 그래프를 그리지 못했습니다.' : '이 지역에 등록한 랜드마크가 없습니다.', { x: AX + 0.1, y: AY + 1.5, w: AW - 0.2, h: 1, fontFace: F, fontSize: 11, color: GR, align: 'center' });
@@ -21044,7 +21054,8 @@ const AtlasUI = (() => {
     const rl = typeof Real !== 'undefined' ? Real.get(l.id) : null; if (!rl) return null;
     const q = Kit.quote(l), T = TR(), tr = T && T.has(l.id) ? T.rec(l.id) : null;
     const v = q && q.s != null ? q.s : (rl.sale ? rl.sale.price : null), peak = tr && tr.peakO != null ? tr.peakO : (rl.peak ? rl.peak.price : null);
-    return { id: l.id, name: l.name, sgg: l.sgg || '', g: l.g, v, quoted: !!(q && q.s != null), peak, drop: v && peak ? (v / peak - 1) * 100 : null };
+    const dv = q && q.s != null ? q.s : Data.refPrice(rl);          // 하락률: 내 호가, 없으면 최근 월평균
+    return { id: l.id, name: l.name, sgg: l.sgg || '', g: l.g, v, quoted: !!(q && q.s != null), peak, drop: dv && peak ? (dv / peak - 1) * 100 : null };
   }
   function landState() {
     const all = lmList(); if (!all.length) return { none: 1 };
@@ -21538,7 +21549,8 @@ const AtlasUI = (() => {
   }
 
   /* ── ②③④ 지역 분석: 신고가 경신 · 전고점 회복률 · 전저점 대비 상승률 분포 ──
-     기준은 대시보드 전체와 같아요: 전고점 = 2020년 이후 가장 비싼 거래, 전저점 = 전고점 뒤 가장 싼 거래 (직거래 제외, 전용면적 평형 그룹별) */
+     회복률·상승률은 대시보드 전체와 같은 기준(Data.peakTrough: 2021~2022 월평균 전고점, ~2024 전저점, 최근 월평균)을 써요.
+     신고가 경신 카드만 '거래 1건'이 2020년 이후 최고가를 넘었는지를 봐요 (직거래 제외, 전용면적 평형 그룹별) */
   const rgCache = new Map();
   function rgSeries(code, g) {
     const k = code + '|' + g;
@@ -21554,7 +21566,7 @@ const AtlasUI = (() => {
     })().catch(e => { rgCache.delete(k); throw e; }));
     return rgCache.get(k);
   }
-  const RCL = ['전고점 이상 (신고가 중)', '전고점의 95~100%', '전고점의 90~95%', '전고점의 80~90%', '전고점의 80% 미만'], RSL = ['0~10%', '10~20%', '20~30%', '30~50%', '50% 이상', '전저점 없음 (신고가 중)'];
+  const RCL = ['전고점 이상 (돌파)', '전고점의 95~100%', '전고점의 90~95%', '전고점의 80~90%', '전고점의 80% 미만'], RSL = ['0~10%', '10~20%', '20~30%', '30~50%', '50% 이상', '전저점 없음 (기간 내 거래 없음)'];
   async function rgRun() {
     const r = RG(); if (!r.code || rgBusy) return; rgBusy = true; rgMsg = ''; renderToday();
     try {
@@ -21562,9 +21574,11 @@ const AtlasUI = (() => {
       const hi = [], rcL = [[], [], [], [], []], rsL = [[], [], [], [], [], []], ups = []; let few = 0, old = 0;
       for (const s of ser) {
         if (s.t.length < 3) { few++; continue; }
-        const arr = s.t.map(x => ({ d: x[0], price: x[1], floor: x[2] })), last = arr[arr.length - 1], pt = Data.peakTrough(arr), pk = pt.peak, tr = pt.trough;
-        if (pk && pk.d >= cut) { let pv = 0; for (const x of arr) if (x.d < pk.d && x.price > pv) pv = x.price; if (pv && pk.price > pv) hi.push([s.k, s.g, pk.price, pv, pk.d, pk.floor]); }
-        if (!pk || last.d < yAgo) { old++; continue; }                          // 최근 1년 거래가 없으면 지금 위치를 말하기 어려워 뺌
+        const arr = s.t.map(x => ({ d: x[0], price: x[1], floor: x[2] })), lastT = arr[arr.length - 1], pt = Data.peakTrough(arr), pk = pt.peak, tr = pt.trough;
+        let top = null; for (const x of arr) if (!top || x.price >= top.price) top = x;          // 신고가 경신 = 거래 1건 기준 (2020년 이후 최고가)
+        if (top && top.d >= cut) { let pv = 0; for (const x of arr) if (x.d < top.d && x.price > pv) pv = x.price; if (pv && top.price > pv) hi.push([s.k, s.g, top.price, pv, top.d, top.floor]); }
+        if (!pk || lastT.d < yAgo) { old++; continue; }                         // 최근 1년 거래가 없거나 2021~2022 거래가 없으면 뺌
+        const last = { d: lastT.d, price: pt.recent.price };                    // 회복률·상승률 = 최근 월평균 기준
         const ratio = last.price / pk.price, bi = ratio >= 1 ? 0 : ratio >= 0.95 ? 1 : ratio >= 0.9 ? 2 : ratio >= 0.8 ? 3 : 4;
         rcL[bi].push([s.k, s.g, last.price, pk.price, (ratio - 1) * 100, last.d]);
         if (!tr) rsL[5].push([s.k, s.g, last.price, 0, null, last.d]);
@@ -21599,17 +21613,17 @@ const AtlasUI = (() => {
     if (!tot) return '<p class="aui-fn">최근 1년 안에 거래가 있고 거래가 3건 이상인 단지·평형이 없어요.</p>';
     const rec = b[0] + b[1], pct = Math.round(rec / tot * 100);
     return `<div class="aui-rcg">${ring(86, pct, 9, pct + '%')}<p class="aui-qst"><b>${tot}곳</b> 중 <b>${rec}곳</b>이<br>전고점의 95% 이상으로<br>회복했어요</p></div>` +
-      hbars(b.map((n, i) => [RCL[i], n, 'rc:' + i]), 'data-rgb') + `<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 최근 거래가 ÷ 전고점(2020년 이후 최고가) 기준 · 최근 1년 거래 없는 ${c.rc.old}곳, 거래 3건 미만 ${c.rc.few}곳은 뺐어요.</small>`;
+      hbars(b.map((n, i) => [RCL[i], n, 'rc:' + i]), 'data-rgb') + `<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 최근 월평균 ÷ 전고점(2021~2022 월평균 최고) 기준 · 최근 1년 거래가 없거나 2021~2022 거래가 없는 ${c.rc.old}곳, 거래 3건 미만 ${c.rc.few}곳은 뺐어요.</small>`;
   });
   const rsCard = () => rgCard('aui-rrs', '전저점 대비 상승률 분포', '지역과 평형을 정하면, 단지들이 바닥(전저점)에서 얼마나 올랐는지 구간별로 보여 드려요.', (c) => {
     const b = c.rs.b, tot = b.reduce((a, x) => a + x, 0);
     if (!tot) return '<p class="aui-fn">최근 1년 안에 거래가 있고 거래가 3건 이상인 단지·평형이 없어요.</p>';
     return `<p class="aui-qst"><b>${tot}곳</b>${c.rs.med != null ? `<br><span class="aui-sm">전저점이 있는 ${tot - b[5]}곳의 중간값 +${c.rs.med.toFixed(1)}%</span>` : ''}</p>` + hbars(b.map((n, i) => [RSL[i], n, 'rs:' + i]), 'data-rgb') +
-      '<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 전저점 = 전고점 뒤 가장 싼 거래 · 최근 거래가 기준이에요.</small>';
+      '<small class="aui-fn">막대를 누르면 단지 목록이 열려요. 전저점 = 전고점 뒤~2024년 월평균 바닥 · 최근 월평균 기준이에요.</small>';
   });
   function openBucket(kind, i) {
     const c = lsGet(RKEY, null), r = RG(); if (!c) return; const D = kind === 'rc' ? c.rc : c.rs, L = (D.l && D.l[i]) || [], nm = (kind === 'rc' ? RCL : RSL)[i], tot = D.b[i];
-    const rows = L.map((x, j) => crow('b', j, 'data-rgx', x, kind === 'rc' ? `최근 ${eok(x[2])} / 전고점 ${eok(x[3])} (${sgn(x[4])})` : (x[4] == null ? `최근 ${eok(x[2])} · 신고가 중` : `최근 ${eok(x[2])} / 전저점 ${eok(x[3])} (${sgn(x[4])})`))).join('');
+    const rows = L.map((x, j) => crow('b', j, 'data-rgx', x, kind === 'rc' ? `최근 ${eok(x[2])} / 전고점 ${eok(x[3])} (${sgn(x[4])})` : (x[4] == null ? `최근 ${eok(x[2])} · 전저점 없음` : `최근 ${eok(x[2])} / 전저점 ${eok(x[3])} (${sgn(x[4])})`))).join('');
     showSheet(`<div class="aui-ph"><b>${esc(nm)} · ${tot}곳</b><button type="button" data-close aria-label="닫기">${ic('x', 20)}</button></div><p class="aui-fn">${esc(regNames.get(r.code) || '')} · ${r.g === 'all' ? '평형 전체' : r.g + '㎡'}${tot > L.length ? ` · 위쪽 ${L.length}곳만 보여요` : ''}</p>` +
       `<div class="aui-qrs">${rows || '<p class="aui-none">없어요.</p>'}</div><div class="aui-foot"><button type="button" data-close>닫기</button></div>`);
     $('auiPBody').onclick = (e) => { const x = e.target.closest('[data-rgx]'); if (x && L[+x.dataset.rgx]) { const k = L[+x.dataset.rgx][0]; closeSheet(); openCx(r.code, k); } };
@@ -22132,7 +22146,7 @@ const App = (() => {
     initTheme();
     await gate();
     if (typeof RegFix !== 'undefined') { try { await RegFix.run(); } catch (e) { console.error(e); } }   // 행정구역 개편으로 바뀐 코드 → 내 기록에 반영
-    if (!Store.get('apt.troughRule.v2', 0)) { Store.set('apt.troughRule.v2', 1); setTimeout(() => U.toast('전저점 기준이 바뀌었습니다: 2020년 이후 최저가 → 전고점 이후 최저가(하락장 바닥). 모든 탭에 적용됩니다.'), 4500); }
+    if (!Store.get('apt.peakRule.v3', 0)) { Store.set('apt.peakRule.v3', 1); Store.set('apt.troughRule.v2', 1); setTimeout(() => U.toast('전고점·전저점 기준이 바뀌었습니다: 같은 평형의 월평균으로 전고점(2021~2022 최고 달)·전저점(~2024 바닥 달)을 찾고, 하락률은 최근 월평균 기준입니다.'), 4500); }
     document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
     $('mapClose').onclick = closeMap;
     $('mapModal').onclick = (e) => { if (e.target.id === 'mapModal') closeMap(); };

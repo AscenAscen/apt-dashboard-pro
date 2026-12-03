@@ -398,7 +398,7 @@ const Yard = (() => {
       const lo = s != null ? bandLo(s, st) : null;
       return { ...r, v, p, rl, s, rr, gap: s != null && rr != null ? s - rr : null, chg: s != null && p?.s != null ? s - p.s : null,
         lo, plo: p?.s != null ? bandLo(p.s, st) : null, isFirst: lo != null && pk[lo]?.id === r.id, fresh: !v && now - (cx[r.cid]?.t || 0) < NEW_DAYS * 864e5,
-        drop: base && peak ? (base / peak - 1) * 100 : null, rise: base && trough ? (base / trough - 1) * 100 : null, by: rl.buildYear || cx[r.cid]?.by || null, hh: rl.hh || cx[r.cid]?.hh || null, manual: !!cx[r.cid]?.manual };
+        drop: (s ?? Data.refPrice(rl)) && peak ? ((s ?? Data.refPrice(rl)) / peak - 1) * 100 : null, rise: (s ?? Data.refPrice(rl)) && trough ? ((s ?? Data.refPrice(rl)) / trough - 1) * 100 : null, by: rl.buildYear || cx[r.cid]?.by || null, hh: rl.hh || cx[r.cid]?.hh || null, manual: !!cx[r.cid]?.manual };
     });
     const total = rows.length;
     if (ui.onlyPick) rows = rows.filter(r => picked(r.id));

@@ -47,7 +47,7 @@ const CxView = (() => {
     const hh = hhMan || (kp.m[q.key] ? kp.m[q.key][0] : null);
     const S = sale.filter(t => t.g === g).sort((a, b) => a.d - b.d), R = rent.filter(t => t.g === g).sort((a, b) => a.d - b.d);
     const real = S.filter(t => !t.direct), last = real[real.length - 1] || null, lastR = R[R.length - 1] || null;
-    const { peak, trough } = Data.peakTrough(real);
+    const pt = Data.peakTrough(real), { peak, trough } = pt;
     const d12 = +new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
     const n12 = S.filter(t => t.d >= d12).length;
     const qs = rec ? rec.quotes || {} : {}, ms = Object.keys(qs).map(Number).sort((a, b) => b - a);
@@ -56,7 +56,7 @@ const CxView = (() => {
     const land = Store.get('apt.land.v1', {});
     return { ...q, id: gid, g, sido: reg[1] || '', sgg: reg[2] || '', year: idx.c[q.key] || null, hh, hhAuto: !hhMan && !!hh, vl: Data.vlRat(kp, q.key), rec, areas,
       S, R, last, lastR, peak, trough, n12, qs, ms, qS, qR, nowS, nowR, land: !!land[gid] || Object.keys(land).some(k => k.startsWith(`${q.code}|${q.key}#`)),
-      ratio: nowS && nowR ? nowR / nowS * 100 : null, gap: nowS && nowR ? nowS - nowR : null, drop: peak && nowS ? (nowS / peak.price - 1) * 100 : null };
+      ratio: nowS && nowR ? nowR / nowS * 100 : null, gap: nowS && nowR ? nowS - nowR : null, pt, drop: peak && (qS ? qs[qS].s : pt.recent?.price) ? ((qS ? qs[qS].s : pt.recent.price) / peak.price - 1) * 100 : null };   // 호가, 없으면 최근 월평균
   }
 
   /* ── 화면 ── */
@@ -80,8 +80,8 @@ const CxView = (() => {
         ${stat('최근 매매 실거래', eok(c.last?.price), c.last ? U.date(c.last.d) + (c.last.floor ? ` · ${c.last.floor}층` : '') : '', spS)}
         ${stat('최근 전세 실거래', eok(c.lastR?.price), c.lastR ? U.date(c.lastR.d) : '')}
         ${stat('내 최신 호가', c.qS ? eok(c.qs[c.qS].s) : '-', c.qS ? Tracking.ymLabel(c.qS) + (c.qR ? ` · 전세 ${eok(c.qs[c.qR].r)}` : '') : c.rec ? '아직 안 적음' : '시세트래킹에 담으면 적을 수 있어요')}
-        ${stat('전고점 (2020년~)', eok(c.peak?.price), c.peak ? U.date(c.peak.d) : '')}
-        ${stat('전고점 대비', `<span class="${U.cls(c.drop)}">${pct(c.drop, 1)}</span>`, c.trough ? `전저점 ${eok(c.trough.price)} (${U.date(c.trough.d)})` : c.peak ? '🔥 신고가 중 (전고점 뒤 더 싼 거래 없음)' : '')}
+        ${stat('전고점 (21~22 월평균)', eok(c.peak?.price), (c.peak ? U.ptdn(c.peak) : '기간 내 거래 없음') + (c.pt.warn || c.pt.hot ? ` ${U.ptMark(c.pt)}` : ''))}
+        ${stat('전고점 대비', `<span class="${U.cls(c.drop)}">${pct(c.drop, 1)}</span>`, c.trough ? `전저점 ${eok(c.trough.price)} (${U.ptd(c.trough)})` : c.peak ? '전저점 없음 (전고점 뒤 2024년까지 거래 없음)' : '')}
         ${stat('전세가율', c.ratio == null ? '-' : c.ratio.toFixed(0) + '%', c.gap == null ? '' : `투자금 ${eok(c.gap)}`)}
         ${stat('1년 매매 거래', `${c.n12}건`, turn == null ? (c.hh ? '' : '세대수를 알면 회전율 계산') : `회전율 ${turn.toFixed(1)}% (세대수 대비)`, spN)}
       </div>
@@ -115,7 +115,7 @@ const CxView = (() => {
     chart = new Chart($('cxChart'), { type: 'scatter', data: { datasets: sets.filter(d => d.data.length) },
       options: { responsive: true, maintainAspectRatio: false,
         scales: { x: { min: years ? Math.floor(minX * 4) / 4 : undefined, ticks: { callback: fmtX, stepSize: years === 1 ? .25 : 1 } }, y: { ticks: { callback: (v) => v + '억' } } },
-        plugins: { ckPeak: c.peak ? [{ y: c.peak.price / 10000, text: `전고점 ${U.price(c.peak.price)} · ${U.date(c.peak.d)}` }] : [], ckEnd: { unit: '억', dec: 2 },
+        plugins: { ckPeak: c.peak ? [{ y: c.peak.price / 10000, text: `전고점 ${U.price(c.peak.price)} · ${U.ptd(c.peak)}` }] : [], ckEnd: { unit: '억', dec: 2 },
           legend: { labels: { filter: (it) => !/직거래/.test(it.text) } },
           tooltip: { callbacks: { label: (it) => { const t = it.raw.t; return t ? `${it.dataset.label} ${U.date(t.d)} ${U.price(t.price)}${t.floor ? ` · ${t.floor}층` : ''}` : `${it.dataset.label} ${it.raw.y.toFixed(2)}억`; } } } } } });
   }
@@ -151,7 +151,7 @@ const CxView = (() => {
     if (!any) { outEl.innerHTML = '아직 단지 요약 파일이 없습니다. 자동 수집이 한 번 돌면 생깁니다. (Actions → 실거래가 자동 수집 → Run workflow)'; return; }
     const bb = hhBand(c.hh), res = [];
     for (const r of rows) {
-      const [code, key, g, year, hh, sale, saleD, rent, peak, n12] = r;
+      const [code, key, g, year, hh, sale, saleD, rent, peak, n12, recent] = r;     // recent = 최근 월평균 (예전 파일엔 없음)
       if (code === c.code && key === c.key) continue;
       const ratio = sale && rent ? rent / sale * 100 : null;
       let sc = 0;
@@ -161,7 +161,7 @@ const CxView = (() => {
       if (o.hh && bb != null) { if (!hh) { if (!o.unknownHH) continue; sc += .5; } else if (hhBand(hh) !== bb) continue; else sc += Math.abs(Math.log(hh / c.hh)) / Math.log(3); }
       if (o.ratio && baseRatio != null) { if (ratio == null) continue; const d = Math.abs(ratio - baseRatio); if (d > o.rp) continue; sc += d / o.rp; }
       if (!n12) sc += .3;                                       // 1년 거래가 없으면 살짝 뒤로
-      res.push({ code, key, g, year, hh, sale, saleD, ratio, drop: peak ? (sale / peak - 1) * 100 : null, n12, sc });
+      res.push({ code, key, g, year, hh, sale, saleD, ratio, drop: peak ? ((recent || sale) / peak - 1) * 100 : null, n12, sc });
     }
     res.sort((a, b) => a.sc - b.sc);
     const top = res.slice(0, n), regs = await Kit.regions();
