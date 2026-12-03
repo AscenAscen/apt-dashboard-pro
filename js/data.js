@@ -99,7 +99,7 @@ const Data = (() => {
       · 최근 recent   = 가장 최근에 거래가 있던 달의 월평균 → 하락률·상승률의 기준
       · 기간 밖 고점 outside = 2020년(PEAK_FROM~) 또는 2023년 이후에 3개월 평균이 전고점보다 높은 구간의 가장 높은 달
       · hot  = 최근 월평균이 전고점보다 높음 (🔥 전고점 돌파)
-      · warn = 기간 밖 고점이 있고, 지금(최근 3개월 평균)이 그보다 OUTSIDE_DROP(5%) 이상 내려와 있음 (⚠ 직접 확인 권장)
+      · warn = 기간 밖 고점이 있음 (최근이어도 표시) → 화면에 📈 기간 밖 고점 (전고점이 없으면 기간 밖에서 가장 높은 달)
       돌려주는 달 값: { d: 연월일(그 달 1일), ym, price: 월평균(만원), n: 건수, m: 1(월평균 표시), floor: null } */
   const ymAdd = (ym, k) => { const t = Math.floor(ym / 100) * 12 + (ym % 100) - 1 + k; return Math.floor(t / 12) * 100 + (t % 12) + 1; };
   function peakTrough(trades) {
@@ -149,8 +149,7 @@ const Data = (() => {
 
     const peak = pk != null ? mk(pk) : null, trough = tr != null ? mk(tr) : null, recent = last != null ? mk(last) : null;
     const outside = out != null ? mk(out) : null;
-    const now3 = last != null ? win(last, 0, 999912, -2, 0) : null;           // 최근 3개월(마지막 거래 달 포함) 평균
-    const warn = !!(outside && now3 != null && outW != null && now3 <= outW * (1 - (CONFIG.OUTSIDE_DROP ?? 0.05)));
+    const warn = !!outside;                                    // 📈 표시 여부 (기간 밖에 전고점보다 높은 구간이 있으면 늘 표시)
     const hot = !!(peak && recent && recent.price > peak.price);
     return { peak, trough, recent, outside, warn, hot };
   }
@@ -268,13 +267,13 @@ const U = {
   ptd: (t) => (!t ? '' : t.m ? `${String(t.ym).slice(0, 4)}.${String(t.ym).slice(4, 6)}${t.n === 1 ? ' · 1건' : ''}` : U.date(t.d)),
   /** 월평균 값의 "2022.05 · 3건 평균" (거래 1건 값이면 날짜만) */
   ptdn: (t) => (!t ? '' : t.m ? `${String(t.ym).slice(0, 4)}.${String(t.ym).slice(4, 6)} · ${t.n}건 평균` : U.date(t.d)),
-  /** 🔥 전고점 돌파 / ⚠ 기간 밖 고점 표시 (pt = Data.peakTrough·stats 결과 또는 Real.get 값). text=true 면 글자만 */
+  /** 🔥 전고점 돌파 / 📈 기간 밖 고점 표시 (pt = Data.peakTrough·stats 결과 또는 Real.get 값). text=true 면 글자만 */
   ptMark(pt, text) {
     if (!pt) return '';
     const o = pt.outside, out = [];
     if (pt.warn && o) {
-      const tip = `기간 밖에 더 높은 달: ${U.ptd(o)} (${U.price(o.price)}). 2021~2022년 전고점보다 높았다가 내려왔어요. 맞다고 보면 전고점을 직접 고쳐 적으세요.`;
-      out.push(text ? `⚠ 기간 밖 고점 ${U.ptd(o)} ${U.price(o.price)}` : `<span class="ptwarn" title="${U.esc(tip)}">⚠ 기간 밖 고점 ${U.ptd(o)}</span>`);
+      const tip = `기간 밖 고점: ${U.ptd(o)} 월평균 ${U.price(o.price)}. ${pt.peak ? '2021~2022년 전고점보다 높았던 달이 있어요' : '2021~2022년 거래가 없어 기간 밖에서 가장 높은 달을 보여 드려요'} (앞뒤 달을 묶은 3개월 평균 기준).`;
+      out.push(text ? `📈 기간 밖 고점 ${U.ptd(o)} ${U.price(o.price)}` : `<span class="ptout" title="${U.esc(tip)}">📈 기간 밖 고점 ${U.ptd(o)}</span>`);
     }
     if (pt.hot) out.push(text ? '🔥 전고점 돌파' : '<span class="pthot" title="최근 월평균이 2021~2022년 전고점보다 높아요">🔥 전고점 돌파</span>');
     return out.join(' ');

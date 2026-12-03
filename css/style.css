@@ -1327,7 +1327,7 @@ label.yd-gs small { color: var(--sub); margin-left: 2px; font-weight: 400; }
 .tabmvbar button { min-height: 36px; padding: 6px 12px; }
 @media (max-width: 760px) { .tabsettings { max-width: none; } .tabrow .mini { min-width: 34px; min-height: 34px; } }
 
-/* 전고점 표시: ⚠ 기간 밖 고점 · 🔥 전고점 돌파 (js/data.js 의 U.ptMark) */
-.ptwarn { display: inline-block; font-size: 11px; font-weight: 600; color: #b26a00; background: rgba(255, 176, 32, .16); border-radius: 4px; padding: 0 4px; white-space: nowrap; cursor: help; }
+/* 전고점 표시: 📈 기간 밖 고점 · 🔥 전고점 돌파 (js/data.js 의 U.ptMark) */
+.ptout { display: inline-block; font-size: 11px; font-weight: 600; color: #2f6fed; background: rgba(47, 111, 237, .13); border-radius: 4px; padding: 0 4px; white-space: nowrap; cursor: help; }
 .pthot { display: inline-block; font-size: 11px; font-weight: 600; color: var(--up); white-space: nowrap; }
-td small .ptwarn, td small .pthot { margin-top: 2px; }
+td small .ptout, td small .pthot { margin-top: 2px; }

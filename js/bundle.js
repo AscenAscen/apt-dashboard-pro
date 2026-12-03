@@ -12482,7 +12482,7 @@ const PriceMap = (() => {
       c('매매', r.s == null ? '-' : U.price(r.s), r.sQ ? `적어 둔 호가 (${Kit.ymText(r.q.ym)})` : (rl.sale ? `최근 실거래 ${U.date(rl.sale.d)}` : ''), 'sale'),
       c('전세', r.r == null ? '-' : U.price(r.r), r.rQ ? '적어 둔 호가' : (rl.rent ? `최근 실거래 ${U.date(rl.rent.d)}` : ''), 'rent'),
       c('전세가율 · 매-전', r.ratio == null ? '-' : r.ratio.toFixed(0) + '%', r.gap == null ? '' : '투자금 ' + U.price(r.gap)),
-      c('전고 대비', U.pct(r.drop), rl.peak ? `전고점 ${U.price(rl.peak.price)} (${U.ptd(rl.peak)})${rl.warn ? ' ⚠' : ''}` : '', U.cls(r.drop)),
+      c('전고 대비', U.pct(r.drop), rl.peak ? `전고점 ${U.price(rl.peak.price)} (${U.ptd(rl.peak)})${rl.warn ? ` 📈 ${U.ptd(rl.outside)}` : ''}` : '', U.cls(r.drop)),
     ].join('') + `<div style="grid-column:1/-1">${typeof Loc !== 'undefined' ? Loc.summary(r) : ''}</div>`;
   }
 
