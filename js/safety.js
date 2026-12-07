@@ -5,7 +5,10 @@
    ③ 급감 경고 + 변경 기록   랜드마크·트래킹 같은 중요한 기록이 갑자기 줄거나 0이 되면 바로 "되돌리기" 띄움. 언제·어떤 기능이 바꿨는지 기록
    ④ PC 폴더 자동 파일 백업   (PC 크롬·엣지) 폴더를 한 번 정해 두면 하루 한 번 전체 백업 파일을 저장, 최근 10개 유지
    ⑤ Google 일별 보관함      Google 로그인 동기화를 쓰는 중이면 하루 한 번 클라우드에도 보관 (최근 7일 + 가장 많았던 날)
-   · ①②③ 은 이 브라우저 안의 별도 보관함(IndexedDB 'apt-safety')에 저장 — 기존 기록(Store)과 따로라서 같이 지워지지 않음
+   ⑦ 복구 지점 (2026-12)     시세 업로드·네이버 연결 같은 큰 작업 직전에 자동으로, 또는 [📌 지금 상태 저장]으로 직접 만듦 (최근 20개)
+                             고르면 그 시점 "그대로"(그 뒤 새로 생긴 기록까지 정리) 되돌림. 되돌리기 직전 상태도 복구 지점으로 남겨서 다시 돌아올 수 있음
+                             다른 기능에서 쓰는 법:  await Safety.point('시세트래킹 업로드 직전')
+   · ①②③⑦ 은 이 브라우저 안의 별도 보관함(IndexedDB 'apt-safety')에 저장 — 기존 기록(Store)과 따로라서 같이 지워지지 않음
      (단, 브라우저의 "사이트 데이터 삭제"는 둘 다 지우므로 ④⑤ 가 필요)
    · 모든 기록 저장(Store.set/remove)을 지켜보기만 하고 값은 바꾸지 않습니다. 이 파일이 없어도 다른 기능은 그대로 동작합니다.
    · 화면: [가이드·설정] 탭 아래 "🛟 안전 보관" / ☁ 동기화 창의 [🛟 안전 보관] / 급감 경고 배너
@@ -29,7 +32,7 @@ const Safety = (() => {
   const scoreOf = (store) => { let n = 0; WATCH.forEach(k => { n += cnt(store[k]); }); return n; };
   const day = (t) => { const d = new Date(t || Date.now()); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
   const when = (t) => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const DAILY_KEEP = 7, EVENT_KEEP = 10, FILE_KEEP = 10, LOG_KEEP = 40, SHRINK = 0.5;
+  const DAILY_KEEP = 7, EVENT_KEEP = 10, POINT_KEEP = 20, FILE_KEEP = 10, LOG_KEEP = 40, SHRINK = 0.5;
   const FILE_RE = /^apt-atlas-autobackup_(\d{8})\.json$/;      // 파일 이름은 영문으로 (브라우저·운영체제에 따라 한글 이름이 막히는 경우 대비)
   let quietN = 0, started = false, busyDaily = false, lastPre = 0, lastDropKey = '', lastDropAt = 0;
 
@@ -98,16 +101,17 @@ const Safety = (() => {
   /* ═════════ 보관함 읽고 쓰기 (이 브라우저) ═════════ */
   async function index() { return (await kvGet('snapIndex', [])).slice().sort((a, b) => b.t - a.t); }
   async function addSnap(kind, label, store, opts = {}) {
-    const t = Date.now(), id = kind === 'daily' ? 'd' + day(t) : `${kind[0]}${t}`;
+    const t = Date.now(), id = kind === 'daily' ? 'd' + day(t) : kind === 'point' ? `rp${t}` : `${kind[0]}${t}`;
     const rec = { id, kind, t, day: day(t), label, store, score: scoreOf(store) };
     const meta = { id, kind, t, label, score: rec.score, n: Object.keys(store).length, counts: countsOf(store) };
     try {
       await tx('snap', 'readwrite', s => rq(s.put(rec)));
       let idx = (await index()).filter(x => x.id !== id); idx.push(meta);
-      /* 오래된 것 정리: 매일 7개 + 기록이 가장 많았던 날 1개 / 사고·수동 보관은 최근 10개 */
-      const daily = idx.filter(x => x.kind === 'daily').sort((a, b) => b.t - a.t), ev = idx.filter(x => x.kind !== 'daily').sort((a, b) => b.t - a.t);
+      /* 오래된 것 정리: 매일 7개 + 기록이 가장 많았던 날 1개 / 사고·수동 보관은 최근 10개 / 복구 지점은 최근 20개 (따로 셈) */
+      const daily = idx.filter(x => x.kind === 'daily').sort((a, b) => b.t - a.t), ev = idx.filter(x => x.kind !== 'daily' && x.kind !== 'point').sort((a, b) => b.t - a.t);
+      const pts = idx.filter(x => x.kind === 'point').sort((a, b) => b.t - a.t);
       const peak = daily.slice().sort((a, b) => b.score - a.score)[0];
-      const dropIds = [...daily.filter((x, i) => i >= DAILY_KEEP && x !== peak).map(x => x.id), ...ev.slice(EVENT_KEEP).map(x => x.id)];
+      const dropIds = [...daily.filter((x, i) => i >= DAILY_KEEP && x !== peak).map(x => x.id), ...ev.slice(EVENT_KEEP).map(x => x.id), ...pts.slice(POINT_KEEP).map(x => x.id)];
       if (dropIds.length) { await tx('snap', 'readwrite', s => Promise.all(dropIds.map(i => rq(s.delete(i))))); idx = idx.filter(x => !dropIds.includes(x.id)); }
       await kvSet('snapIndex', idx);
       return meta;
@@ -154,6 +158,58 @@ const Safety = (() => {
     setTimeout(() => location.reload(), 1100);
   }
   const toast = (m) => { try { U.toast(m); } catch (e) { console.log(m); } };
+
+  /* ═════════ ⑦ 복구 지점 ═════════ */
+  /** 지금 전체 기록을 복구 지점으로 저장. 업로드·연결처럼 큰 작업을 하기 직전에 부르세요. 성공하면 정보(meta), 실패하면 null */
+  async function point(label, memo) {
+    const store = gather(); if (!Object.keys(store).length) return null;
+    const text = (label || '복구 지점') + (memo ? ` · ${String(memo).slice(0, 60)}` : '');
+    const meta = await addSnap('point', text, store);
+    if (meta) { await kvSet('lastPoint', meta.t); log('point', `복구 지점 저장: ${text}`); lastPointText(); }
+    return meta;
+  }
+  const points = async () => (await index()).filter(x => x.kind === 'point');
+  /** 복구 지점으로 되돌릴 때 건드리지 않는 이 기기 설정 (지도 키·잠금·화면 밝기 등) */
+  const DEVICE = new Set(['apt.unlock', 'apt.vworldKey', 'apt.aui.light', 'apt.lock', 'apt.lastBackup']);
+  const keepOnRestore = (k) => SKIP.has(k) || DEVICE.has(k);
+  /** 그 뒤에 새로 생긴 기록 중 되돌릴 때 정리하는 것 = 중요한 기록(WATCH)만. 설정·임시 값은 그대로 둠 */
+  const dropOnRestore = (k) => WATCH.has(k) && !keepOnRestore(k);
+  /** 복구 지점과 지금을 견줌: 중요 항목 개수, 값이 달라진 항목 수, 그 뒤 새로 생긴(되돌리면 지워질) 항목 */
+  function pointDiff(snap) {
+    const now = gather(), keys = new Set([...Object.keys(now), ...Object.keys(snap)].filter(k => !keepOnRestore(k)));
+    let changed = 0; const added = [];
+    keys.forEach(k => {
+      if (snap[k] === undefined) { if (dropOnRestore(k)) added.push(k); return; }
+      if (now[k] === undefined || JSON.stringify(now[k]) !== JSON.stringify(snap[k])) changed++;
+    });
+    const rows = [...WATCH].filter(k => now[k] !== undefined || snap[k] !== undefined).map(k => ({ k, cur: cnt(now[k]), snap: cnt(snap[k]), same: JSON.stringify(now[k]) === JSON.stringify(snap[k]) }));
+    return { rows: rows.sort((a, b) => (a.same - b.same) || a.k.localeCompare(b.k)), changed, added };
+  }
+  /** 복구 지점 그대로 되돌리기: 그때 값으로 바꾸고, 그 뒤에 새로 생긴 기록은 정리. 되돌리기 직전 상태는 새 복구 지점으로 남김 */
+  async function restorePoint(id) {
+    const s = await getSnap(id); if (!s || !s.store) throw new Error('복구 지점을 찾지 못했습니다.');
+    const back = await addSnap('point', `되돌리기 직전 자동 저장 (${when(s.t)} 지점으로 가기 전)`, gather());
+    if (!back) throw new Error('지금 상태를 먼저 보관하지 못해서 되돌리지 않았습니다. 잠시 후 다시 해 보세요.');
+    const now = gather(), added = Object.keys(now).filter(k => s.store[k] === undefined && dropOnRestore(k));
+    quiet(() => {
+      Object.keys(s.store).forEach(k => { if (!keepOnRestore(k)) Store.set(k, s.store[k]); });
+      added.forEach(k => Store.remove(k));
+    });
+    await kvSet('lastPoint', back.t);
+    log('restore', `복구 지점으로 되돌림: ${when(s.t)} · ${s.label}`);
+    toast(`${when(s.t)} 복구 지점으로 되돌렸습니다. 화면을 새로 고칩니다.`);
+    setTimeout(() => location.reload(), 1100);
+  }
+  async function lastPointText() {
+    try { const t = await kvGet('lastPoint', 0); document.querySelectorAll('[data-sflastpoint]').forEach(el => { el.textContent = t ? `마지막 복구 지점: ${when(t)}` : '복구 지점 없음'; }); } catch (e) { /* 무시 */ }
+  }
+  async function pointNow() {
+    const memo = prompt('복구 지점을 저장합니다.\n나중에 알아보기 쉽게 메모를 적어 주세요. (비워도 돼요)', '');
+    if (memo === null) return null;
+    const meta = await point('직접 저장', memo.trim());
+    toast(meta ? '📌 지금 상태를 복구 지점으로 저장했습니다.' : '저장하지 못했습니다. (저장할 기록이 없거나 브라우저 보관함 오류)');
+    return meta;
+  }
 
   /* ═════════ 배너 ═════════ */
   function banner(html, actions) {
@@ -484,10 +540,15 @@ const Safety = (() => {
     const cur = countsOf(gather()), hl = await health(), tr = await trend(), gc = await ghCfg(), pf = await kvGet('phoneFile', 0), lgit = await kvGet('lastGit', 0);
     let savesN = 0; try { savesN = (await Store.saves.all()).length; } catch (e) { /* 무시 */ }
     const snapRows = (list) => list.map(x => `<tr><td>${esc(when(x.t))}</td><td>${esc(x.label)}</td><td class="n">${x.counts && x.counts['apt.land.v1'] != null ? '랜드마크 ' + x.counts['apt.land.v1'] : ''}${x.counts && x.counts['apt.tracking.v1'] != null ? ' · 트래킹 ' + x.counts['apt.tracking.v1'] : ''}</td><td><button class="mini" data-open-local="${esc(x.id)}">열기</button></td></tr>`).join('');
-    const ev = idx.filter(x => x.kind !== 'daily'), dl = idx.filter(x => x.kind === 'daily');
+    const ev = idx.filter(x => x.kind !== 'daily' && x.kind !== 'point'), dl = idx.filter(x => x.kind === 'daily'), pts = idx.filter(x => x.kind === 'point');
     m.innerHTML = `<div class="modalbox sfbox">
       <div class="bar"><strong>🛟 안전 보관</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:6px 0">기록이 지워져도 되돌릴 수 있게 여러 겹으로 보관합니다. 마지막 자동 보관: <b>${ld ? esc(when(ld)) : '아직 없음'}</b> · 지금 랜드마크 <b>${cur['apt.land.v1'] ?? 0}</b>개 · 트래킹 <b>${cur['apt.tracking.v1'] ?? 0}</b>개</p>
+      <div class="sfsec sfpoint"><b>⏪ 복구 지점</b> <span class="hint" style="margin:0">— 시세 업로드·네이버 연결 같은 큰 작업 직전에 자동으로 생기고, 원할 때 직접 만들 수 있어요. 고르면 <b>그 시점 그대로</b> 되돌려요 (최근 ${POINT_KEEP}개)</span>
+        <div class="sfrow"><button class="primary" data-pointnow>📌 지금 상태 저장</button><span class="hint" style="margin:0">큰 작업을 하기 전에 한 번 눌러 두면 안심이에요</span></div>
+        ${pts.length ? `<table>${pts.map(x => `<tr><td>${esc(when(x.t))}</td><td>${esc(x.label)}</td><td class="n">${x.counts && x.counts['apt.tracking.v1'] != null ? '트래킹 ' + x.counts['apt.tracking.v1'] : ''}${x.counts && x.counts['apt.land.v1'] != null ? ' · 랜드마크 ' + x.counts['apt.land.v1'] : ''}</td><td><button class="mini" data-open-point="${esc(x.id)}">미리보기·복구</button></td></tr>`).join('')}</table>` : '<p class="hint" style="margin:6px 0 0">아직 복구 지점이 없어요. [📌 지금 상태 저장]을 누르면 첫 지점이 생겨요.</p>'}
+        <p class="hint" style="margin:6px 0 0">※ 코드 파일을 올렸다가 사이트가 고장 난 경우와 GitHub에 올린 자료 파일(예: 네이버 단지 목록)은 여기가 아니라 GitHub 기록에서 되돌려요.</p>
+      </div>
       <div class="sfsec"><b>🚦 백업 신호등</b> ${chipHtml(hl)} <span class="hint" style="margin:0">— 3일 넘게 저장이 안 되거나 실패하면 알려요</span>
         <table>${hl.items.map(x => `<tr><td>${DOT[x.level]}</td><td>${esc(x.name)}</td><td>${esc(x.text)}</td></tr>`).join('')}</table>
       </div>
@@ -533,7 +594,7 @@ const Safety = (() => {
       </div>
 
       <div class="sfsec"><b>⑤ 변경 기록</b> <span class="hint" style="margin:0">— 중요한 기록이 줄어든 일과 자동 보관 내역 (최근 ${LOG_KEEP}건)</span>
-        ${lg.length ? `<table>${lg.slice(0, 20).map(x => `<tr><td>${esc(when(x.t))}</td><td>${x.type === 'drop' ? '<span class="down">급감</span>' : x.type === 'skip' ? '건너뜀' : x.type === 'restore' ? '되돌림' : x.type === 'pre' ? '직전보관' : '기록'}</td><td>${esc(x.text)}</td></tr>`).join('')}</table>` : '<p class="hint">아직 없습니다.</p>'}
+        ${lg.length ? `<table>${lg.slice(0, 20).map(x => `<tr><td>${esc(when(x.t))}</td><td>${x.type === 'drop' ? '<span class="down">급감</span>' : x.type === 'skip' ? '건너뜀' : x.type === 'restore' ? '되돌림' : x.type === 'pre' ? '직전보관' : x.type === 'point' ? '복구지점' : '기록'}</td><td>${esc(x.text)}</td></tr>`).join('')}</table>` : '<p class="hint">아직 없습니다.</p>'}
       </div>
     </div>`;
   }
@@ -541,7 +602,21 @@ const Safety = (() => {
     const cur = countsOf(gather()), snap = countsOf(store), keys = [...new Set([...WATCH].filter(k => cur[k] != null || snap[k] != null))];
     return keys.map(k => ({ k, cur: cur[k] ?? 0, snap: snap[k] ?? 0 })).sort((a, b) => (b.snap - b.cur) - (a.snap - a.cur) || a.k.localeCompare(b.k));
   }
+  function renderPoint(m) {
+    const s = view.point, d = pointDiff(s.store);
+    m.innerHTML = `<div class="modalbox sfbox">
+      <div class="bar"><strong>⏪ 복구 지점 미리보기</strong><span class="grow"></span><button data-back>← 목록</button><button data-close>닫기</button></div>
+      <p style="margin:6px 0"><b>${esc(when(s.t))}</b> · ${esc(s.label)}</p>
+      <p class="hint" style="margin:6px 0">이 시점으로 되돌리면 아래처럼 바뀌어요. 바뀌는 줄은 빨갛게 표시돼요.</p>
+      <table><tr><th>항목</th><th class="n">지금</th><th class="n">되돌린 뒤</th></tr>
+        ${d.rows.map(r => `<tr class="${r.same ? '' : 'hl'}"><td>${esc(nm(r.k))}</td><td class="n">${r.cur}</td><td class="n">${r.snap}${r.same ? '' : (r.cur === r.snap ? ' (내용 다름)' : '')}</td></tr>`).join('')}</table>
+      <p class="hint" style="margin:8px 0 0">값이 달라지는 기록: <b>${d.changed}</b>가지 · 그 뒤에 새로 생겨서 정리되는 기록: <b>${d.added.length}</b>가지${d.added.length ? ` <span class="sfsub">(${esc(d.added.slice(0, 6).map(nm).join(', '))}${d.added.length > 6 ? ' 외' : ''})</span>` : ''}</p>
+      <p class="hint" style="margin:6px 0 0">되돌리기 직전의 지금 상태도 <b>복구 지점으로 자동 저장</b>되니, 잘못 되돌려도 다시 돌아올 수 있어요. Google 동기화를 쓰면 휴대폰에도 함께 반영돼요.</p>
+      <div class="sfrow"><button class="primary" data-pointrestore ${d.changed || d.added.length ? '' : 'disabled'}>이 시점으로 되돌리기</button><button data-pointpick>항목만 골라서 되돌리기</button></div>
+    </div>`;
+  }
   function renderView(m) {
+    if (view.point) return renderPoint(m);
     const rows = rowsFor(view.store);
     m.innerHTML = `<div class="modalbox sfbox">
       <div class="bar"><strong>🛟 ${esc(view.title)}</strong><span class="grow"></span><button data-back>← 목록</button><button data-close>닫기</button></div>
@@ -559,6 +634,14 @@ const Safety = (() => {
     const d = b.dataset;
     try {
       if ('back' in d) { view = null; return render(); }
+      if ('pointnow' in d) { b.disabled = true; await pointNow(); return render(); }
+      if (d.openPoint) { const s = await getSnap(d.openPoint); if (!s) return toast('복구 지점을 찾지 못했습니다.'); view = { point: s }; return render(); }
+      if ('pointpick' in d) { const s = view.point; view = { title: `${when(s.t)} · ${s.label}`, store: s.store }; return render(); }
+      if ('pointrestore' in d) {
+        const s = view.point;
+        if (!confirm(`${when(s.t)} · ${s.label}\n\n이 복구 지점으로 되돌릴까요?\n지금 상태는 먼저 복구 지점으로 저장되고, 화면이 새로 고쳐집니다.`)) return;
+        b.disabled = true; return restorePoint(s.id);
+      }
       if (d.openLocal) { const s = await getSnap(d.openLocal); if (!s) return toast('보관본을 찾지 못했습니다.'); view = { title: `${when(s.t)} · ${s.label}`, store: s.store }; return render(); }
       if (d.openCloud) { toast('클라우드에서 불러오는 중…'); const ob = await cloudLoad(d.openCloud, true); view = { title: `클라우드 ${d.openCloud}`, store: ob.store, saves: ob.saves }; return render(); }
       if (d.openGit) { toast('GitHub에서 불러오는 중…'); const ob = await ghLoad(d.openGit); view = { title: `GitHub ${d.openGit.replace(/^apt-(\d{4})(\d\d)(\d\d)-(\w+).*$/, '$1-$2-$3 ($4)')}`, store: ob.store, saves: ob.saves }; return render(); }
@@ -618,9 +701,10 @@ const Safety = (() => {
   function guidePanel() {
     const tab = $('tab-guide'); if (!tab || $('sfGuide')) return;
     const s = document.createElement('section'); s.className = 'panel'; s.id = 'sfGuide';
-    s.innerHTML = '<div class="bar"><strong>🛟 안전 보관</strong> <span data-sfhealth style="margin-left:8px"></span><span class="grow"></span><button id="sfOpen" class="primary">열기</button></div>' +
-      '<p class="hint" style="margin:6px 0 0">기록이 지워져도 되돌릴 수 있게 자동으로 보관합니다 — 지우기 직전 · 매일 7일 · 중요한 기록이 갑자기 줄면 경고 · PC 폴더 파일 백업 · Google 일별 보관 · GitHub 비공개 저장소(선택) · 폰 백업 파일 저장. 여기서 보관본을 열어 <b>항목별로 되돌릴</b> 수 있어요.</p>';
-    tab.appendChild(s); $('sfOpen').onclick = open; s.querySelector('[data-sfhealth]').onclick = open; healthChip();
+    s.innerHTML = '<div class="bar"><strong>🛟 안전 보관</strong> <span data-sfhealth style="margin-left:8px"></span><span class="grow"></span><button id="sfPoint">📌 지금 상태 저장</button><button id="sfOpen" class="primary">열기</button></div>' +
+      '<p class="hint" style="margin:6px 0 0"><span data-sflastpoint></span> · 기록이 지워져도 되돌릴 수 있게 자동으로 보관합니다 — 복구 지점(큰 작업 직전 자동 + 직접 저장) · 지우기 직전 · 매일 7일 · 중요한 기록이 갑자기 줄면 경고 · PC 폴더 파일 백업 · Google 일별 보관 · GitHub 비공개 저장소(선택) · 폰 백업 파일 저장. [열기]에서 <b>그 시점 그대로</b> 또는 <b>항목별로</b> 되돌릴 수 있어요.</p>';
+    tab.appendChild(s); $('sfOpen').onclick = open; s.querySelector('[data-sfhealth]').onclick = open; healthChip(); lastPointText();
+    $('sfPoint').onclick = async () => { await pointNow(); render(); };
   }
 
   /* ═════════ 시작 ═════════ */
@@ -642,5 +726,5 @@ const Safety = (() => {
 
   install();                        // 이 파일이 읽히는 순간부터 지켜보기 시작
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
-  return { open, init, quiet, loss, health, trend, chip: healthChip, _ghBackup: ghBackup, _ghList: async () => ghList(await ghCfg()), _ghLoad: ghLoad, _ghCheck: ghCheck, _phoneFile: phoneFile, _savesOf: savesOf, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
+  return { open, init, quiet, loss, health, trend, chip: healthChip, point, points, restorePoint, pointNow, _pointDiff: pointDiff, _ghBackup: ghBackup, _ghList: async () => ghList(await ghCfg()), _ghLoad: ghLoad, _ghCheck: ghCheck, _phoneFile: phoneFile, _savesOf: savesOf, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
 })();
