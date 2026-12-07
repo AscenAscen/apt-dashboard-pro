@@ -499,7 +499,7 @@ const Search = (() => {
     $('selDong').value = '';
     await fillDong();
     $('selApt').value = x.key;
-    if ($('selApt').value !== x.key) U.toast('이 단지는 아직 수집된 자료가 없습니다.');
+    if ($('selApt').value !== x.key) U.toast(x.nvOnly ? '네이버에만 있고 실거래 자료가 없는 단지예요. (신축·분양권 등) 시세트래킹·전수조사에는 담을 수 있어요.' : '이 단지는 아직 수집된 자료가 없습니다.');
     await run();
     if (!rows.length && $('selApt').value === x.key && $('selPeriod').value !== '20') { $('selPeriod').value = '20'; await run(); }   // 최근 거래가 없으면 기간을 넓혀 다시
   }

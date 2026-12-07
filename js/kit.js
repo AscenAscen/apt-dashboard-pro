@@ -197,9 +197,21 @@ const Real = (() => {
    · 자료: data/names.json (자동 수집 때 만들어짐)
    · 쓰는 법: Finder.attach(입력칸, (단지) => { … })   단지 = { code, sido, sgg, key, dong, jibun, name }
    · Finder.areas(code, key) → 그 단지의 평형 목록 [{ g, n }] 과 가장 거래가 많은 평형
+   · (2026-12, 2-6) 네이버 단지 목록(data/naver/*.json)도 함께 검색: 네이버 이름으로도 찾아지고,
+     실거래가 없는 네이버 단지도 나옴(키 = 동|지번|네이버 단지명, 전수조사와 같은 키). 단지 = { …, nv, nvName, nvOnly, kind, hh, nlat, nlng }
    ───────────────────────────────────────────────────────── */
 const Finder = (() => {
   let list = null, state = '', loading = null;   // state: '' | 'loading' | 'none' | 'ok'
+  let nvMap = new Map();                           // "코드|키" → 네이버 단지 (평형 목록에 씀)
+  const KIND = { A04: '재건축', B01: '분양권' };
+  /** 올려 둔 네이버 단지 목록 전부 → [{ code, items }] (없으면 []) */
+  async function nvAll() {
+    const t = Math.floor(Date.now() / 600000), get = (f) => fetch(`${CONFIG.DATA_URL}/naver/${f}?t=${t}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const idx = await get('index.json');
+    const codes = Object.keys((idx && idx.r) || {});
+    const files = await Promise.all(codes.map(c => get(`${c}.json`)));
+    return files.map((f, i) => ({ code: (f && f.code) || codes[i], items: (f && f.items) || [] }));
+  }
   /* 이름 맞추기: 국토부 자료는 같은 브랜드도 표기가 제각각(e편한세상·e-편한세상·이편한세상, IPARK·아이파크, SKVIEW·SK뷰·에스케이뷰 …)
      → 검색어와 단지 이름을 모두 한 가지 표기로 바꾼 뒤 비교합니다. 새 표기를 더하려면 아래 BRAND 에 [찾을 모양, 바꿀 글자] 를 추가하세요. */
   const BRAND = [
@@ -220,14 +232,34 @@ const Finder = (() => {
   function load() { return loading || (loading = load0()); }    // 여러 곳에서 동시에 불러도 한 번만, 모두 끝날 때까지 기다림
   async function load0() {
     state = 'loading';
-    const [names, regs] = await Promise.all([Data.names(), Kit.regions()]);
-    if (!names || !names.r) { state = 'none'; return; }
+    const [names, regs, nv] = await Promise.all([Data.names(), Kit.regions(), nvAll().catch(() => [])]);
     list = [];
-    for (const code of Object.keys(names.r)) {
+    const byKey = new Map();
+    const make = (code, key, reg) => { const p = Data.parseKey(key), x = { code, sido: reg[1], sgg: reg[2], key, dong: p.dong, jibun: p.jibun, name: p.name, n: norm(p.name), w: norm(reg[1] + reg[2] + p.dong + p.name) }; list.push(x); byKey.set(code + '|' + key, x); return x; };
+    if (names && names.r) for (const code of Object.keys(names.r)) {
       const reg = regs.get(code); if (!reg) continue;
-      for (const key of names.r[code]) { const p = Data.parseKey(key); list.push({ code, sido: reg[1], sgg: reg[2], key, dong: p.dong, jibun: p.jibun, name: p.name, n: norm(p.name), w: norm(reg[1] + reg[2] + p.dong + p.name) }); }
+      for (const key of names.r[code]) make(code, key, reg);
     }
-    state = 'ok';
+    const jn = (j) => String(j || '').replace(/\s+/g, '').replace(/(외\d+필지|일원|일대|번지)$/g, '');
+    const byJ = new Map(); list.forEach(x => { if (x.jibun) { const k = `${x.code}|${x.dong}|${jn(x.jibun)}`; if (!byJ.has(k)) byJ.set(k, x); } });
+    // 네이버 단지 목록: 연결된 아틀라스 단지에는 네이버 이름·번호를 붙이고, 연결 안 된(실거래 없는) 단지는 새로 넣음
+    nvMap = new Map();
+    for (const { code, items } of nv) {
+      for (const it of items) {
+        let links = (it.a || []).filter(([c]) => regs.get(c));
+        if (!links.length) { const y = byJ.get(`${code}|${it.dn}|${jn(it.j)}`); if (y) links = [[y.code, y.key]]; }   // 연결 안 됐어도 같은 동·지번의 아틀라스 단지가 있으면 그 단지로 (중복 방지)
+        const tg = links.length ? links : [[code, `${it.dn || ''}|${it.j || ''}|${it.nm || it.n}`]];
+        for (const [c, k] of tg) {
+          const reg = regs.get(c); if (!reg) continue;
+          const x = byKey.get(c + '|' + k) || make(c, k, reg);
+          x.nv = it.n; x.nvName = it.nm || x.name; x.kind = it.t || ''; x.hh = it.hh || null; x.yr = +String(it.ua || '').slice(0, 4) || null; x.nlat = it.y || null; x.nlng = it.x || null;
+          x.nvOnly = !links.length;
+          const nn = norm(it.nm); if (nn && nn !== x.n) { x.n2 = nn; x.w += nn; }
+          nvMap.set(c + '|' + k, it);
+        }
+      }
+    }
+    state = list.length ? 'ok' : 'none';
   }
   /** 검색: 띄어 쓴 낱말이 모두 들어 있는 단지. 예) "평촌 래미안", "송파 헬리오" */
   function find(q, max = 40) {
@@ -238,7 +270,8 @@ const Finder = (() => {
     for (const a of Alias.all()) if (norm(a.a).includes(whole)) { const x = list.find(v => v.code === a.code && v.key === a.key); if (x) push(x, 0); }
     for (const x of list) {
       if (out.length > 600) break;
-      if (x.n.startsWith(whole)) push(x, 1); else if (x.n.includes(whole)) push(x, 2); else if (words.every(w => x.w.includes(w))) push(x, 3);
+      const n2 = x.n2 || '';
+      if (x.n.startsWith(whole) || (n2 && n2.startsWith(whole))) push(x, 1); else if (x.n.includes(whole) || (n2 && n2.includes(whole))) push(x, 2); else if (words.every(w => x.w.includes(w))) push(x, 3);
     }
     return out.sort((a, b) => a.score - b.score || a.x.name.length - b.x.name.length || a.x.name.localeCompare(b.x.name, 'ko')).slice(0, max).map(v => v.x);
   }
@@ -253,14 +286,15 @@ const Finder = (() => {
       if (state !== 'ok' && state !== 'none') { box.innerHTML = '<p>단지 목록을 불러오는 중…</p>'; box.hidden = false; await load(); if (input.value.trim() !== q) return; }
       if (state === 'none') { box.innerHTML = '<p>전국 단지 목록이 아직 준비되지 않았습니다. 새 수집이 한 번 돌면 생깁니다.<br>그때까지는 시/도 · 시/군/구를 골라서 찾아 주세요.</p>'; box.hidden = false; return; }
       hits = find(q);
-      box.innerHTML = hits.length ? hits.map((x, i) => `<button type="button" data-i="${i}"><b>${U.esc(x.name)}</b><small>${U.esc(x.sido)} ${U.esc(x.sgg)} ${U.esc(x.dong)}${Alias.of(x.code, x.key) ? ' · 별칭 ' + U.esc(Alias.of(x.code, x.key)) : ''}</small></button>`).join('')
+      box.innerHTML = hits.length ? hits.map((x, i) => `<button type="button" data-i="${i}"><span class="fttl"><b>${U.esc(x.nvName || x.name)}</b>${KIND[x.kind] ? ` <span class="ftag">${KIND[x.kind]}</span>` : ''}${x.nvOnly ? ' <span class="ftag nv" title="네이버 단지 목록에만 있고 실거래 자료가 없는 단지">실거래 없음</span>' : ''}</span>` +
+        `<small>${U.esc(x.sido)} ${U.esc(x.sgg)} ${U.esc(x.dong)}${x.hh ? ` · ${(+x.hh).toLocaleString()}세대` : ''}${x.nvName && x.nvName !== x.name && !x.nvOnly ? ' · 실거래 이름 ' + U.esc(x.name) : ''}${Alias.of(x.code, x.key) ? ' · 별칭 ' + U.esc(Alias.of(x.code, x.key)) : ''}</small></button>`).join('')
         : '<p>검색 결과가 없습니다. 이름의 일부만 넣어 보세요. (예: 래미안)</p>';
       box.hidden = false;
     };
     input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 180); });
     input.addEventListener('focus', () => { if (input.value.trim().length >= 2) show(); });
     input.addEventListener('keydown', (e) => { if (e.key === 'Escape') box.hidden = true; if (e.key === 'Enter' && !box.hidden && hits.length) { e.preventDefault(); pick(0); } });
-    const pick = (i) => { const x = hits[i]; if (!x) return; box.hidden = true; input.value = x.name; onPick(x); };
+    const pick = (i) => { const x = hits[i]; if (!x) return; box.hidden = true; input.value = x.nvName || x.name; onPick(x); };
     box.addEventListener('mousedown', (e) => e.preventDefault());       // 누르는 동안 입력칸의 포커스 유지
     box.addEventListener('click', (e) => { const b = e.target.closest('button[data-i]'); if (b) pick(+b.dataset.i); });
     input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 150));
@@ -274,12 +308,22 @@ const Finder = (() => {
     const countOf = (t) => { const m = new Map(); [...t.sale, ...t.rent].forEach(x => m.set(x.g, (m.get(x.g) || 0) + 1)); return m; };
     const cnt = countOf(tr), longCnt = countOf(long), old = new Set();
     for (const [g, n] of longCnt) if (!cnt.has(g)) { cnt.set(g, n); old.add(g); }   // 5년 전 거래만 있는 평형
-    const all = [...cnt.entries()].map(([g, n]) => ({ g, n, old: old.has(g) })).sort((a, b) => a.g - b.g);
+    const all = [...cnt.entries()].map(([g, n]) => ({ g, n, old: old.has(g) }));
+    // 네이버 평형 목록: 실거래가 없는 평형(신축·분양권·거래 없던 평형)도 고를 수 있게 넣음
+    if (!list) await load().catch(() => {});
+    const it = nvMap.get(code + '|' + key), nvHh = new Map();
+    if (it) (it.p || []).forEach(p => { const g = Math.floor(+p[1]); if (g > 0) nvHh.set(g, (nvHh.get(g) || 0) + (+p[4] || 0)); });
+    for (const g of nvHh.keys()) if (!cnt.has(g)) all.push({ g, n: 0, nv: true });
+    all.sort((a, b) => a.g - b.g);
     const lastSale = (g) => long.sale.filter(t => t.g === g && !t.direct).sort((a, b) => b.d - a.d)[0] || null;
-    const fresh = all.filter(a => !a.old);
-    const best = [...(fresh.length ? fresh : all)].sort((a, b) => b.n - a.n)[0]?.g ?? null;
+    const fresh = all.filter(a => !a.old && !a.nv);
+    const best = fresh.length ? [...fresh].sort((a, b) => b.n - a.n)[0].g
+      : all.some(a => !a.nv) ? [...all].filter(a => !a.nv).sort((a, b) => b.n - a.n)[0].g
+      : nvHh.size ? [...nvHh.entries()].sort((a, b) => b[1] - a[1] || Math.abs(a[0] - 84) - Math.abs(b[0] - 84))[0][0] : null;   // 실거래가 없으면 세대수가 가장 많은 평형
     return { list: all, best, lastSale,
-      html: all.map(a => `<option value="${a.g}">${a.g}㎡ (${CONFIG.toPyeong(a.g)}평) · ${a.n}건${a.old ? ' · 5년 이전 거래' : ''}</option>`).join('') };
+      html: all.map(a => `<option value="${a.g}">${a.g}㎡ (${CONFIG.toPyeong(a.g)}평) · ${a.nv ? '실거래 없음 (네이버 평형)' : a.n + '건' + (a.old ? ' · 5년 이전 거래' : '')}</option>`).join('') };
   }
-  return { attach, areas, find, load };
+  /** 네이버 단지 정보 (없으면 null) */
+  const naver = (code, key) => nvMap.get(code + '|' + key) || null;
+  return { attach, areas, find, load, naver };
 })();

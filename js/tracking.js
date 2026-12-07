@@ -66,6 +66,7 @@ const Tracking = (() => {
       const it = { id: r.id, code: r.code, sido: r.sido, sgg: r.sgg, dong: r.dong, jibun: r.jibun, key: r.key, name: r.name,
         g: r.g, buildYear: r.buildYear, households: '', structure: '', rooms: '', baths: '', link: '', zone: '', pyeong: '',
         folders: [folder], folder, quotes: {}, qt: {}, status: '', memo: '', lastSale: r.st?.last?.price ?? null };
+      if (r.nv) it.nv = r.nv;                                   // 네이버 번호 (네이버 시세 수집용)
       const sv = survey[r.id];
       if (sv) { CARRY.forEach(f => { if (sv[f] != null && sv[f] !== '') it[f] = sv[f]; }); delete survey[r.id]; }   // 전수조사에서 적은 값 이어받기
       items.push(it); n++;
@@ -186,8 +187,8 @@ const Tracking = (() => {
       const id = `${found.code}|${found.key}#${g}`;
       if (staged.some(s => s.id === id)) return U.toast('이미 대기 목록에 있습니다.');
       const idx = await Data.index(found.code), last = found.areas?.lastSale(g);
-      staged.push({ id, name: found.name, g, rec: { id, code: found.code, sido: found.sido, sgg: found.sgg, dong: found.dong, jibun: found.jibun, key: found.key, name: found.name, g,
-        buildYear: idx.c[found.key] || '', st: { last } } });
+      staged.push({ id, name: found.name, g, rec: { id, code: found.code, sido: found.sido, sgg: found.sgg, dong: found.dong, jibun: found.jibun, key: found.key, name: found.name, g, nv: found.nv,
+        buildYear: idx.c[found.key] || found.yr || '', st: { last } } });
       renderStaged();
     };
     $('btnTrkStageAll').onclick = () => {
@@ -228,8 +229,8 @@ const Tracking = (() => {
       const g = curArea();
       if (!found || !g) return U.toast('단지 이름을 검색해 고른 뒤 평형을 선택하세요.');
       const idx = await Data.index(found.code), last = found.areas?.lastSale(g);
-      add([{ id: `${found.code}|${found.key}#${g}`, code: found.code, sido: found.sido, sgg: found.sgg, dong: found.dong, jibun: found.jibun, key: found.key, name: found.name, g,
-        buildYear: idx.c[found.key] || '', st: { last } }]);
+      add([{ id: `${found.code}|${found.key}#${g}`, code: found.code, sido: found.sido, sgg: found.sgg, dong: found.dong, jibun: found.jibun, key: found.key, name: found.name, g, nv: found.nv,
+        buildYear: idx.c[found.key] || found.yr || '', st: { last } }]);
       render();
     };
 

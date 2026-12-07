@@ -31,6 +31,7 @@ const KMap = (() => {
   async function geocode(r) {
     const id = `${r.code}|${r.key}`;
     if (geoMemo.has(id)) return geoMemo.get(id);
+    if (r.nlat && r.nlng) { const p = { lat: +r.nlat, lng: +r.nlng, exact: true }; geoMemo.set(id, p); return p; }   // 네이버 단지 좌표가 있으면 그대로
     await load();
     const S = kakao.maps.services;
     const addr = (q) => new Promise(res => new S.Geocoder().addressSearch(q, (list, st) => res(st === S.Status.OK && list.length ? { lat: +list[0].y, lng: +list[0].x } : null)));

@@ -861,7 +861,9 @@ const Start = (() => {
     const id = `${x.code}|${x.key}`;
     forced.add(id);
     await addRegion(x.code);
-    const cx = cxs.get(id); if (!cx) return U.toast('단지 자료를 찾지 못했습니다.');
+    const cx = cxs.get(id);
+    if (!cx && x.nlat && x.nlng) { map.setLevel(3); map.setCenter(KMap.LL({ lat: +x.nlat, lng: +x.nlng })); return U.toast(`${x.nvName || x.name}: 실거래 자료가 없는 네이버 단지라 지도 라벨은 없어요. 위치로만 이동했어요.`); }
+    if (!cx) return U.toast('단지 자료를 찾지 못했습니다.');
     let p = pos.get(id);
     if (!p) { p = await KMap.geocode(cx).catch(() => null); if (p) pos.set(id, p); }
     if (!p) return U.toast('이 단지의 위치를 찾지 못했습니다.');
