@@ -49,7 +49,7 @@ const Tracking = (() => {
   const thisMonth = () => { const t = new Date(); return t.getFullYear() * 100 + t.getMonth() + 1; };
   const today = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
   const eok = (v) => (v == null ? '' : String(+(v / 10000).toFixed(4)));           // 만원 → 억 글자
-  /* 네이버 자동 수집 값 표시 (naverquote.js 가 채움): it.qa[달][칸]=1 → 연한 글씨, it.qs[달]=1 → 세 낀 매물만 있어서 그 최저가 */
+  /* 네이버 자동 수집 값 표시 (naverquote.js 가 채움): it.qa[달][칸]=1 → 진한 글씨, it.qs[달]=1 → 세 낀 매물만 있어서 그 최저가 */
   const naMark = (it, m, f) => (it.qa && it.qa[m] && it.qa[m][f] ? ' nauto' : '');
   const naTitle = (it, m, f) => (it.qa && it.qa[m] && it.qa[m][f] ? ` title="네이버 자동 수집 ${U.esc((it.qn && it.qn[m]) || '')} · 직접 고치면 직접 입력값이 됩니다"` : '');
   const skMark = (it, m, f) => (f === 's' && it.qs && it.qs[m] ? '<small class="skmark" title="세입자 없는 매물이 없어서, 세 낀 매물 중 최저가를 넣었어요">세낀</small>' : '');

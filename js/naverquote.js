@@ -107,7 +107,7 @@ const NaverQuote = (() => {
     if ($('nqCss')) return;
     const s = document.createElement('style'); s.id = 'nqCss';
     s.textContent = `
-input.num.nauto{color:var(--muted,#8b949e);font-style:italic}
+input.num.nauto{color:var(--text,#fff);font-weight:800;font-style:normal}
 .skmark{display:inline-block;margin-left:3px;padding:0 5px;border-radius:6px;font-size:10.5px;line-height:1.6;background:rgba(234,179,8,.18);color:#b45309;font-weight:700;vertical-align:middle}
 #nqModal .nqbox{width:min(900px,100%);max-height:92vh;overflow:auto}
 #nqModal table{width:100%;border-collapse:collapse;font-size:13px}#nqModal td,#nqModal th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
@@ -148,7 +148,7 @@ input.num.nauto{color:var(--muted,#8b949e);font-style:italic}
     const sec = document.createElement('div'); sec.className = 'drawsec'; sec.id = 'nqSec';
     sec.innerHTML = `<h4>🔄 네이버 시세 자동 수집</h4>
       <button id="nqOut" class="primary">① 수집용 엑셀 받기</button><button id="nqIn">② 수집 결과 올리기</button><input type="file" id="nqFile" accept=".json,.xlsx,application/json" hidden>
-      <span class="hint" style="margin:0;width:100%">① 엑셀을 받아 → 네이버부동산에서 <a href="${COLLECTOR}" target="_blank" rel="noopener">아틀라스 수집 버튼</a>의 [내 단지 호가]에 넣고 수집 → 받은 결과 파일(.json 또는 .xlsx)을 ②로 올리면 이번 달 칸이 채워져요. 체크한 단지만(없으면 보이는 단지 전체). <b>직접 적은 값은 바꾸지 않아요.</b> 연한 글씨 = 네이버 자동값, <span class="skmark">세낀</span> = 세 낀 매물만 있어서 그 최저가.</span>`;
+      <span class="hint" style="margin:0;width:100%">① 엑셀을 받아 → 네이버부동산에서 <a href="${COLLECTOR}" target="_blank" rel="noopener">아틀라스 수집 버튼</a>의 [내 단지 호가]에 넣고 수집 → 받은 결과 파일(.json 또는 .xlsx)을 ②로 올리면 이번 달 칸이 채워져요. 체크한 단지만(없으면 보이는 단지 전체). <b>직접 적은 값은 바꾸지 않아요.</b> <b>진한 흰 글씨</b> = 네이버 자동값, <span class="skmark">세낀</span> = 세 낀 매물만 있어서 그 최저가.</span>`;
     const host = ex.closest('.drawsec'); host.parentNode.insertBefore(sec, host);
     $('nqOut').onclick = () => exportForNaver().catch(e => U.toast('실패: ' + (e.message || e)));
     $('nqIn').onclick = () => $('nqFile').click();
