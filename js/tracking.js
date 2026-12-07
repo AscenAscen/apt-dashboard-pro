@@ -15,7 +15,7 @@ const Tracking = (() => {
   const GROUP = ['매매', '매매 개수', '전월 대비', '전세', '전세 개수', '전월 대비', '매-전(투자금)', '전월 대비', '전세가율', '전월 대비'];
   const STATUSES = ['', '관심', '임장 예정', '임장 완료', '매수 후보', '제외'];
   // 트래킹에 담거나 뺄 때 함께 옮겨 다니는 값
-  const CARRY = ['households', 'structure', 'rooms', 'baths', 'link', 'zone', 'pyeong', 'peakO', 'troughO', 'quotes', 'qt', 'status', 'memo', 'cand', 'seenSale', 'seenRent'];
+  const CARRY = ['households', 'structure', 'rooms', 'baths', 'link', 'zone', 'pyeong', 'peakO', 'troughO', 'quotes', 'qt', 'status', 'memo', 'cand', 'seenSale', 'seenRent', 'nv', 'qa', 'qs', 'qn', 'npk', 'ntr', 'nlast'];
 
   let items = Store.get(KEY, []);
   let folders = Store.get(FKEY, [BASE]);

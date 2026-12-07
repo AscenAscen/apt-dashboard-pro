@@ -1486,7 +1486,8 @@ const Kit = (() => {
       else if (g < 67) { rooms = nw ? 3 : 2; baths = nw ? 2 : 1; } else if (g < 76) { rooms = 3; baths = nw ? 2 : 1; }
       else if (g < 100) { rooms = 3; baths = 2; } else { rooms = 4; baths = 2; }
     }
-    return { households: r.hh ? String(r.hh) : '', structure, rooms: rooms ? String(rooms) : '', baths: baths ? String(baths) : '' };
+    if (r.nRooms) { rooms = r.nRooms; baths = r.nBaths || baths; }          // 네이버 평형 정보가 있으면 그 값 (전수조사 5단계)
+    return { households: r.hh ? String(r.hh) : '', structure: structure || r.nSt || '', rooms: rooms ? String(rooms) : '', baths: baths ? String(baths) : '' };
   }
   function parseId(id) {
     const rest = id.slice(6), h = rest.lastIndexOf('#'), key = rest.slice(0, h);
@@ -7216,7 +7217,7 @@ const Tracking = (() => {
   const GROUP = ['매매', '매매 개수', '전월 대비', '전세', '전세 개수', '전월 대비', '매-전(투자금)', '전월 대비', '전세가율', '전월 대비'];
   const STATUSES = ['', '관심', '임장 예정', '임장 완료', '매수 후보', '제외'];
   // 트래킹에 담거나 뺄 때 함께 옮겨 다니는 값
-  const CARRY = ['households', 'structure', 'rooms', 'baths', 'link', 'zone', 'pyeong', 'peakO', 'troughO', 'quotes', 'qt', 'status', 'memo', 'cand', 'seenSale', 'seenRent'];
+  const CARRY = ['households', 'structure', 'rooms', 'baths', 'link', 'zone', 'pyeong', 'peakO', 'troughO', 'quotes', 'qt', 'status', 'memo', 'cand', 'seenSale', 'seenRent', 'nv', 'qa', 'qs', 'qn', 'npk', 'ntr', 'nlast'];
 
   let items = Store.get(KEY, []);
   let folders = Store.get(FKEY, [BASE]);
@@ -8026,6 +8027,10 @@ const Tracking = (() => {
    ② 조사 화면: 한 지역의 모든 단지·평형을 시세트래킹과 같은 양식으로 깔아 놓고 호가를 달마다 적음
       → 가격대 등으로 좁히고 정렬 → 후보 표시 → 시세트래킹에 담기
    호가·세대수·상태 등 적은 값은 시세트래킹과 같은 곳에 저장됩니다. (Tracking.rec)
+   ③ (2026-12, 5단계) 네이버 단지 기준: data/naver/{지역코드}.json 이 있으면 그 단지 목록으로 표를 만듦
+      (실거래가 없는 단지도 나옴) · 종류(아파트·재건축·분양권)·59/74/84 빠른 고르기 · 세대수 기본 300 이상
+      [📥 네이버 시세 올리기] = 아틀라스 수집 버튼 "지역 호가" 결과(.json/.xlsx) → 미리보기 → 복구 지점 → 수집한 달 칸에 채움
+      직접 적은 값은 덮어쓰지 않음 · 자동값 rec.qa[달][칸]=1, 세낀 rec.qs[달]=1, 수집 시각 rec.qn[달], 네이버 번호 rec.nv
    ───────────────────────────────────────────────────────── */
 const Survey = (() => {
   const $ = (id) => document.getElementById(id);
@@ -8034,6 +8039,11 @@ const Survey = (() => {
   const checked = new Set(), openGu = new Set();
   let ui = Store.get('apt.svUi', { info: false });
   let cmpLast = null;
+  let nvInfo = { has: false, n: 0, asOf: '' };                     // 이 지역 네이버 단지 목록 상태
+  const NV_KIND = { A01: '아파트', A04: '재건축', B01: '분양권' };
+  const binOf = (a) => { a = +a; return a >= 58 && a < 61 ? 59 : a >= 72 && a < 77 ? 74 : a >= 83 && a < 86 ? 84 : Math.floor(a); };
+  const jn = (j) => String(j || '').replace(/\s+/g, '').replace(/(외\s*\d+\s*필지|일원|일대|번지)$/g, '').replace(/^산/, '산');
+  const nvLink = (n) => `https://fin.land.naver.com/complexes/${n}`;
   let colCode = Store.get('apt.svCfCode', null), sf = null;   // 엑셀식 열 필터 (다른 지역으로 바꾸면 값 필터만 초기화)
   const RC = (r) => (r._c || compute(r));
   function svCols() {
@@ -8071,6 +8081,7 @@ const Survey = (() => {
   const regName = (code) => { const r = regMap.get(code); return r ? U.siGu(r[1], r[2]).filter(Boolean).join(' ') : code; };
 
   async function init() {
+    nvCss();
     regions = await Data.regions();
     regMap = new Map(regions.map(r => [r[0], r]));
     const sidos = [...new Set(regions.map(r => r[1]))];
@@ -8090,12 +8101,16 @@ const Survey = (() => {
     };
     $('svMonth').onchange = apply;
     $('svStatus').innerHTML = '<option value="*">전체</option>' + Tracking.STATUSES.map(s => `<option value="${s}">${s || '(상태 없음)'}</option>`).join('');
-    ['svDong', 'svSort', 'svZone', 'svStatus', 'svOnlyQuoted', 'svUnfilled', 'svCand', 'svRecent', 'svHouseNa'].forEach(id => { $(id).onchange = apply; });
+    ['svDong', 'svSort', 'svZone', 'svStatus', 'svOnlyQuoted', 'svUnfilled', 'svCand', 'svRecent', 'svHouseNa', 'svKind', 'svNvOnly'].forEach(id => { $(id).onchange = apply; });
+    if ($('svHouse').value === '') $('svHouse').value = '300';            // 세대수 기본 300 세대 이상 (지우면 전체)
+    $('btnSvNv').onclick = () => { if (!rows.length) return U.toast('먼저 지역을 불러오세요. (올린 파일의 지역으로 자동으로 바꿔 줍니다)'); $('svNvFile').click(); };
+    $('svNvFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) nvUpload(f); };
     // 평형: 체크박스 직접 고르기 + 소형·중형·대형 빠른 고르기
     $('svAreaList').onchange = () => { areaFromBox(); apply(); };
     $('svAreaBox').onclick = (e) => {
       const q = e.target.closest('button[data-area-q]')?.dataset.areaQ; if (!q) return;
-      $('svAreaList').querySelectorAll('input[data-g]').forEach(b => { const g = +b.dataset.g; b.checked = q === 'all' || (q === 's' ? g < 60 : q === 'm' ? g >= 60 && g <= 85 : g > 85); });
+      const bins = q === 'b3' ? [59, 74, 84] : /^\d+$/.test(q) ? [+q] : null;   // 수집 버튼과 같은 묶음: 59 = 58~60.9㎡, 74 = 72~76.9㎡, 84 = 83~85.9㎡
+      $('svAreaList').querySelectorAll('input[data-g]').forEach(b => { const g = +b.dataset.g; b.checked = bins ? bins.includes(binOf(g)) : q === 'all' || (q === 's' ? g < 60 : q === 'm' ? g >= 60 && g <= 85 : g > 85); });
       areaFromBox(); apply();
     };
     let timer;
@@ -8109,7 +8124,9 @@ const Survey = (() => {
     $('btnSvTrack').onclick = () => {
       const sel = rows.filter(r => checked.has(r.id));
       if (!sel.length) return U.toast('먼저 표에서 단지를 체크하세요.');
-      Tracking.add(sel); checked.clear(); render();
+      Tracking.add(sel);
+      sel.forEach(r => { if (r.nv) { const rc = Tracking.rec(r.id); if (rc && rc.nv !== r.nv) rc.nv = r.nv; } });   // 네이버 번호도 같이 → 시세트래킹 수집용 엑셀에 바로 들어감
+      Tracking.save(); checked.clear(); render();
     };
     if ($('btnSvToMap')) $('btnSvToMap').onclick = () => {
       const sel = rows.filter(r => checked.has(r.id));
@@ -8335,16 +8352,41 @@ const Survey = (() => {
       });
       for (const r of map.values()) { Object.assign(r, Data.peakTrough(r.ts || [])); delete r.ts; }
       Data.eachTrade(data.rent, null, (key, t) => { const r = get(key, t.g); if (!r.rent || t.d >= r.rent.d) r.rent = t; });
+      // 네이버 단지 목록 (🔗 네이버 단지 연결에서 만든 data/naver/{코드}.json) — 있으면 그 단지·평형을 모두 표에 넣음
+      const nvf = await nvFile(code);
+      nvInfo = { has: !!(nvf && nvf.items), n: nvf?.items?.length || 0, asOf: nvf?.asOf || '' };
+      if (nvInfo.has) {
+        const byKey = new Map();
+        for (const it of nvf.items) {
+          const keys = (it.a || []).filter(([c]) => c === code).map(([, k]) => k), tgt = keys.length ? keys : [nvKey(it)];
+          const yr = +String(it.ua || '').slice(0, 4) || null;
+          tgt.forEach(k => byKey.set(k, it));
+          const gs = new Map(); (it.p || []).forEach(p => { const g = Math.floor(+p[1]); if (g > 0 && !gs.has(g)) gs.set(g, p); });
+          for (const [g, p] of gs) {
+            const has = tgt.find(k => map.has(`${code}|${k}#${g}`));          // 여러 아틀라스 단지에 연결된 경우 실거래가 있는 쪽에 붙임
+            const r = get(has || tgt[0], g);
+            if (!r.buildYear && yr) r.buildYear = yr;
+            if (p[5]) { r.nRooms = String(p[5]); r.nBaths = p[6] ? String(p[6]) : ''; }
+            if (p[7]) r.nSt = { 10: '계', 20: '복', 30: '혼합' }[p[7]] || '';
+          }
+        }
+        for (const r of map.values()) { const it = byKey.get(r.key); if (it) nvAttach(r, it); }
+      }
       // 실거래에는 없지만 예전에 호가를 적어 둔 단지도 목록에 넣음
       for (const { id } of Tracking.allRecords()) { if (id.startsWith(code + '|') && !map.has(id)) { const p = parseId(id); get(p.key, p.g); } }
       rows = [...map.values()];
       let touched = false;
       rows.forEach(r => {
-        r.st = { last: r.sale };                                // 트래킹에 담을 때 쓰는 최근가
         const rc = Tracking.rec(r.id);
+        if (rc && rc.nv && !r.nv) r.nv = rc.nv;                    // 지역 호가를 올리며 붙은 네이버 번호
+        if (rc && r.nv && rc.nv !== r.nv) { rc.nv = r.nv; touched = true; }   // 예전 조사 기록에도 네이버 번호를 붙여 둠
+        if (!r.sale && rc && rc.nlast && rc.nlast.p) r.sale = { price: rc.nlast.p, d: +String(rc.nlast.d || '').replace(/-/g, '') || 0, nv: 1 };   // 실거래 자료가 없으면 네이버 실거래
+        r.st = { last: r.sale };                                // 트래킹에 담을 때 쓰는 최근가
         if (rc && r.sale && !rc.seenSale && Object.keys(rc.quotes || {}).length) { rc.seenSale = r.sale.d; touched = true; }   // 처음 본 거래는 "새 거래"가 아님
       });
       if (touched) Tracking.save();
+      $('svNvOnlyL').hidden = !nvInfo.has;
+      nvHead();
       const dongs = [...new Set(rows.map(r => r.dong))].sort((a, b) => a.localeCompare(b, 'ko'));
       $('svDong').innerHTML = '<option value="">전체</option>' + dongs.map(d => `<option>${U.esc(d)}</option>`).join('');
       if (colCode !== code) { if (colCode != null) SF().reset(); colCode = code; Store.set('apt.svCfCode', code); }   // 다른 지역으로 바꾸면 값 필터 초기화
@@ -8361,7 +8403,7 @@ const Survey = (() => {
   function compute(r) {
     const rc = Tracking.rec(r.id) || { quotes: {} };
     const m = month(), q = rc.quotes[m] || {}, p = rc.quotes[prevMonth()] || {};
-    const peak = rc.peakO ?? r.peak?.price ?? null, trough = rc.troughO ?? r.trough?.price ?? null;
+    const peak = rc.peakO ?? r.peak?.price ?? rc.npk ?? null, trough = rc.troughO ?? r.trough?.price ?? rc.ntr ?? null;   // 실거래 자료가 없으면 네이버 실거래로 계산한 값
     const bs = q.s ?? r.sale?.price ?? null;                    // 가격대·정렬 기준: 적은 호가, 없으면 최근 실거래
     const sub = (a, b) => (a == null || b == null ? null : a - b);
     const ratio = (s, x) => (s && x ? x / s * 100 : null);
@@ -8418,6 +8460,7 @@ const Survey = (() => {
     const areaRangeOn = !isNaN(aMin) || !isNaN(aMax);
     const inRange = (g) => { if (!areaRangeOn) return true; const v = aPy ? g / 3.305785 : g; return (isNaN(aMin) || v >= aMin) && (isNaN(aMax) || v <= aMax); };
     const onlyQ = $('svOnlyQuoted').checked, unfilled = $('svUnfilled').checked, cand = $('svCand').checked, recent = $('svRecent').checked, st = $('svStatus').value;
+    const kind = $('svKind').value, nvOnly = nvInfo.has && $('svNvOnly').checked;
     const t = new Date(); const from = (t.getFullYear() - 3) * 10000 + (t.getMonth() + 1) * 100 + t.getDate();
     const inSize = (g) => (!areaSel || areaSel.has(g)) && inRange(g);
     // 생활권 목록 (이 지역에서 적어 둔 값)
@@ -8429,9 +8472,11 @@ const Survey = (() => {
     base = rows.filter(r => {
       if (dong && r.dong !== dong) return false;
       if (!inSize(r.g)) return false;
+      if (nvOnly && !r.nv) return false;                         // 네이버 단지 목록에 있는 단지만
+      if (kind && r.kind !== kind) return false;
       const c = compute(r); r._c = c;
       const hasAny = Object.keys(c.rc.quotes || {}).length > 0;
-      if (recent && !hasAny && !((r.sale && r.sale.d >= from) || (r.rent && r.rent.d >= from))) return false;
+      if (recent && !hasAny && !r.nv && !((r.sale && r.sale.d >= from) || (r.rent && r.rent.d >= from))) return false;
       return true;
     });
     view = base.filter(r => {
@@ -8495,7 +8540,7 @@ const Survey = (() => {
       fx('최근 매매 실거래' + cfb('sale')) + fx('최근 전세 실거래' + cfb('rent')) + fx('메모' + cfb('memo'), 'l') + fx('지도', 'c') + '</tr><tr>' +
       (m ? G.map((n, i) => `<th class="${[0, 1, 3, 4].includes(i) ? 'in' : ''}${i === 0 ? ' gl' : ''}">${n}${i === 0 || i === 3 ? '(억)' : ''}${cfb('q_' + QF[i])}</th>`).join('') : '<th></th>') + '</tr></thead>';
     const [si, gu] = U.siGu(reg[1], reg[2]);
-    const pk = (t) => (t ? `${U.price(t.price)}<small>${U.date(t.d)}</small>` : '-');
+    const pk = (t) => (t ? `${U.price(t.price)}<small>${t.d ? U.date(t.d) : ''}${t.nv ? ' 네이버' : ''}</small>` : '-');
     const body = list.map((r, i) => {
       const c = r._c = compute(r), cells = calcCells(c, r), rc = c.rc;
       const cell = (k, extra = '') => `<td data-c="${k}" class="${cells[k][1]} ${extra}">${cells[k][0]}</td>`;
@@ -8508,13 +8553,16 @@ const Survey = (() => {
       const inp = (f, ph = '', cls = '') => { const own = rc[f] != null && String(rc[f]).trim() !== '', v = own ? rc[f] : (ai[f] || ''); return `<input class="${cls}${!own && v ? ' auto' : ''}" data-f="${f}" value="${U.esc(v)}" placeholder="${ph}" title="${!own && v ? (f === 'rooms' || f === 'baths' ? '평형·연식으로 추정한 값 — 고치면 직접 적은 값이 됩니다' : 'K-apt 자료로 자동 입력 — 고치면 직접 적은 값이 됩니다') : ''}">`; };
       const mk = rc.peakO == null ? U.ptMark(r) : '';
       const over = (f, v, auto) => `<td><input class="num${rc[f] != null ? ' edited' : ''}" data-o="${f}" inputmode="decimal" value="${eok(v)}" placeholder="자동" title="${auto ? `실거래 월평균 ${U.price(auto.price)} (${U.ptdn(auto)}) · 눌러서 수정, 지우면 자동값` : '자동값 없음(기간 내 거래 없음) · 직접 입력'}">${mk && f === 'peakO' ? `<small>${mk}</small>` : ''}</td>`;
-      const qin = (f, ph, isPrice, first) => `<td class="${first ? 'gl' : ''}"><input class="num" data-m="${m}" data-q="${f}" inputmode="decimal" value="${isPrice ? eok(c.q[f]) : (c.q[f] ?? '')}" placeholder="${ph}"></td>`;
-      const link = rc.link || U.landLink(r.sgg, r.dong, r.name);
+      const na = (f) => !!(rc.qa && rc.qa[m] && rc.qa[m][f]), qn = (rc.qn || {})[m] || '';
+      const qin = (f, ph, isPrice, first) => `<td class="${first ? 'gl' : ''}"><input class="num${na(f) ? ' nauto' : ''}" data-m="${m}" data-q="${f}" inputmode="decimal" value="${isPrice ? eok(c.q[f]) : (c.q[f] ?? '')}" placeholder="${ph}"${na(f) ? ` title="네이버 자동 수집 ${U.esc(qn)} · 직접 고치면 직접 입력값이 됩니다"` : ''}>` +
+        (f === 's' && rc.qs && rc.qs[m] ? '<small class="skmark" title="세입자 없는 매물이 없어서, 세 낀 매물 중 최저가를 넣었어요">세낀</small>' : '') +
+        (first && qn ? `<small class="nvat" title="네이버에서 수집한 때">${U.esc(String(qn).slice(5, 10).replace('-', '.'))} 수집</small>` : '') + '</td>';
+      const link = rc.link || (r.nv ? nvLink(r.nv) : U.landLink(r.sgg, r.dong, r.name));
       return `<tr data-i="${i}" class="${Tracking.has(r.id) ? 'tracked' : ''}${c.isNew ? ' newtrade' : ''}"><td class="c"><input type="checkbox" data-chk="${i}" ${checked.has(r.id) ? 'checked' : ''}></td>` +
         `<td class="c"><button class="mini cand${rc.cand ? ' on' : ''}" data-cand="${i}" title="후보로 표시">${rc.cand ? '★' : '☆'}</button></td>` +
         `<td><select data-f="status" class="st">${Tracking.STATUSES.map(s => `<option ${s === (rc.status || '') ? 'selected' : ''} value="${s}">${s || '-'}</option>`).join('')}</select></td>` +
         `${cell('band')}<td class="l">${U.esc(si)}</td><td class="l">${U.esc(gu)}</td><td class="l">${U.esc(r.dong)}</td><td class="l info">${inp('zone', '생활권')}</td>` +
-        `<td class="l name"><a href="#" class="cxlink" data-cx="${U.esc(r.id)}" title="단지 한 장 요약">${U.esc(r.name)}</a>${c.isNew ? ' <span class="tag">새 거래</span>' : ''}</td>` +
+        `<td class="l name"><a href="#" class="cxlink" data-cx="${U.esc(r.id)}" title="단지 한 장 요약">${U.esc(r.name)}</a>${c.isNew ? ' <span class="tag">새 거래</span>' : ''}${r.kind && r.kind !== 'A01' ? ` <span class="tag">${NV_KIND[r.kind] || r.kind}</span>` : ''}${r.nv && !r.peak && !r.rent && !(r.sale && !r.sale.nv) ? ' <span class="tag" title="네이버 단지 목록에만 있고 2020년 이후 실거래 자료가 없는 단지">네이버</span>' : ''}</td>` +
         `<td>${r.buildYear || '-'}</td><td>${r.buildYear ? CONFIG.toAge(r.buildYear) : '-'}</td><td>${fixed('households')}</td><td>${r.g}㎡<small>${U.esc(rc.pyeong || CONFIG.toPyeong(r.g) + '평')}</small></td><td class="info">${fixed('structure')}</td><td class="info">${fixed('rooms')}</td><td class="info">${fixed('baths')}</td>` +
         `<td><a class="btn mini" href="${U.esc(link)}" target="_blank" rel="noopener">열기</a></td>` +
         `${over('peakO', c.peak, r.peak)}${cell('drop')}${over('troughO', c.trough, r.trough)}${cell('rise')}${cell('ask')}` +
@@ -8553,6 +8601,9 @@ const Survey = (() => {
         const f = t.dataset.q, m2 = +t.dataset.m || month();     // 칸을 그릴 때의 달에 저장 (달을 바꾸는 순간에도 엉뚱한 달에 들어가지 않게)
         const q = rc.quotes[m2] = rc.quotes[m2] || {};
         const v = (f === 's' || f === 'r') ? toMan(t.value) : (t.value.trim() === '' || isNaN(parseInt(t.value, 10)) ? null : parseInt(t.value, 10));
+        if (rc.qa && rc.qa[m2]) { delete rc.qa[m2][f]; if (!Object.keys(rc.qa[m2]).length) delete rc.qa[m2]; }   // 직접 고치면 자동값 표시를 뗌
+        if (f === 's' && rc.qs) delete rc.qs[m2];
+        t.classList.remove('nauto'); t.removeAttribute('title'); if (f === 's') t.parentElement.querySelector('.skmark')?.remove();
         if (v == null) { delete q[f]; t.value = ''; } else { q[f] = v; (rc.qt = rc.qt || {})[m2] = Tracking.sameDay(); if (r.sale && !rc.seenSale) rc.seenSale = r.sale.d; }
         if (!Object.keys(q).length) delete rc.quotes[m2];
         if (f === 's' && v != null && Tracking.has(r.id)) rc.lastSale = v;
@@ -8653,14 +8704,15 @@ const Survey = (() => {
     if (!list.length) return U.toast('내려받을 단지가 없습니다.');
     const m = month(), [si, gu] = U.siGu(reg[1], reg[2]), r1 = (v) => (v == null ? '' : +v.toFixed(1));
     const F = Tracking.FIXED.map(n => (n === '구조' ? '구조(계,복)' : n)), G = Tracking.GROUP;
-    const tail = ['호가-실거래', '최근 매매 실거래', '매매 실거래일', '최근 전세 실거래', '전세 실거래일', '가격대 기준', '상태', '후보', '메모'];
+    const tail = ['호가-실거래', '최근 매매 실거래', '매매 실거래일', '최근 전세 실거래', '전세 실거래일', '가격대 기준', '상태', '후보', '메모', '네이버번호', '종류', '수집일', '세낀'];
     const top = [...F.map(() => ''), ...(m ? [Tracking.ymLabel(m), ...G.slice(1).map(() => '')] : []), ...tail.map(() => '')];
     const out = list.map(r => {
       const c = compute(r), rc = c.rc;
       return [c.band, si, gu, r.dong, rc.zone || '', r.name, r.buildYear || '', r.buildYear ? CONFIG.toAge(r.buildYear) : '', rc.households || r.hh || '', rc.pyeong || CONFIG.toPyeong(r.g) + '평',
         rc.structure || Kit.autoInfo(r).structure, rc.rooms || Kit.autoInfo(r).rooms, rc.baths || Kit.autoInfo(r).baths, rc.link || U.landLink(r.sgg, r.dong, r.name), c.peak ?? '', r1(c.drop), c.trough ?? '', r1(c.rise),
         ...(m ? [c.q.s ?? '', c.q.sn ?? '', c.sd ?? '', c.q.r ?? '', c.q.rn ?? '', c.rd ?? '', c.gap ?? '', c.gd ?? '', r1(c.ratio), r1(c.rtd)] : []),
-        c.askGap ?? '', r.sale?.price ?? '', U.date(r.sale?.d), r.rent?.price ?? '', U.date(r.rent?.d), c.quoted ? '호가' : (c.base ? '실거래' : ''), rc.status || '', rc.cand ? '후보' : '', rc.memo || ''];
+        c.askGap ?? '', r.sale?.price ?? '', U.date(r.sale?.d), r.rent?.price ?? '', U.date(r.rent?.d), c.quoted ? '호가' : (c.base ? '실거래' : ''), rc.status || '', rc.cand ? '후보' : '', rc.memo || '',
+        r.nv || '', NV_KIND[r.kind] || '', (m && rc.qn && rc.qn[m]) || '', m && rc.qs && rc.qs[m] ? '세낀' : ''];
     });
     U.download(`전수조사_${reg[2]}_${m || ''}_${U.stamp()}`, [
       { name: '전수조사', rows: [top, [...F, ...(m ? G : []), ...tail], ...out] },
@@ -8668,6 +8720,190 @@ const Survey = (() => {
         ['가격대', '적은 매매 호가 기준. 호가가 없으면 최근 실거래가 기준("가격대 기준" 열에 표시)'], ['호가-실거래', '적은 매매 호가 - 최근 매매 실거래가'],
         ['전고점·전저점', '같은 평형의 달마다 평균 매매가(직거래 제외) 기준. 전고점 = 2021~2022년 중 월평균이 가장 높은 달, 전저점 = 전고점 다음 달~2024년 중 가장 낮은 달. 하락률·상승률은 적은 호가, 없으면 최근 월평균 기준. 직접 고친 값이 있으면 그 값'], ['실거래 자료', '국토교통부 실거래가 공개시스템']] },
     ], 'xlsx');
+  }
+
+  /* ═════════════ ③ 네이버 단지 기준 · 네이버 지역 호가 올리기 (5단계) ═════════════ */
+  const nvCache = new Map();
+  /** data/naver/{코드}.json (공개해도 되는 네이버 단지 기본 정보) — 없으면 null */
+  function nvFile(code) {
+    if (!nvCache.has(code)) nvCache.set(code, fetch(`${CONFIG.DATA_URL}/naver/${code}.json?t=${Math.floor(Date.now() / 600000)}`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null)).then(j => (j && Array.isArray(j.items) ? j : null)).catch(() => null));
+    return nvCache.get(code);
+  }
+  /** 아틀라스에 연결되지 않은(실거래 없는) 네이버 단지의 키: 동|지번|네이버 단지명 */
+  const nvKey = (it) => `${it.dn || ''}|${it.j || ''}|${it.nm || it.n}`;
+  function nvAttach(r, it) {
+    r.nv = it.n; r.kind = it.t || ''; r.nvName = it.nm;
+    if (!r.hh && it.hh) r.hh = it.hh;
+    if (!r.buildYear && it.ua) r.buildYear = +String(it.ua).slice(0, 4) || null;
+  }
+  const nvMetaKey = (code) => `nv|${code}`;
+  /** 조사 화면 위 안내: 네이버 단지 목록 기준인지 · 네이버 시세를 언제 올렸는지 */
+  function nvHead() {
+    const el = $('svNvInfo'); if (!el || !reg) return;
+    const mt = meta()[nvMetaKey(reg[0])], nNv = rows.filter(r => r.nv).length;
+    const head = nvInfo.has
+      ? `🔗 <b>네이버 단지 목록 기준</b> · 네이버 단지 ${nvInfo.n.toLocaleString()}개 (목록 기준일 ${U.esc(nvInfo.asOf || '-')}) · 실거래가 없는 단지도 나와요 <span class="tag">네이버</span>`
+      : `이 지역은 아직 <b>네이버 단지 목록</b>이 없어서 실거래 단지로 보여 줘요. (가이드·설정 → 🔗 네이버 단지 연결에서 만들어 올리면 네이버 단지 기준이 돼요)${nNv ? ` · 네이버 번호가 붙은 평형 ${nNv}개` : ''}`;
+    const up = mt && mt.at
+      ? `<br>📥 <b>네이버 시세 업데이트: ${U.esc(mt.at)}</b> → ${Tracking.ymLabel(mt.ym)} 칸 · ${mt.n}개 평형` + ((mt.list || []).length > 1 ? ` <small>(이전: ${mt.list.slice(1, 4).map(x => `${U.esc(String(x.at).slice(0, 10))} → ${x.ym % 100}월`).join(', ')})</small>` : '')
+      : '<br>📥 아직 이 지역에 네이버 시세를 올린 적이 없어요. 아틀라스 수집 버튼의 [지역 호가] 결과 파일을 <b>[📥 네이버 시세 올리기]</b>로 올리세요.';
+    el.innerHTML = head + up;
+  }
+
+  const ymOf = (s) => { const m = String(s || '').match(/(20\d\d)\D?(\d{1,2})/); return m ? +m[1] * 100 + +m[2] : 0; };
+  const numOr = (v) => (v === '' || v == null || isNaN(+v) ? null : Math.round(+v));
+  /** 지역 호가 결과 읽기 (.json 또는 .xlsx) → { ym, at, rows:[{ n, code, dn, j, nm, t, hh, yr, exc, bin, s, sn, r, rn, sk, peak, trough, last }] } */
+  async function nvRead(f) {
+    if (/\.json$/i.test(f.name)) {
+      const j = JSON.parse(await f.text());
+      if (j && j.type === 'atlas-naver-quotes') throw new Error('이 파일은 [내 단지 호가] 결과예요. 시세트래킹 탭 → 도구 → 🔄 ② 수집 결과 올리기에 올려 주세요.');
+      if (!j || j.type !== 'atlas-naver-region-quotes' || !Array.isArray(j.rows)) throw new Error('아틀라스 수집 버튼의 [지역 호가] 결과 파일이 아니에요.');
+      const at = j.local || String(j.at || '').slice(0, 16).replace('T', ' ');
+      return { ym: j.ym || ymOf(at), at, ver: j.v || '', rows: j.rows.map(x => ({ n: +x.n, code: String(x.d || '').slice(0, 5), dn: x.dn || '', j: x.j || '', nm: x.nm || '', t: x.t || '', hh: x.hh || null, yr: x.yr || null,
+        exc: +x.exc || 0, bin: x.bin != null ? +x.bin : binOf(x.exc), s: numOr(x.s), sn: numOr(x.sn), r: numOr(x.r), rn: numOr(x.rn), sk: !!x.sk, peak: numOr(x.peak), trough: numOr(x.trough), last: x.last || null })) };
+    }
+    await needXLSX();
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]];
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    const h = aoa.findIndex(r => r.includes('네이버번호') && r.includes('법정동코드'));
+    if (h < 1) throw new Error('[지역 호가] 결과 엑셀이 아니에요. (맨 뒤 "네이버번호·법정동코드" 칸이 없어요)');
+    const head = aoa[h], top = aoa[h - 1], ci = (n) => head.indexOf(n);
+    const nC = ci('네이버번호'), eC = ci('전용㎡'), dC = ci('수집일'), kC = ci('세낀'), lC = ci('법정동코드'), jC = ci('지번'), tC = ci('종류'), nmC = ci('단지명'), dnC = ci('동'), hC = ci('세대수'), yC = ci('연식'), pC = ci('전고점'), trC = ci('전저점');
+    const body = aoa.slice(h + 1).filter(r => r[nC]);
+    const at = String((body.find(r => r[dC]) || [])[dC] || ''), ym = ymOf(at);
+    if (!ym) throw new Error('"수집일" 칸이 비어 있어요.');
+    const g = head.findIndex((x, i) => x === '매매' && String(top[i]).trim() === Tracking.ymLabel(ym));
+    if (g < 0) throw new Error(`엑셀에 ${Tracking.ymLabel(ym)} 칸이 없어요.`);
+    const kindOf = (v) => (Object.entries(NV_KIND).find(([, n]) => n === String(v).trim()) || [String(v).trim()])[0];
+    return { ym, at, ver: 'xlsx', rows: body.map(r => ({ n: +r[nC], code: String(r[lC]).slice(0, 5), dn: String(r[dnC] || ''), j: String(r[jC] || ''), nm: String(r[nmC] || ''), t: kindOf(r[tC]), hh: numOr(r[hC]), yr: numOr(r[yC]),
+      exc: +r[eC] || 0, bin: binOf(r[eC]), s: numOr(r[g]), sn: numOr(r[g + 1]), r: numOr(r[g + 3]), rn: numOr(r[g + 4]), sk: String(r[kC]).trim() === '세낀', peak: pC >= 0 ? numOr(r[pC]) : null, trough: trC >= 0 ? numOr(r[trC]) : null, last: null })) };
+  }
+
+  /** 파일의 줄 → 표의 줄(단지·평형). ① 네이버 번호+평형대 ② 같은 동·지번+평형대 ③ 없으면 새 줄을 만듦 */
+  function nvMatch(x) {
+    const near = (l) => l.sort((a, b) => Math.abs(a.g - x.exc) - Math.abs(b.g - x.exc))[0];
+    let l = rows.filter(r => r.nv === x.n && binOf(r.g) === x.bin);
+    if (l.length) return { r: near(l), how: 'n' };
+    const sameCx = rows.filter(r => r.nv === x.n);
+    const byJ = sameCx.length ? sameCx : rows.filter(r => !r.nv && r.dong === x.dn && x.j && jn(r.jibun) === jn(x.j));
+    l = byJ.filter(r => binOf(r.g) === x.bin);
+    if (l.length) return { r: near(l), how: 'j' };
+    const key = byJ.length ? byJ[0].key : nvKey(x), g = Math.floor(x.exc);
+    return { r: null, how: 'new', key, g };
+  }
+  function nvPlan(res) {
+    const code = reg[0], F4 = ['s', 'sn', 'r', 'rn'];
+    const mine = res.rows.filter(x => x.code === code), other = res.rows.length - mine.length;
+    const list = mine.map(x => {
+      const mt = nvMatch(x), id = mt.r ? mt.r.id : `${code}|${mt.key}#${mt.g}`;
+      const rc = Tracking.rec(id) || { quotes: {} }, q = (rc.quotes || {})[res.ym] || {}, qa = (rc.qa || {})[res.ym] || {}, ch = [];
+      for (const f of F4) {
+        const v = x[f]; if (v == null) continue;
+        if (q[f] != null && !qa[f]) { if (q[f] !== v) ch.push({ f, old: q[f], v, act: 'keep' }); continue; }
+        if (q[f] === v) continue;
+        ch.push({ f, old: q[f] ?? null, v, act: q[f] == null ? 'new' : 'auto' });
+      }
+      return { x, mt, id, ch };
+    });
+    return { list, other };
+  }
+  function nvApplyPlan(res, pl) {
+    Tracking.addMonth(res.ym);
+    const code = reg[0], ym = res.ym, today = Tracking.sameDay();
+    let n = 0, cells = 0, made = 0;
+    for (const p of pl.list) {
+      const { x, mt } = p;
+      let r = mt.r;
+      if (!r) {                                                   // 표에 없던 단지·평형 → 새 줄
+        r = rows.find(y => y.id === p.id);
+        if (!r) {
+          r = { id: p.id, code, sido: reg[1], sgg: reg[2], key: mt.key, ...Data.parseKey(mt.key), g: mt.g, buildYear: x.yr || null, hh: x.hh || null, corr: null, sale: null, rent: null, peak: null, trough: null };
+          r.nv = x.n; r.kind = x.t; r.st = { last: null }; rows.push(r); made++;
+        }
+      }
+      if (!r.nv) r.nv = x.n;
+      const rc = Tracking.rec(r.id, true);
+      rc.nv = x.n;
+      const q = rc.quotes[ym] = { ...(rc.quotes[ym] || {}) };
+      rc.qa = rc.qa || {}; const qa = rc.qa[ym] = { ...(rc.qa[ym] || {}) };
+      const todo = p.ch.filter(c => c.act !== 'keep');
+      todo.forEach(c => { q[c.f] = c.v; qa[c.f] = 1; cells++; });
+      if (!Object.keys(qa).length) delete rc.qa[ym];
+      if (!Object.keys(q).length) delete rc.quotes[ym];
+      rc.qs = rc.qs || {};
+      if (q.s != null && qa.s && x.sk) rc.qs[ym] = 1; else if (qa.s || q.s == null) delete rc.qs[ym];
+      if (x.peak) rc.npk = x.peak; if (x.trough) rc.ntr = x.trough;        // 실거래 자료가 없는 단지의 전고점·전저점 (네이버 실거래)
+      if (x.last && x.last.p) rc.nlast = { p: x.last.p, d: x.last.d || '' };
+      (rc.qn = rc.qn || {})[ym] = res.at;
+      if (todo.length) (rc.qt = rc.qt || {})[ym] = today;
+      n++;
+    }
+    Tracking.save();
+    const all = meta(), k = nvMetaKey(code), old = all[k] || {}, item = { at: res.at, ym, n };
+    all[k] = { ...item, list: [item, ...(old.list || []).filter(o => o.at !== res.at)].slice(0, 24) };   // 올린 날짜 기록 (최근 24번)
+    Store.set(MKEY, all);
+    return { n, cells, made };
+  }
+
+  async function nvUpload(f) {
+    let res; try { res = await nvRead(f); } catch (e) { return U.toast('읽지 못했어요: ' + (e.message || e)); }
+    if (!res.rows.length) return U.toast('파일에 단지가 없어요.');
+    // 올린 파일의 지역으로 바꿈 (지금 지역이 파일에 없으면 가장 많은 지역)
+    const cnt = new Map(); res.rows.forEach(x => cnt.set(x.code, (cnt.get(x.code) || 0) + 1));
+    let code = reg && cnt.has(reg[0]) ? reg[0] : [...cnt.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    if (!regMap.has(code)) return U.toast(`파일의 지역(${code})을 아틀라스에서 찾지 못했어요.`);
+    if (!reg || reg[0] !== code) { const r = regMap.get(code); $('svSido').value = r[1]; fillSgg(code); $('svSgg').value = code; await load(true); if (!reg || reg[0] !== code) return; }
+    const pl = nvPlan(res);
+    nvPreview(res, pl);
+  }
+  function nvPreview(res, pl) {
+    let m = $('svNvModal');
+    if (!m) {
+      m = document.createElement('div'); m.className = 'modal'; m.id = 'svNvModal'; m.hidden = true;
+      m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) m.hidden = true; });
+      document.body.appendChild(m);
+    }
+    const FN = { s: '매매', sn: '매매 개수', r: '전세', rn: '전세 개수' };
+    const val = (f, v) => (v == null ? '-' : f === 's' || f === 'r' ? eokT(v) : v + '개');
+    const cls = { new: 'new', auto: 'auto', keep: 'keep' };
+    const fill = pl.list.filter(p => p.ch.some(c => c.act !== 'keep')), keep = pl.list.reduce((a, p) => a + p.ch.filter(c => c.act === 'keep').length, 0);
+    const made = pl.list.filter(p => !p.mt.r).length, byJ = pl.list.filter(p => p.mt.how === 'j').length;
+    const sk = pl.list.filter(p => p.x.sk && p.x.s != null).length;
+    const body = pl.list.filter(p => p.ch.length).slice(0, 400).map(p => {
+      const nm = p.mt.r ? `${p.mt.r.dong} ${p.mt.r.name}` : `${p.x.dn} ${p.x.nm}`, g = p.mt.r ? p.mt.r.g : p.mt.g;
+      return `<tr><td>${U.esc(nm)} <small>${g}㎡${p.mt.r ? '' : ' · 새 줄'}${p.x.sk ? ' · <span class="skmark">세낀</span>' : ''}</small></td><td>${p.ch.map(c => `<span class="${cls[c.act]}">${FN[c.f]} ${val(c.f, c.old)} → ${val(c.f, c.v)}</span>`).join('<br>')}</td></tr>`;
+    }).join('');
+    m.innerHTML = `<div class="modalbox nvbox"><div class="bar"><strong>📥 네이버 시세 올리기 — 미리보기</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p style="margin:4px 0"><b>${U.esc(regName(reg[0]))}</b> · 수집 ${U.esc(res.at)} → <b>${Tracking.ymLabel(res.ym)}</b> 칸 · 파일의 평형 ${pl.list.length}개 중 값이 바뀌는 평형 <b>${fill.length}</b>개${keep ? ` · 직접 적은 값이라 그대로 두는 칸 ${keep}개` : ''}${pl.other ? ` · 다른 지역 줄 ${pl.other}개(건너뜀)` : ''}</p>
+      <p class="hint" style="margin:0 0 6px">${made ? `표에 없던 단지·평형 ${made}개는 새 줄로 넣어요. ` : ''}${byJ ? `네이버 번호가 없던 ${byJ}개 평형은 동·지번으로 찾아 연결해요. ` : ''}${sk ? `<span class="skmark">세낀</span> ${sk}개 = 세입자 없는 매물이 없어서 세 낀 매물 최저가. ` : ''}<br>
+      초록 = 빈 칸에 새로 채움 · 파랑 = 지난 자동값을 새 값으로 · 회색 줄긋기 = 직접 적은 값이라 안 바꿈. 올리기 직전 상태는 <b>복구 지점</b>으로 자동 저장돼요.</p>
+      <div style="max-height:52vh;overflow:auto"><table><tr><th>단지 · 평형</th><th>바뀌는 값</th></tr>${body || '<tr><td colspan="2">바뀌는 값이 없어요. (수집일·네이버 번호만 기록해요)</td></tr>'}</table></div>
+      <div class="nvrow"><button class="primary" id="svNvApply" ${pl.list.length ? '' : 'disabled'}>${Tracking.ymLabel(res.ym)} 칸에 올리기</button><button data-close>취소</button></div></div>`;
+    m.hidden = false;
+    $('svNvApply').onclick = async () => {
+      $('svNvApply').disabled = true;
+      if (typeof Safety !== 'undefined' && Safety.point) {
+        const ok = await Safety.point('전수조사 네이버 시세 올리기 직전', `${regName(reg[0])} · ${Tracking.ymLabel(res.ym)} · ${pl.list.length}개 평형`);
+        if (!ok && !confirm('복구 지점을 저장하지 못했어요. 그래도 올릴까요?')) { $('svNvApply').disabled = false; return; }
+      }
+      const r = nvApplyPlan(res, pl);
+      m.hidden = true;
+      fillMonths(res.ym); $('svMonth').value = res.ym;
+      nvHead(); fillAreas(false); apply(); renderHistory();
+      U.toast(`네이버 시세를 올렸어요: ${r.n}개 평형 · ${r.cells}칸${r.made ? ` · 새 줄 ${r.made}개` : ''} (되돌리려면 가이드·설정 → 안전 보관 → 복구 지점)`);
+    };
+  }
+  function nvCss() {
+    if ($('svNvCss')) return;
+    const s = document.createElement('style'); s.id = 'svNvCss';
+    s.textContent = `#svNvInfo{margin:6px 0 2px;font-size:12.5px;line-height:1.6}#svNvInfo .tag{font-size:10.5px}
+#svTable small.nvat{display:block;font-size:10px;color:var(--muted,#8b949e);line-height:1.2}
+#svNvModal .nvbox{width:min(900px,100%);max-height:92vh;overflow:auto}
+#svNvModal table{width:100%;border-collapse:collapse;font-size:13px}#svNvModal td,#svNvModal th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+#svNvModal .keep{color:var(--muted,#8b949e);text-decoration:line-through}#svNvModal .new{color:#16a34a;font-weight:700}#svNvModal .auto{color:#2563eb;font-weight:700}
+#svNvModal .nvrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}`;
+    document.head.appendChild(s);
   }
 
   /** 탭을 열 때 / 백업을 불러온 뒤: 달 목록과 조사 기록 갱신 */
@@ -22448,7 +22684,7 @@ const NaverQuote = (() => {
     const ids = new Set(Tracking.checkedIds());
     let hit = 0, all = 0;
     for (const it of Tracking.all()) {
-      const n = m.get(it.code + '|' + it.key); if (n) map.set(it.id, n);
+      const n = it.nv || m.get(it.code + '|' + it.key); if (n) map.set(it.id, n);
       if (!ids.size || ids.has(it.id)) { all++; if (n) hit++; }
     }
     await Tracking.excel({ naver: { map } });

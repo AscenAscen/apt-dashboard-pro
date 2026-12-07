@@ -33,7 +33,7 @@ const NaverQuote = (() => {
     const ids = new Set(Tracking.checkedIds());
     let hit = 0, all = 0;
     for (const it of Tracking.all()) {
-      const n = m.get(it.code + '|' + it.key); if (n) map.set(it.id, n);
+      const n = it.nv || m.get(it.code + '|' + it.key); if (n) map.set(it.id, n);
       if (!ids.size || ids.has(it.id)) { all++; if (n) hit++; }
     }
     await Tracking.excel({ naver: { map } });

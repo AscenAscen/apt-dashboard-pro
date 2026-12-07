@@ -26,7 +26,8 @@ const Kit = (() => {
       else if (g < 67) { rooms = nw ? 3 : 2; baths = nw ? 2 : 1; } else if (g < 76) { rooms = 3; baths = nw ? 2 : 1; }
       else if (g < 100) { rooms = 3; baths = 2; } else { rooms = 4; baths = 2; }
     }
-    return { households: r.hh ? String(r.hh) : '', structure, rooms: rooms ? String(rooms) : '', baths: baths ? String(baths) : '' };
+    if (r.nRooms) { rooms = r.nRooms; baths = r.nBaths || baths; }          // 네이버 평형 정보가 있으면 그 값 (전수조사 5단계)
+    return { households: r.hh ? String(r.hh) : '', structure: structure || r.nSt || '', rooms: rooms ? String(rooms) : '', baths: baths ? String(baths) : '' };
   }
   function parseId(id) {
     const rest = id.slice(6), h = rest.lastIndexOf('#'), key = rest.slice(0, h);
