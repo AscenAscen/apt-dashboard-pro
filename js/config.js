@@ -34,7 +34,8 @@ const CONFIG = {
   //   비어 있으면: 네이버페이 부동산 첫 화면이 열리고, 단지 이름이 복사돼 있습니다 → 위쪽 검색칸에 붙여넣기(Ctrl+V) → Enter
   //   (주소 뒤의 #q=단지이름 은 네이버가 무시하는 부분이라 화면에는 영향이 없고, 이 사이트가 복사할 이름을 읽는 데만 씁니다)
   LAND_SEARCH: 'https://fin.land.naver.com/search?q={q}',   // 2026.11 확인: 이 주소로 열면 검색 결과가 바로 나옴
-  landLink: (sgg, dong, name) => {
+  landLink: (sgg, dong, name, nv) => {
+    if (nv) return `https://fin.land.naver.com/complexes/${nv}`;   // 네이버 번호를 알면 그 단지 페이지로 바로 (2-5)
     const q = String(name || '').trim();
     return CONFIG.LAND_SEARCH ? CONFIG.LAND_SEARCH.replace('{q}', encodeURIComponent(q)) : 'https://fin.land.naver.com/#q=' + encodeURIComponent(q);
   },

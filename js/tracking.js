@@ -44,7 +44,7 @@ const Tracking = (() => {
   const save = () => { Store.set(KEY, items); Store.set(FKEY, folders); Store.set(MKEY, months); Store.set(SKEY, survey); const b = $('trackCount'); if (b) b.textContent = items.length; if (typeof QLog !== 'undefined') QLog.check(); };
   const all = () => items;
   const pyeong = (it) => it.pyeong || CONFIG.toPyeong(it.g) + '평';
-  const link = (it) => it.link || U.landLink(it.sgg, it.dong, it.name);
+  const link = (it) => it.link || U.landLink(it.sgg, it.dong, it.name, it.nv);
   const ymLabel = (ym) => `${Math.floor(ym / 100)}년 ${ym % 100}월`;
   const thisMonth = () => { const t = new Date(); return t.getFullYear() * 100 + t.getMonth() + 1; };
   const today = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
@@ -66,7 +66,8 @@ const Tracking = (() => {
       const it = { id: r.id, code: r.code, sido: r.sido, sgg: r.sgg, dong: r.dong, jibun: r.jibun, key: r.key, name: r.name,
         g: r.g, buildYear: r.buildYear, households: '', structure: '', rooms: '', baths: '', link: '', zone: '', pyeong: '',
         folders: [folder], folder, quotes: {}, qt: {}, status: '', memo: '', lastSale: r.st?.last?.price ?? null };
-      if (r.nv) it.nv = r.nv;                                   // 네이버 번호 (네이버 시세 수집용)
+      const nv = r.nv || (typeof Finder !== 'undefined' && Finder.nvNo(r.code, r.key));
+      if (nv) it.nv = nv;                                       // 네이버 번호 (네이버 시세 수집용)
       const sv = survey[r.id];
       if (sv) { CARRY.forEach(f => { if (sv[f] != null && sv[f] !== '') it[f] = sv[f]; }); delete survey[r.id]; }   // 전수조사에서 적은 값 이어받기
       items.push(it); n++;
@@ -752,6 +753,13 @@ const Tracking = (() => {
     months.push(ym); months.sort((a, b) => b - a); save(); return true;
   }
   /** 가격을 적어 둔 모든 기록 [{ id, rec, tracked }] (트래킹 + 전수조사) */
+  /** 네이버 번호가 없는 시세트래킹·전수조사 기록에 붙임 (2-5) → 붙인 개수 */
+  function fillNv() {
+    let n = 0;
+    for (const { id, rec: r } of allRecords()) { if (!r || r.nv) continue; const p = Kit.parseId(id), v = Finder.nvNo(p.code, p.key); if (v) { r.nv = v; n++; } }
+    if (n) save();
+    return n;
+  }
   const allRecords = () => [...items.map(it => ({ id: it.id, rec: it, tracked: true })), ...Object.keys(survey).map(id => ({ id, rec: rec(id), tracked: false }))];
 
   /** 두 기록 합치기: b 의 값이 있으면 a 에 덮어씀 (달별 가격은 칸 단위로 합침) */
@@ -816,5 +824,5 @@ const Tracking = (() => {
     items.forEach(it => { const rl = real.get(it.id); if (rl?.sale) it.seenSale = rl.sale.d; if (rl?.rent) it.seenRent = rl.rent.d; });
     save(); if ($('trkShow').value === 'new') $('trkShow').value = ''; render();
   }
-  return { excel, NAVER_COLS, freshInfo, ensureReal, recheck, markSeen, ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
+  return { fillNv, excel, NAVER_COLS, freshInfo, ensureReal, recheck, markSeen, ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
 })();

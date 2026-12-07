@@ -304,12 +304,33 @@ const NaverLink = (() => {
   function guidePanel() {
     const tabEl = $('tab-guide'); if (!tabEl || $('nlGuide')) return;
     const s = document.createElement('section'); s.className = 'panel'; s.id = 'nlGuide';
-    s.innerHTML = '<div class="bar"><strong>🔗 네이버 단지 연결</strong><span class="grow"></span><button id="nlOpen" class="primary">열기</button></div>' +
+    s.innerHTML = '<div class="bar"><strong>🔗 네이버 단지 연결</strong><span class="grow"></span><button id="nlFill" title="시세트래킹·전수조사·랜드마크·1등뽑기 기록 중 네이버 번호가 없는 것에 붙여요">번호 붙이기</button><button id="nlOpen" class="primary">열기</button></div>' +
       `<p class="hint" style="margin:6px 0 0">네이버부동산 단지 목록을 아틀라스 실거래 단지와 짝지어요. <a href="${COLLECTOR}" target="_blank" rel="noopener">아틀라스 수집 버튼</a>으로 모은 파일을 열고, 확인한 뒤 GitHub에 올리면 돼요.</p>`;
     tabEl.appendChild(s); $('nlOpen').onclick = open;
+    $('nlFill').onclick = async () => { const r = await fillIds(); if (r && !(r.T + r.L + r.Y)) U.toast('네이버 번호를 붙일 기록이 더 없어요. (네이버 단지 목록이 올라간 지역의 기록만 붙일 수 있어요)'); };
   }
-  function init() { guidePanel(); }
+
+  /* ── (2-5) 기록에 네이버 번호 붙이기: 시세트래킹·전수조사·랜드마크·1등뽑기 (앞마당은 이 기록들을 그대로 씀)
+     이미 번호가 있는 기록은 건드리지 않음 · 네이버 단지 목록(data/naver)이 올라간 지역만 · 켤 때 한 번 자동으로 */
+  async function fillIds(quiet) {
+    if (typeof Vault !== 'undefined' && Vault.isLocked && Vault.isLocked()) return null;
+    if (typeof Finder === 'undefined') return null;
+    await Finder.load();
+    if (!Finder.nvReady()) { if (!quiet) U.toast('올라간 네이버 단지 목록이 없어요. 먼저 🔗 네이버 단지 연결에서 지역 목록을 만들어 올려 주세요.'); return null; }
+    const r = {
+      T: typeof Tracking !== 'undefined' && Tracking.fillNv ? Tracking.fillNv() : 0,
+      L: typeof Land !== 'undefined' && Land.fillNv ? Land.fillNv() : 0,
+      Y: typeof Yard !== 'undefined' && Yard.fillNv ? Yard.fillNv() : 0,
+    };
+    if (r.T + r.L + r.Y) U.toast(`🔗 네이버 번호를 붙였어요 — 시세트래킹·전수조사 ${r.T}개 · 랜드마크 ${r.L}개 · 1등뽑기 ${r.Y}개`);
+    return r;
+  }
+  function autoFill() {
+    const run = () => { fillIds(true).catch(e => console.warn('[naverlink] 번호 붙이기', e)); };
+    setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 20000 }) : run()), 9000);   // 첫 화면이 다 뜬 뒤 조용히
+  }
+  function init() { guidePanel(); autoFill(); }
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
 
-  return { open, norm, sim, matchRegion, atlasCodes, _addItems: addItems, _work: () => work, _regionFile: regionFile, LKEY };
+  return { open, fillIds, norm, sim, matchRegion, atlasCodes, _addItems: addItems, _work: () => work, _regionFile: regionFile, LKEY };
 })();

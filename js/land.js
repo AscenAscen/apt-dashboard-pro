@@ -32,7 +32,8 @@ const Land = (() => {
 
   function add(r, g) {
     if (map[r.id]) { map[r.id].grade = g; save(); U.toast('이미 등록된 단지입니다. 등급만 바꿨습니다.'); }
-    else { map[r.id] = { grade: g, name: r.name, sido: r.sido, sgg: r.sgg, dong: r.dong, jibun: r.jibun, t: Date.now() }; save(); U.toast(`${r.name} 을(를) ${grade(g).name} 등급으로 등록했습니다.`); }
+    else { const p = Kit.parseId ? Kit.parseId(r.id) : null, nv = r.nv || (p && Finder.nvNo(p.code, p.key));
+      map[r.id] = { grade: g, name: r.name, sido: r.sido, sgg: r.sgg, dong: r.dong, jibun: r.jibun, ...(nv ? { nv } : {}), t: Date.now() }; save(); U.toast(`${r.name} 을(를) ${grade(g).name} 등급으로 등록했습니다.`); }
     render();
   }
 
@@ -243,5 +244,12 @@ const Land = (() => {
     if (inited) { try { const list = all(); table(list); quoteTable(list); gap(); } catch (e) { console.error(e); } }
     return true;
   }
-  return { init, open, all, leadOf, reload, has, setQuote };
+  /** 네이버 번호가 없는 랜드마크에 붙임 (2-5) → 붙인 개수 */
+  function fillNv() {
+    let n = 0;
+    for (const id of Object.keys(map)) { const r = map[id]; if (!r || r.nv) continue; const p = Kit.parseId(id), v = Finder.nvNo(p.code, p.key); if (v) { r.nv = v; n++; } }
+    if (n) save();
+    return n;
+  }
+  return { init, open, all, leadOf, reload, has, setQuote, fillNv };
 })();

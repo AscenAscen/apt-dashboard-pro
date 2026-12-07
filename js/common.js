@@ -393,7 +393,7 @@ const LandLink = (() => {
       : ok ? `「${name}」 이름을 복사했습니다 → 네이버페이 부동산 위쪽 검색칸에 붙여넣기(Ctrl+V) 후 Enter` : `네이버페이 부동산 검색칸에 「${name}」 을(를) 입력하세요.`);
   }
   /** 버튼에서 직접 열 때 (window.open 대신) */
-  function open(sgg, dong, name) { const url = CONFIG.landLink(sgg, dong, name); note(nameOf(url)); window.open(url, '_blank', 'noopener'); }
+  function open(sgg, dong, name, nv) { const url = CONFIG.landLink(sgg, dong, name, nv); if (!nv) note(nameOf(url)); window.open(url, '_blank', 'noopener'); }
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href*="fin.land.naver.com"]'); if (!a) return;
     note(nameOf(a.href));

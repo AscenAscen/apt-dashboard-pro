@@ -1786,7 +1786,9 @@ const Finder = (() => {
   }
   /** 네이버 단지 정보 (없으면 null) */
   const naver = (code, key) => nvMap.get(code + '|' + key) || null;
-  return { attach, areas, find, load, naver };
+  /** 네이버 단지 번호 (목록을 아직 안 불러왔거나 없으면 null) */
+  const nvNo = (code, key) => { const it = nvMap.get(code + '|' + key); return it ? it.n : null; };
+  return { attach, areas, find, load, naver, nvNo, nvReady: () => nvMap.size > 0 };
 })();
 ;
 /* ===== js/common.js ===== */
@@ -2185,7 +2187,7 @@ const LandLink = (() => {
       : ok ? `「${name}」 이름을 복사했습니다 → 네이버페이 부동산 위쪽 검색칸에 붙여넣기(Ctrl+V) 후 Enter` : `네이버페이 부동산 검색칸에 「${name}」 을(를) 입력하세요.`);
   }
   /** 버튼에서 직접 열 때 (window.open 대신) */
-  function open(sgg, dong, name) { const url = CONFIG.landLink(sgg, dong, name); note(nameOf(url)); window.open(url, '_blank', 'noopener'); }
+  function open(sgg, dong, name, nv) { const url = CONFIG.landLink(sgg, dong, name, nv); if (!nv) note(nameOf(url)); window.open(url, '_blank', 'noopener'); }
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href*="fin.land.naver.com"]'); if (!a) return;
     note(nameOf(a.href));
@@ -7291,7 +7293,7 @@ const Tracking = (() => {
   const save = () => { Store.set(KEY, items); Store.set(FKEY, folders); Store.set(MKEY, months); Store.set(SKEY, survey); const b = $('trackCount'); if (b) b.textContent = items.length; if (typeof QLog !== 'undefined') QLog.check(); };
   const all = () => items;
   const pyeong = (it) => it.pyeong || CONFIG.toPyeong(it.g) + '평';
-  const link = (it) => it.link || U.landLink(it.sgg, it.dong, it.name);
+  const link = (it) => it.link || U.landLink(it.sgg, it.dong, it.name, it.nv);
   const ymLabel = (ym) => `${Math.floor(ym / 100)}년 ${ym % 100}월`;
   const thisMonth = () => { const t = new Date(); return t.getFullYear() * 100 + t.getMonth() + 1; };
   const today = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
@@ -7313,7 +7315,8 @@ const Tracking = (() => {
       const it = { id: r.id, code: r.code, sido: r.sido, sgg: r.sgg, dong: r.dong, jibun: r.jibun, key: r.key, name: r.name,
         g: r.g, buildYear: r.buildYear, households: '', structure: '', rooms: '', baths: '', link: '', zone: '', pyeong: '',
         folders: [folder], folder, quotes: {}, qt: {}, status: '', memo: '', lastSale: r.st?.last?.price ?? null };
-      if (r.nv) it.nv = r.nv;                                   // 네이버 번호 (네이버 시세 수집용)
+      const nv = r.nv || (typeof Finder !== 'undefined' && Finder.nvNo(r.code, r.key));
+      if (nv) it.nv = nv;                                       // 네이버 번호 (네이버 시세 수집용)
       const sv = survey[r.id];
       if (sv) { CARRY.forEach(f => { if (sv[f] != null && sv[f] !== '') it[f] = sv[f]; }); delete survey[r.id]; }   // 전수조사에서 적은 값 이어받기
       items.push(it); n++;
@@ -7999,6 +8002,13 @@ const Tracking = (() => {
     months.push(ym); months.sort((a, b) => b - a); save(); return true;
   }
   /** 가격을 적어 둔 모든 기록 [{ id, rec, tracked }] (트래킹 + 전수조사) */
+  /** 네이버 번호가 없는 시세트래킹·전수조사 기록에 붙임 (2-5) → 붙인 개수 */
+  function fillNv() {
+    let n = 0;
+    for (const { id, rec: r } of allRecords()) { if (!r || r.nv) continue; const p = Kit.parseId(id), v = Finder.nvNo(p.code, p.key); if (v) { r.nv = v; n++; } }
+    if (n) save();
+    return n;
+  }
   const allRecords = () => [...items.map(it => ({ id: it.id, rec: it, tracked: true })), ...Object.keys(survey).map(id => ({ id, rec: rec(id), tracked: false }))];
 
   /** 두 기록 합치기: b 의 값이 있으면 a 에 덮어씀 (달별 가격은 칸 단위로 합침) */
@@ -8063,7 +8073,7 @@ const Tracking = (() => {
     items.forEach(it => { const rl = real.get(it.id); if (rl?.sale) it.seenSale = rl.sale.d; if (rl?.rent) it.seenRent = rl.rent.d; });
     save(); if ($('trkShow').value === 'new') $('trkShow').value = ''; render();
   }
-  return { excel, NAVER_COLS, freshInfo, ensureReal, recheck, markSeen, ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
+  return { fillNv, excel, NAVER_COLS, freshInfo, ensureReal, recheck, markSeen, ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
 })();
 ;
 /* ===== js/survey.js ===== */
@@ -11759,7 +11769,8 @@ const Land = (() => {
 
   function add(r, g) {
     if (map[r.id]) { map[r.id].grade = g; save(); U.toast('이미 등록된 단지입니다. 등급만 바꿨습니다.'); }
-    else { map[r.id] = { grade: g, name: r.name, sido: r.sido, sgg: r.sgg, dong: r.dong, jibun: r.jibun, t: Date.now() }; save(); U.toast(`${r.name} 을(를) ${grade(g).name} 등급으로 등록했습니다.`); }
+    else { const p = Kit.parseId ? Kit.parseId(r.id) : null, nv = r.nv || (p && Finder.nvNo(p.code, p.key));
+      map[r.id] = { grade: g, name: r.name, sido: r.sido, sgg: r.sgg, dong: r.dong, jibun: r.jibun, ...(nv ? { nv } : {}), t: Date.now() }; save(); U.toast(`${r.name} 을(를) ${grade(g).name} 등급으로 등록했습니다.`); }
     render();
   }
 
@@ -11970,7 +11981,14 @@ const Land = (() => {
     if (inited) { try { const list = all(); table(list); quoteTable(list); gap(); } catch (e) { console.error(e); } }
     return true;
   }
-  return { init, open, all, leadOf, reload, has, setQuote };
+  /** 네이버 번호가 없는 랜드마크에 붙임 (2-5) → 붙인 개수 */
+  function fillNv() {
+    let n = 0;
+    for (const id of Object.keys(map)) { const r = map[id]; if (!r || r.nv) continue; const p = Kit.parseId(id), v = Finder.nvNo(p.code, p.key); if (v) { r.nv = v; n++; } }
+    if (n) save();
+    return n;
+  }
+  return { init, open, all, leadOf, reload, has, setQuote, fillNv };
 })();
 ;
 /* ===== js/imjang.js ===== */
@@ -14404,7 +14422,8 @@ const Yard = (() => {
     if (!chosen?.length) return U.toast('추가할 평형을 하나 이상 고르세요.');
     const gs = [...new Set([...(gsAll || []), ...chosen])].sort((a, b) => a - b);
     const hide = gs.filter(g => !chosen.includes(g));
-    cx[cid] = { code: x.code, key: x.key, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, name: x.name, gs, ...(hide.length ? { hide } : {}), t: Date.now(), memo: '' };
+    const nv = x.nv || Finder.nvNo(x.code, x.key);
+    cx[cid] = { code: x.code, key: x.key, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, name: x.name, gs, ...(hide.length ? { hide } : {}), ...(nv ? { nv } : {}), t: Date.now(), memo: '' };
     saveCx();
     const inGrp = chosen.filter(g => groupOf(g));
     const back = surveysAsc().some(s => Object.keys(s.q || {}).some(id => id.startsWith(cid + '#')));
@@ -14536,6 +14555,7 @@ const Yard = (() => {
     const inSel = (g) => grs.some(x => g >= x.min && g <= x.max);
     const btn = $('ydRAdd'); btn.disabled = true; btn.textContent = '단지를 찾는 중…';
     try {
+      await Finder.load().catch(() => {});                // 네이버 번호를 같이 붙이려고
       const [idx, kp, data] = await Promise.all([Data.index(code), Data.kapt(code), Data.loadYears(code, THIS_Y - 8, THIS_Y)]);
       const gs = new Map();
       for (const kind of ['sale', 'rent']) Data.eachTrade(data[kind], null, (key, t) => { if (!gs.has(key)) gs.set(key, new Set()); gs.get(key).add(t.g); });
@@ -14550,7 +14570,8 @@ const Yard = (() => {
       if (!confirm(`${where}에서 세대수 ${min}세대 이상${unk ? '(모르는 단지 포함)' : ''} 단지 ${fresh.length}개를 1등뽑기에 추가할까요? (평형 ${grs.map(g => g.k).join('·')})` + (cand.length > fresh.length ? `\n(${cand.length - fresh.length}개는 이미 있어서 건너뜁니다)` : ''))) return;
       const now = Date.now();
       fresh.forEach(key => { const p = Data.parseKey(key), all = [...gs.get(key)].sort((a, b) => a - b), hide = all.filter(g => !inSel(g));
-        cx[`${code}|${key}`] = { code, key, sido: reg[1], sgg: reg[2], dong: p.dong, jibun: p.jibun, name: p.name, gs: all, ...(hide.length ? { hide } : {}), t: now, memo: '' }; });
+        const nv = Finder.nvNo(code, key);
+        cx[`${code}|${key}`] = { code, key, sido: reg[1], sgg: reg[2], dong: p.dong, jibun: p.jibun, name: p.name, gs: all, ...(hide.length ? { hide } : {}), ...(nv ? { nv } : {}), t: now, memo: '' }; });
       saveCx(); Store.set('apt.lastRegion', { sido: reg[1], code });
       U.toast(`${where} 단지 ${fresh.length}개를 1등뽑기에 추가했습니다.`);
       show();
@@ -14827,7 +14848,7 @@ const Yard = (() => {
     m.onclick = (e) => {
       const k = e.target.dataset.m; if (!k) return; hideMenu();
       if (k === 'hist') openHist(id);
-      if (k === 'naver') LandLink.open(c.sgg, c.dong, c.name);
+      if (k === 'naver') LandLink.open(c.sgg, c.dong, c.name, c.nv);
       if (k === 'v3d') { App.showTab('v3d'); View3D.show({ code: c.code, key: c.key, sido: c.sido, sgg: c.sgg, dong: c.dong, jibun: c.jibun, name: c.name }); }
       if (k === 'sat') openSat(c);
       if (k === 'edit') openManual(id.split('#')[0]);
@@ -15163,7 +15184,7 @@ const Yard = (() => {
       <div class="tablewrap short"><table id="ydHTable"></table></div>
       <p class="hint">선 = 내가 조사한 호가(매매·전세), 점 = 실거래(매매, 직거래 제외). 가격대는 지금 가격대 폭(${ui.step || opts.step}억) 기준입니다.</p>`, true);
     hist = { cid, chart: null };
-    $('ydHNaver').onclick = () => LandLink.open(c.sgg, c.dong, c.name);
+    $('ydHNaver').onclick = () => LandLink.open(c.sgg, c.dong, c.name, c.nv);
     if ($('ydH3d')) $('ydH3d').onclick = () => { closeModal(); App.showTab('v3d'); View3D.show({ code: c.code, key: c.key, sido: c.sido, sgg: c.sgg, dong: c.dong, jibun: c.jibun, name: c.name }); };
     if ($('ydHSat')) $('ydHSat').onclick = () => { closeModal(); openSat(c); };
     $('ydHG').onclick = (e) => { const x = e.target.closest('button')?.dataset.g; if (x) { g = +x; draw(); } };
@@ -15384,7 +15405,15 @@ const Yard = (() => {
   new MutationObserver(() => { if (!root.hidden) open(); else { hideMenu(); } }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
   if (!root.hidden) open();
 
-  return { open, reload, has: (cid) => !!Store.get(KEY, {})[cid] };
+  /** 네이버 번호가 없는 1등뽑기 단지에 붙임 (2-5) → 붙인 개수 */
+  function fillNv() {
+    const base = inited ? cx : Store.get(KEY, {});
+    let n = 0;
+    for (const [cid, c] of Object.entries(base)) { if (!c || c.nv) continue; const v = Finder.nvNo(c.code || cid.slice(0, 5), c.key || cid.slice(6)); if (v) { c.nv = v; n++; } }
+    if (n) { if (inited) saveCx(); else Store.set(KEY, base); }
+    return n;
+  }
+  return { open, reload, fillNv, has: (cid) => !!Store.get(KEY, {})[cid] };
 })();
 ;
 /* ===== js/yardmap.js ===== */
@@ -22689,14 +22718,35 @@ const NaverLink = (() => {
   function guidePanel() {
     const tabEl = $('tab-guide'); if (!tabEl || $('nlGuide')) return;
     const s = document.createElement('section'); s.className = 'panel'; s.id = 'nlGuide';
-    s.innerHTML = '<div class="bar"><strong>🔗 네이버 단지 연결</strong><span class="grow"></span><button id="nlOpen" class="primary">열기</button></div>' +
+    s.innerHTML = '<div class="bar"><strong>🔗 네이버 단지 연결</strong><span class="grow"></span><button id="nlFill" title="시세트래킹·전수조사·랜드마크·1등뽑기 기록 중 네이버 번호가 없는 것에 붙여요">번호 붙이기</button><button id="nlOpen" class="primary">열기</button></div>' +
       `<p class="hint" style="margin:6px 0 0">네이버부동산 단지 목록을 아틀라스 실거래 단지와 짝지어요. <a href="${COLLECTOR}" target="_blank" rel="noopener">아틀라스 수집 버튼</a>으로 모은 파일을 열고, 확인한 뒤 GitHub에 올리면 돼요.</p>`;
     tabEl.appendChild(s); $('nlOpen').onclick = open;
+    $('nlFill').onclick = async () => { const r = await fillIds(); if (r && !(r.T + r.L + r.Y)) U.toast('네이버 번호를 붙일 기록이 더 없어요. (네이버 단지 목록이 올라간 지역의 기록만 붙일 수 있어요)'); };
   }
-  function init() { guidePanel(); }
+
+  /* ── (2-5) 기록에 네이버 번호 붙이기: 시세트래킹·전수조사·랜드마크·1등뽑기 (앞마당은 이 기록들을 그대로 씀)
+     이미 번호가 있는 기록은 건드리지 않음 · 네이버 단지 목록(data/naver)이 올라간 지역만 · 켤 때 한 번 자동으로 */
+  async function fillIds(quiet) {
+    if (typeof Vault !== 'undefined' && Vault.isLocked && Vault.isLocked()) return null;
+    if (typeof Finder === 'undefined') return null;
+    await Finder.load();
+    if (!Finder.nvReady()) { if (!quiet) U.toast('올라간 네이버 단지 목록이 없어요. 먼저 🔗 네이버 단지 연결에서 지역 목록을 만들어 올려 주세요.'); return null; }
+    const r = {
+      T: typeof Tracking !== 'undefined' && Tracking.fillNv ? Tracking.fillNv() : 0,
+      L: typeof Land !== 'undefined' && Land.fillNv ? Land.fillNv() : 0,
+      Y: typeof Yard !== 'undefined' && Yard.fillNv ? Yard.fillNv() : 0,
+    };
+    if (r.T + r.L + r.Y) U.toast(`🔗 네이버 번호를 붙였어요 — 시세트래킹·전수조사 ${r.T}개 · 랜드마크 ${r.L}개 · 1등뽑기 ${r.Y}개`);
+    return r;
+  }
+  function autoFill() {
+    const run = () => { fillIds(true).catch(e => console.warn('[naverlink] 번호 붙이기', e)); };
+    setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 20000 }) : run()), 9000);   // 첫 화면이 다 뜬 뒤 조용히
+  }
+  function init() { guidePanel(); autoFill(); }
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
 
-  return { open, norm, sim, matchRegion, atlasCodes, _addItems: addItems, _work: () => work, _regionFile: regionFile, LKEY };
+  return { open, fillIds, norm, sim, matchRegion, atlasCodes, _addItems: addItems, _work: () => work, _regionFile: regionFile, LKEY };
 })();
 ;
 /* ===== js/naverquote.js ===== */

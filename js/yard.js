@@ -153,7 +153,8 @@ const Yard = (() => {
     if (!chosen?.length) return U.toast('추가할 평형을 하나 이상 고르세요.');
     const gs = [...new Set([...(gsAll || []), ...chosen])].sort((a, b) => a - b);
     const hide = gs.filter(g => !chosen.includes(g));
-    cx[cid] = { code: x.code, key: x.key, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, name: x.name, gs, ...(hide.length ? { hide } : {}), t: Date.now(), memo: '' };
+    const nv = x.nv || Finder.nvNo(x.code, x.key);
+    cx[cid] = { code: x.code, key: x.key, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, name: x.name, gs, ...(hide.length ? { hide } : {}), ...(nv ? { nv } : {}), t: Date.now(), memo: '' };
     saveCx();
     const inGrp = chosen.filter(g => groupOf(g));
     const back = surveysAsc().some(s => Object.keys(s.q || {}).some(id => id.startsWith(cid + '#')));
@@ -285,6 +286,7 @@ const Yard = (() => {
     const inSel = (g) => grs.some(x => g >= x.min && g <= x.max);
     const btn = $('ydRAdd'); btn.disabled = true; btn.textContent = '단지를 찾는 중…';
     try {
+      await Finder.load().catch(() => {});                // 네이버 번호를 같이 붙이려고
       const [idx, kp, data] = await Promise.all([Data.index(code), Data.kapt(code), Data.loadYears(code, THIS_Y - 8, THIS_Y)]);
       const gs = new Map();
       for (const kind of ['sale', 'rent']) Data.eachTrade(data[kind], null, (key, t) => { if (!gs.has(key)) gs.set(key, new Set()); gs.get(key).add(t.g); });
@@ -299,7 +301,8 @@ const Yard = (() => {
       if (!confirm(`${where}에서 세대수 ${min}세대 이상${unk ? '(모르는 단지 포함)' : ''} 단지 ${fresh.length}개를 1등뽑기에 추가할까요? (평형 ${grs.map(g => g.k).join('·')})` + (cand.length > fresh.length ? `\n(${cand.length - fresh.length}개는 이미 있어서 건너뜁니다)` : ''))) return;
       const now = Date.now();
       fresh.forEach(key => { const p = Data.parseKey(key), all = [...gs.get(key)].sort((a, b) => a - b), hide = all.filter(g => !inSel(g));
-        cx[`${code}|${key}`] = { code, key, sido: reg[1], sgg: reg[2], dong: p.dong, jibun: p.jibun, name: p.name, gs: all, ...(hide.length ? { hide } : {}), t: now, memo: '' }; });
+        const nv = Finder.nvNo(code, key);
+        cx[`${code}|${key}`] = { code, key, sido: reg[1], sgg: reg[2], dong: p.dong, jibun: p.jibun, name: p.name, gs: all, ...(hide.length ? { hide } : {}), ...(nv ? { nv } : {}), t: now, memo: '' }; });
       saveCx(); Store.set('apt.lastRegion', { sido: reg[1], code });
       U.toast(`${where} 단지 ${fresh.length}개를 1등뽑기에 추가했습니다.`);
       show();
@@ -576,7 +579,7 @@ const Yard = (() => {
     m.onclick = (e) => {
       const k = e.target.dataset.m; if (!k) return; hideMenu();
       if (k === 'hist') openHist(id);
-      if (k === 'naver') LandLink.open(c.sgg, c.dong, c.name);
+      if (k === 'naver') LandLink.open(c.sgg, c.dong, c.name, c.nv);
       if (k === 'v3d') { App.showTab('v3d'); View3D.show({ code: c.code, key: c.key, sido: c.sido, sgg: c.sgg, dong: c.dong, jibun: c.jibun, name: c.name }); }
       if (k === 'sat') openSat(c);
       if (k === 'edit') openManual(id.split('#')[0]);
@@ -912,7 +915,7 @@ const Yard = (() => {
       <div class="tablewrap short"><table id="ydHTable"></table></div>
       <p class="hint">선 = 내가 조사한 호가(매매·전세), 점 = 실거래(매매, 직거래 제외). 가격대는 지금 가격대 폭(${ui.step || opts.step}억) 기준입니다.</p>`, true);
     hist = { cid, chart: null };
-    $('ydHNaver').onclick = () => LandLink.open(c.sgg, c.dong, c.name);
+    $('ydHNaver').onclick = () => LandLink.open(c.sgg, c.dong, c.name, c.nv);
     if ($('ydH3d')) $('ydH3d').onclick = () => { closeModal(); App.showTab('v3d'); View3D.show({ code: c.code, key: c.key, sido: c.sido, sgg: c.sgg, dong: c.dong, jibun: c.jibun, name: c.name }); };
     if ($('ydHSat')) $('ydHSat').onclick = () => { closeModal(); openSat(c); };
     $('ydHG').onclick = (e) => { const x = e.target.closest('button')?.dataset.g; if (x) { g = +x; draw(); } };
@@ -1133,5 +1136,13 @@ const Yard = (() => {
   new MutationObserver(() => { if (!root.hidden) open(); else { hideMenu(); } }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
   if (!root.hidden) open();
 
-  return { open, reload, has: (cid) => !!Store.get(KEY, {})[cid] };
+  /** 네이버 번호가 없는 1등뽑기 단지에 붙임 (2-5) → 붙인 개수 */
+  function fillNv() {
+    const base = inited ? cx : Store.get(KEY, {});
+    let n = 0;
+    for (const [cid, c] of Object.entries(base)) { if (!c || c.nv) continue; const v = Finder.nvNo(c.code || cid.slice(0, 5), c.key || cid.slice(6)); if (v) { c.nv = v; n++; } }
+    if (n) { if (inited) saveCx(); else Store.set(KEY, base); }
+    return n;
+  }
+  return { open, reload, fillNv, has: (cid) => !!Store.get(KEY, {})[cid] };
 })();

@@ -325,5 +325,7 @@ const Finder = (() => {
   }
   /** 네이버 단지 정보 (없으면 null) */
   const naver = (code, key) => nvMap.get(code + '|' + key) || null;
-  return { attach, areas, find, load, naver };
+  /** 네이버 단지 번호 (목록을 아직 안 불러왔거나 없으면 null) */
+  const nvNo = (code, key) => { const it = nvMap.get(code + '|' + key); return it ? it.n : null; };
+  return { attach, areas, find, load, naver, nvNo, nvReady: () => nvMap.size > 0 };
 })();
