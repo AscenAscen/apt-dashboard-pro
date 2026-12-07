@@ -17,11 +17,11 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <script>
   /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
-  var BUILD = '3b986f52';
+  var BUILD = '635b7cdb';
   var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css', 'css/mobilenav.css', 'css/atlasui.css'];
   var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
   function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
-  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=3b986f52' + BUILD + '" onerror="cssRaw()">');
+  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=635b7cdb' + BUILD + '" onerror="cssRaw()">');
 </script>
 </head>
 <body>
@@ -1506,7 +1506,7 @@
    · 지금: 모든 파일을 "동시에" 받기 시작하고, 실행은 목록 순서대로 (async=false)
    · 엑셀 라이브러리(lib/xlsx.full.min.js)는 엑셀 버튼을 누를 때 needXLSX() 로 불러옵니다 */
 (function () {
-  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landboard.js', 'js/land.js', 'js/imjang.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/alerts.js', 'js/compact.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/mobilenav.js', 'js/atlasui.js', 'js/app.js'];
+  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landboard.js', 'js/land.js', 'js/imjang.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/alerts.js', 'js/compact.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/mobilenav.js', 'js/atlasui.js', 'js/naverlink.js', 'js/app.js'];
   var RAWJS = FILES.filter(function (f) { return f.indexOf('js/') === 0; });
   var LIBS = FILES.filter(function (f) { return f.indexOf('js/') !== 0; });
   function add(src, async, onerror) {
