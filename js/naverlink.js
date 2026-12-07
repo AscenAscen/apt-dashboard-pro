@@ -46,7 +46,7 @@ const NaverLink = (() => {
     A.forEach((n, k) => { hit += Math.min(n, B.get(k) || 0); });
     return (2 * hit) / Math.max(1, (x.length - 1) + (y.length - 1));
   }
-  const jnorm = (j) => String(j || '').replace(/\s+/g, '').replace(/번지$/, '').replace(/^0+/, '').replace(/-0+$/, '').replace(/-0*/, '-');
+  const jnorm = (j) => String(j || '').replace(/\s+/g, '').replace(/외\d*필지|일원|일대|번지$/g, '').replace(/^0+/, '').replace(/-0+$/, '').replace(/-0*/, '-');
   const jmain = (j) => jnorm(j).replace(/^산/, '').split('-')[0];
   const year = (s) => { const m = String(s || '').match(/(19|20)\d\d/); return m ? +m[0] : null; };
 
