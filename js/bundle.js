@@ -23068,11 +23068,15 @@ const OnePan = (() => {
 #tab-onepan .opcard .p{display:block;font-size:11.5px}
 #tab-onepan .opcard .p em{font-style:normal;font-weight:800}
 #tab-onepan .opcard.noq{border-left-color:var(--sub,#8b949e);opacity:.85}
+#tab-onepan .opcard.old{opacity:.55}
 #tab-onepan .opcard .tg{display:inline-block;font-size:10px;padding:0 4px;border-radius:5px;background:rgba(234,179,8,.18);color:#d97706;margin-left:3px;vertical-align:1px}
 #opModal .opps{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;margin:8px 0}
 #opModal .opps label{display:flex;gap:6px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;cursor:pointer}
 #opModal .opps label small{display:block;color:var(--sub);font-size:11px}
 #opModal .opps label.on{border-color:var(--accent);background:rgba(88,166,255,.08)}
+#opModal table{width:100%;border-collapse:collapse;font-size:13px}#opModal td,#opModal th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+#opModal .up{color:#e5484d;font-weight:700}#opModal .dn{color:#3e8bff;font-weight:700}#opModal .nw{color:#16a34a;font-weight:700}
+#opModal .tg{display:inline-block;font-size:10px;padding:0 4px;border-radius:5px;background:rgba(234,179,8,.18);color:#d97706}
 #opModal .oprow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}`;
     document.head.appendChild(s);
   }
@@ -23080,6 +23084,10 @@ const OnePan = (() => {
     root.innerHTML = `<div class="ophead"><h2>한판정리</h2><span class="hint" id="opSum"></span></div>
       <div class="opbar">
         <span class="fhost"><input type="search" id="opFind" placeholder="🔎 단지 검색해서 넣기 (네이버 단지 이름, 예: 헬리오시티)" autocomplete="off"></span>
+        <button type="button" id="opXls" title="넣어 둔 평형을 아틀라스 수집 버튼 [내 단지 호가]에 넣을 엑셀로 받아요">⬇ ① 수집용 엑셀 받기</button>
+        <button type="button" id="opUp" class="primary" title="수집 버튼이 만든 결과 엑셀(.xlsx) 또는 .json">⬆ ② 수집 결과 올리기</button>
+        <input type="file" id="opFile" accept=".xlsx,.json" hidden>
+        <span class="hint" id="opUpd"></span>
       </div>
       <div class="opbar" id="opFilters">
         <span class="presets" id="opPs" title="평형 묶음: 59 = 58~60.9㎡ · 74 = 72~76.9㎡ · 84 = 83~85.9㎡">
@@ -23091,7 +23099,7 @@ const OnePan = (() => {
         <label><input type="checkbox" id="opEmpty"> 빈 지역도 보기</label>
       </div>
       <p class="opnote">가로는 서울 → 경기 순으로 지역, 세로는 <b>네이버 매매 호가</b> 억대 칸이에요. 호가가 없는 카드는 맨 아래 <b>호가 없음</b> 줄에 모여요. 카드를 누르면 평형 넣기/빼기·네이버 페이지·빼기를 할 수 있어요.
-      <br>이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요. (엑셀로 호가 넣기는 2단계에서 들어가요)</p>
+      <br>호가 넣기: <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 아틀라스 수집 버튼 <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. 이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요.</p>
       <div class="opwrap" id="opWrap"></div>`;
     Finder.attach(document.getElementById('opFind'), (x) => { document.getElementById('opFind').value = ''; addFound(x); });
     const $ = (id) => document.getElementById(id);
@@ -23105,6 +23113,9 @@ const OnePan = (() => {
     num('opGmin', 'gmin'); num('opGmax', 'gmax'); num('opHh', 'hh'); num('opYr', 'yr');
     $('opRent').onchange = () => { opts.rent = $('opRent').checked; saveOpts(); render(); };
     $('opEmpty').onchange = () => { opts.empty = $('opEmpty').checked; saveOpts(); render(); };
+    $('opXls').onclick = exportXls;
+    $('opUp').onclick = () => $('opFile').click();
+    $('opFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); };
     $('opWrap').onclick = (e) => { const c = e.target.closest('.opcard'); if (c) cardMenu(c.dataset.n, +c.dataset.g); };
     syncFilters();
   }
@@ -23118,7 +23129,8 @@ const OnePan = (() => {
     const it = c.it, q = c.q || {}, yy = it.yr ? `’${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}세대` : '';
     const rent = opts.rent && q.r != null ? ` · 전세 ${eok(q.r)}` : '';
     const price = c.s != null ? `매매 <em>${eok(c.s)}</em>${q.sk ? '<span class="tg" title="세입자 없는 매물이 없어 세 낀 매물 최저가">세낀</span>' : ''}${rent}` : `호가 없음${rent}`;
-    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}" data-n="${it.n}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)} · 눌러서 평형 넣기/빼기">` +
+    const old = q.at && (Date.now() - new Date(String(q.at).replace(' ', 'T')).getTime()) > 30 * 864e5;
+    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}" data-n="${it.n}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${old ? ' (30일 넘은 호가)' : ''} · 눌러서 메뉴">` +
       `<b>${esc(it.nm)}</b>${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>` +
       `<span class="p">${c.g}㎡ · ${price}</span></button>`;
   }
@@ -23147,6 +23159,8 @@ const OnePan = (() => {
     const none = `<tr class="none"><th class="band">호가 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;
     wrap.innerHTML = `<table class="opboard"><thead>${head}</thead><tbody>${rows}${none}</tbody></table>`;
     const nCx = Object.keys(items).length, nCard = list.length, nQ = list.filter(c => c.s != null).length;
+    const last = (opts.log || [])[0];
+    document.getElementById('opUpd').textContent = last ? `호가 업데이트: ${String(last.at).slice(0, 16)} (${last.n}장)` : '아직 올린 호가가 없어요';
     document.getElementById('opSum').textContent = `단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}`;
   }
 
@@ -23216,6 +23230,93 @@ const OnePan = (() => {
     document.getElementById('opMDel').onclick = () => {
       if (!confirm(`${it.nm}을(를) 한판정리에서 뺄까요? (모은 호가도 같이 지워져요)`)) return;
       delete items[n]; save(); m.hidden = true; render(); U.toast(`${it.nm}을(를) 뺐어요`);
+    };
+  }
+
+  /* ═════════ 2단계: 엑셀로 호가 넣기 ═════════ */
+  const GROUP = ['매매', '매매 개수', '전월 대비', '전세', '전세 개수', '전월 대비', '매-전(투자금)', '전월 대비', '전세가율', '전월 대비'];   // 수집 버튼·시세트래킹과 같은 양식
+  const ymLabel = (ym) => `${Math.floor(ym / 100)}년 ${ym % 100}월`;
+  const nowYm = () => { const d = new Date(); return d.getFullYear() * 100 + d.getMonth() + 1; };
+  const rowId = (it, g) => `${it.code}|${it.key || `${it.dn || ''}||${it.nm}`}#${g}`;     // 아틀라스ID 칸 (수집 버튼이 그대로 돌려줌)
+  const regName = (code) => (regMap.get(code) ? regMap.get(code)[2] : code);
+
+  /** ① 수집용 엑셀 — 전체 또는 지금 판에 보이는 카드만 */
+  function exportXls() {
+    const all = [];
+    for (const it of Object.values(items)) for (const g of (it.sel || [])) all.push({ it, g });
+    if (!all.length) return U.toast('먼저 단지를 넣어 주세요.');
+    const vis = cards().list;
+    const m = modal();
+    m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>① 수집용 엑셀 받기</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:0">받은 엑셀을 네이버페이 부동산(fin.land.naver.com)에서 <b>아틀라스 수집 버튼 → [내 단지 호가]</b>에 넣으면 호가가 채워진 결과 엑셀이 나와요.</p>
+      <button class="primary" id="opXAll">넣어 둔 평형 전부 (${all.length}장)</button>
+      <button id="opXVis" ${vis.length && vis.length !== all.length ? '' : 'disabled'}>지금 판에 보이는 카드만 (${vis.length}장)</button></div>`;
+    m.hidden = false;
+    const go = (list) => {
+      const cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
+      list.sort((a, b) => ord(a.it.code) - ord(b.it.code) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
+      const ym = nowYm();
+      const fixed = ['지역', '단지명', '동', '연식', '세대수', '종류'], tail = ['아틀라스ID', '네이버번호', '전용㎡', '수집일', '세낀'];
+      const top = ['한판정리 수집용 엑셀 — 아틀라스 수집 버튼 [내 단지 호가]에 넣으세요', '', '', '', '', '', ymLabel(ym), ...Array(GROUP.length - 1).fill(''), ...tail.map(() => '')];
+      const head = [...fixed, ...GROUP, ...tail];
+      const rows = list.map(({ it, g }) => [regName(it.code), it.nm, it.dn || '', it.yr || '', it.hh || '', KIND[it.kind] || '아파트', ...GROUP.map(() => ''), rowId(it, g), it.n, g, '', '']);
+      const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+      U.xlsx(`네이버수집용_한판정리_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.xlsx`, [{ name: '시세트래킹', rows: [top, head, ...rows] }]);
+      m.hidden = true; U.toast(`${list.length}장짜리 수집용 엑셀을 받았어요. 수집 버튼 [내 단지 호가]에 넣어 주세요.`);
+    };
+    document.getElementById('opXAll').onclick = () => go(all);
+    document.getElementById('opXVis').onclick = () => go(vis.map(c => ({ it: c.it, g: c.g })));
+  }
+
+  /** ② 결과 파일 읽기 → [{ n, g, s, sn, r, rn, sk }] */
+  async function readResult(f) {
+    const res = await NaverQuote.readFile(f);           // 수집 버튼 결과(.json/.xlsx) 읽기 — 시세트래킹 기록은 건드리지 않음
+    const byId = new Map();
+    for (const it of Object.values(items)) for (const g of Object.keys(it.ps || {})) byId.set(rowId(it, +g), { n: it.n, g: +g });
+    const out = [], miss = [];
+    for (const x of res.rows) {
+      let hit = byId.get(String(x.id));
+      if (!hit && x.n && items[x.n]) { const g = +(x.g ?? String(x.id).split('#')[1]); if (g) hit = { n: x.n, g: Math.floor(g) }; }
+      if (!hit) { miss.push(x); continue; }
+      out.push({ ...hit, s: x.s ?? null, sn: x.sn ?? null, r: x.r ?? null, rn: x.rn ?? null, sk: !!x.sk });
+    }
+    return { ym: res.ym, at: res.at || '', rows: out, miss };
+  }
+  async function upload(f) {
+    let res;
+    try { res = await readResult(f); } catch (e) { return U.toast('읽지 못했어요: ' + (e.message || e)); }
+    if (!res.rows.length) return U.toast(res.miss.length ? '이 파일의 단지가 한판정리에 없어요. 한판정리에서 받은 수집용 엑셀로 수집한 결과인지 확인해 주세요.' : '파일에 단지가 없어요.');
+    const bs = bands(), lab = (s) => { if (s == null) return '호가 없음'; const i = bandIdx(bs, s); return i < 0 ? '' : bs[i].label; };
+    const pl = res.rows.map(x => {
+      const it = items[x.n], old = ((it && it.q) || {})[x.g] || {};
+      const kind = old.s == null && x.s != null ? 'nw' : old.s != null && x.s != null && x.s !== old.s ? (x.s > old.s ? 'up' : 'dn') : (old.s != null && x.s == null ? 'gone' : 'same');
+      return { x, it, old, kind, move: lab(old.s) !== lab(x.s) };
+    }).filter(p => p.it);
+    const cnt = (k) => pl.filter(p => p.kind === k).length, moves = pl.filter(p => p.move).length;
+    const fmtQ = (q) => (q.s != null ? eok(q.s) : '-');
+    const body = pl.filter(p => p.kind !== 'same').slice(0, 400).map(p => `<tr><td>${esc(regName(p.it.code))} <b>${esc(p.it.nm)}</b> ${p.x.g}㎡${p.x.sk ? ' <span class="tg">세낀</span>' : ''}</td>
+      <td class="${p.kind === 'gone' ? '' : p.kind}">${fmtQ(p.old)} → ${fmtQ(p.x)}</td><td>${p.move ? `${esc(lab(p.old.s))} → <b>${esc(lab(p.x.s))}</b>` : ''}</td></tr>`).join('');
+    const m = modal();
+    m.innerHTML = `<div class="modalbox" style="width:min(820px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>② 수집 결과 올리기 — 미리보기</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p style="margin:6px 0">수집 ${esc(String(res.at).slice(0, 16))} · 카드 ${pl.length}장 — 새로 생긴 호가 <b class="nw">${cnt('nw')}</b> · 오름 <b class="up">${cnt('up')}</b> · 내림 <b class="dn">${cnt('dn')}</b> · 같음 ${cnt('same')}${cnt('gone') ? ` · 호가 사라짐 ${cnt('gone')}` : ''} · 억대 칸이 바뀌는 카드 <b>${moves}</b>장${res.miss.length ? ` · 한판정리에 없는 줄 ${res.miss.length}개(건너뜀)` : ''}</p>
+      <p class="hint" style="margin:0 0 6px">올리기 직전 상태는 <b>복구 지점</b>으로 자동 저장돼요. 다른 탭(시세트래킹·전수조사)의 기록은 바뀌지 않아요.</p>
+      <div style="max-height:50vh;overflow:auto"><table><tr><th>단지 · 평형</th><th>매매 호가</th><th>억대 칸</th></tr>${body || '<tr><td colspan="3">바뀌는 호가가 없어요. (수집일만 새로 적어요)</td></tr>'}</table></div>
+      <div class="oprow"><button class="primary" id="opApply">한판에 올리기</button><button data-close>취소</button></div></div>`;
+    m.hidden = false;
+    document.getElementById('opApply').onclick = async () => {
+      document.getElementById('opApply').disabled = true;
+      if (typeof Safety !== 'undefined' && Safety.point) {
+        const ok = await Safety.point('한판정리 호가 올리기 직전', `${f.name} · ${pl.length}장`);
+        if (!ok && !confirm('복구 지점을 저장하지 못했어요. 그래도 올릴까요?')) { document.getElementById('opApply').disabled = false; return; }
+      }
+      for (const p of pl) {
+        const it = p.it; it.q = it.q || {};
+        const prev = it.q[p.x.g];
+        it.q[p.x.g] = { s: p.x.s, sn: p.x.sn, r: p.x.r, rn: p.x.rn, sk: p.x.sk || undefined, at: res.at, ...(prev && prev.at && prev.at !== res.at ? { prev: { s: prev.s ?? null, r: prev.r ?? null, at: prev.at } } : {}) };
+      }
+      opts.log = [{ at: res.at, file: f.name, n: pl.length }, ...(opts.log || [])].slice(0, 30);
+      save(); saveOpts(); m.hidden = true; render();
+      U.toast(`호가를 올렸어요: ${pl.length}장 (억대 칸 바뀐 카드 ${moves}장) — 되돌리려면 가이드·설정 → 안전 보관 → 복구 지점`);
     };
   }
 
