@@ -21,7 +21,7 @@ const Safety = (() => {
   const NAMES = {
     'apt.tracking.v1': ['시세트래킹 단지', '개'], 'apt.folders.v1': ['트래킹 폴더', '개'], 'apt.survey.v1': ['전수조사 값', '개'], 'apt.trkPins.v1': ['고정한 폴더', '개'],
     'apt.land.v1': ['랜드마크 단지', '개'], 'apt.landMonths.v1': ['랜드마크 시세 달', '개'], 'apt.landboard.v1': ['랜드마크 판 설정', '개'],
-    'apt.yard.v1': ['1등뽑기 기록', '개'], 'apt.yardSurveys.v1': ['1등뽑기 조사', '개'], 'apt.yardPicks.v1': ['1등뽑기 선택', '개'], 'apt.yardmap.v1': ['앞마당 지역 판', '개'],
+    'apt.yard.v1': ['1등뽑기 기록', '개'], 'apt.yardSurveys.v1': ['1등뽑기 조사', '개'], 'apt.yardPicks.v1': ['1등뽑기 선택', '개'], 'apt.yardmap.v1': ['앞마당 지역 판', '개'], 'apt.onepan.v1': ['한판정리 단지', '개'],
     'apt.onepage.v1': ['원페이지 글', '개'], 'apt.cmp2.v1': ['비교 탭 기록', '개'], 'apt.labelEdits.v1': ['라벨 고친 이름', '개'], 'apt.labelPresets.v1': ['라벨 프리셋', '개'], 'apt.olFix.v1': ['단지 경계 고친 필지', '개'],
     'apt.grouping.v1': ['시세그룹핑 표', '개'], 'apt.loc.v1': ['입지 메모', '개'], 'apt.imjang.v1': ['임장 기록', '개'], 'apt.my.v1': ['내 분석', '개'], 'apt.eval.v1': ['비교평가 기록', '개'], 'apt.evalTables.v1': ['비교평가 표', '개'],
     'apt.alias.v1': ['단지 별칭', '개'], 'apt.pins.v1': ['고정 핀', '개'], 'apt.surveyMeta.v1': ['조사 이름·메모', '개'], 'apt.imjangMap.v1': ['임장지도 설정·선', '개'], 'apt.homePresets.v1': ['홈 프리셋', '개'], 'apt.naverLink.v1': ['네이버 연결 직접 정한 것', '개'],
@@ -1705,10 +1705,14 @@ const Finder = (() => {
     const byJ = new Map(); list.forEach(x => { if (x.jibun) { const k = `${x.code}|${x.dong}|${jn(x.jibun)}`; if (!byJ.has(k)) byJ.set(k, x); } });
     // 네이버 단지 목록: 연결된 아틀라스 단지에는 네이버 이름·번호를 붙이고, 연결 안 된(실거래 없는) 단지는 새로 넣음
     nvMap = new Map();
-    for (const { code, items } of nv) {
-      for (const it of items) {
+    // 연결된 단지를 먼저, 연결 안 된 단지를 나중에 (이미 다른 네이버 단지가 붙은 아틀라스 단지는 빼앗지 않게)
+    const ordered = [];
+    for (const { code, items } of nv) for (const it of items) ordered.push({ code, it });
+    ordered.sort((a, b) => ((b.it.a || []).length ? 1 : 0) - ((a.it.a || []).length ? 1 : 0));
+    for (const { code, it } of ordered) {
+      {
         let links = (it.a || []).filter(([c]) => regs.get(c));
-        if (!links.length) { const y = byJ.get(`${code}|${it.dn}|${jn(it.j)}`); if (y) links = [[y.code, y.key]]; }   // 연결 안 됐어도 같은 동·지번의 아틀라스 단지가 있으면 그 단지로 (중복 방지)
+        if (!links.length) { const y = byJ.get(`${code}|${it.dn}|${jn(it.j)}`); if (y && !y.nv) links = [[y.code, y.key]]; }   // 연결 안 됐어도 같은 동·지번의 아틀라스 단지가 있으면 그 단지로 (중복 방지)
         const tg = links.length ? links : [[code, `${it.dn || ''}|${it.j || ''}|${it.nm || it.n}`]];
         for (const [c, k] of tg) {
           const reg = regs.get(c); if (!reg) continue;
@@ -8414,9 +8418,10 @@ const Survey = (() => {
       if (nvInfo.has) {
         const byKey = new Map(), byJ = new Map();
         for (const r of map.values()) if (r.jibun) { const k = `${r.dong}|${jn(r.jibun)}`; if (!byJ.has(k)) byJ.set(k, r.key); }
-        for (const it of nvf.items) {
+        const nvItems = [...nvf.items].sort((a, b) => ((b.a || []).length ? 1 : 0) - ((a.a || []).length ? 1 : 0));   // 연결된 단지 먼저
+        for (const it of nvItems) {
           let keys = (it.a || []).filter(([c]) => c === code).map(([, k]) => k);
-          if (!keys.length) { const k = byJ.get(`${it.dn}|${jn(it.j)}`); if (k) keys = [k]; }   // 연결 안 됐어도 같은 동·지번의 실거래 단지가 있으면 그 단지로 (중복 줄 방지)
+          if (!keys.length) { const k = byJ.get(`${it.dn}|${jn(it.j)}`); if (k && !byKey.has(k)) keys = [k]; }   // 다른 네이버 단지가 이미 붙은 줄은 빼앗지 않음   // 연결 안 됐어도 같은 동·지번의 실거래 단지가 있으면 그 단지로 (중복 줄 방지)
           const tgt = keys.length ? keys : [nvKey(it)];
           const yr = +String(it.ua || '').slice(0, 4) || null;
           tgt.forEach(k => byKey.set(k, it));
@@ -8984,7 +8989,7 @@ const Vault = (() => {
   const $ = (id) => document.getElementById(id);
   const BK = 'apt.lastBackup', REMIND_DAYS = 14;
   // 함께 옮기는 그 밖의 저장 항목 (시세그룹핑 표, 입지 메모, 조사 이름·메모, 대중교통 메모)
-  const EXTRA = ['apt.grouping.v1', 'apt.loc.v1', 'apt.surveyMeta.v1', 'apt.alias.v1', 'apt.pins.v1', 'apt.land.v1', 'apt.landMonths.v1', 'apt.imjang.v1', 'apt.my.v1', 'apt.tabs.v1', 'apt.aui.v1', 'apt.hubs.v1', 'apt.mapLabel.v1', 'apt.cmpPrice.v1', 'apt.eval.v1', 'apt.stations.v1', 'apt.cmpStations.v1', 'apt.saveFolders.v1', 'apt.sizes.v1', 'apt.tabZoom.v1', 'apt.pmLabels.v1', 'apt.pmExtra.v1', 'apt.evalTables.v1', 'apt.pmOpts.v1', 'apt.pmDirect.v1', 'apt.pmHidden.v1', 'apt.pmChecked.v1', 'apt.pmSize.v1', 'apt.pvEdit.v1', 'apt.trkChecked.v1', 'apt.pmAreas.v1', 'apt.trkPins.v1', 'apt.supply.v1', 'apt.supplyOpts.v1', 'apt.supplyPins.v1', 'apt.supplyStyles.v1', 'apt.supplyApi.v1', 'apt.supplyCmp.v1', 'apt.home.v2', 'apt.homePresets.v1', 'apt.migration.v1', 'apt.cxmap.v1', 'apt.cxmapStyle.v1', 'apt.cxmapPresets.v1', 'apt.cmdk.v1', 'apt.yard.v1', 'apt.yardSurveys.v1', 'apt.yardPicks.v1', 'apt.yardOpts.v1', 'apt.yardmap.v1', 'apt.onepage.v1', 'apt.cmp2.v1', 'apt.imjangMap.v1'];
+  const EXTRA = ['apt.grouping.v1', 'apt.loc.v1', 'apt.surveyMeta.v1', 'apt.alias.v1', 'apt.pins.v1', 'apt.land.v1', 'apt.landMonths.v1', 'apt.imjang.v1', 'apt.my.v1', 'apt.tabs.v1', 'apt.aui.v1', 'apt.hubs.v1', 'apt.mapLabel.v1', 'apt.cmpPrice.v1', 'apt.eval.v1', 'apt.stations.v1', 'apt.cmpStations.v1', 'apt.saveFolders.v1', 'apt.sizes.v1', 'apt.tabZoom.v1', 'apt.pmLabels.v1', 'apt.pmExtra.v1', 'apt.evalTables.v1', 'apt.pmOpts.v1', 'apt.pmDirect.v1', 'apt.pmHidden.v1', 'apt.pmChecked.v1', 'apt.pmSize.v1', 'apt.pvEdit.v1', 'apt.trkChecked.v1', 'apt.pmAreas.v1', 'apt.trkPins.v1', 'apt.supply.v1', 'apt.supplyOpts.v1', 'apt.supplyPins.v1', 'apt.supplyStyles.v1', 'apt.supplyApi.v1', 'apt.supplyCmp.v1', 'apt.home.v2', 'apt.homePresets.v1', 'apt.migration.v1', 'apt.cxmap.v1', 'apt.cxmapStyle.v1', 'apt.cxmapPresets.v1', 'apt.cmdk.v1', 'apt.yard.v1', 'apt.yardSurveys.v1', 'apt.yardPicks.v1', 'apt.yardOpts.v1', 'apt.yardmap.v1', 'apt.onepage.v1', 'apt.cmp2.v1', 'apt.imjangMap.v1', 'apt.onepan.v1', 'apt.onepanOpts.v1'];
   let locked = Store.get('apt.lock', false);
 
   /* ── 묶기 / 풀기 ── */
@@ -9003,13 +9008,13 @@ const Vault = (() => {
     for (const k of Object.keys(extra)) {
       const cur = Store.get(k, null);
       if (!cur || !merge) Store.set(k, extra[k]);
-      else if (k === 'apt.yardOpts.v1' || k === 'apt.yardmap.v1' || k === 'apt.imjangMap.v1') Store.set(k, extra[k]);         // 1등뽑기 설정(평형 그룹 목록)·앞마당 지역 판은 통째로
+      else if (k === 'apt.yardOpts.v1' || k === 'apt.yardmap.v1' || k === 'apt.imjangMap.v1' || k === 'apt.onepanOpts.v1') Store.set(k, extra[k]);         // 1등뽑기 설정(평형 그룹 목록)·앞마당 지역 판은 통째로
       else if (k === 'apt.grouping.v1') { const names = new Set(cur.boards.map(b => b.name)); cur.boards.push(...extra[k].boards.filter(b => !names.has(b.name))); Store.set(k, cur); }
       else { for (const id of Object.keys(extra[k])) cur[id] = { ...(cur[id] || {}), ...extra[k][id] }; Store.set(k, cur); }   // 단지별 메모는 칸 단위로 합침
     }
     const n = Tracking.importAll(obj, merge);
     if (typeof Grouping !== 'undefined') Grouping.reload();
-    [typeof Alias !== 'undefined' && Alias, typeof Pins !== 'undefined' && Pins, typeof Land !== 'undefined' && Land, typeof Imjang !== 'undefined' && Imjang, typeof Yard !== 'undefined' && Yard.reload && Yard, typeof YardMap !== 'undefined' && YardMap.reload && YardMap].forEach(m => m && m.reload());
+    [typeof Alias !== 'undefined' && Alias, typeof Pins !== 'undefined' && Pins, typeof Land !== 'undefined' && Land, typeof Imjang !== 'undefined' && Imjang, typeof Yard !== 'undefined' && Yard.reload && Yard, typeof YardMap !== 'undefined' && YardMap.reload && YardMap, typeof OnePan !== 'undefined' && OnePan.reload && OnePan].forEach(m => m && m.reload());
     if (typeof Survey !== 'undefined') Survey.open();
     return n;
   }
@@ -13198,7 +13203,7 @@ const Settings = (() => {
 
   const nav = () => $('tabs');
   // 처음 상태에서 위쪽 메뉴에 보이는 탭 — 나머지는 [더보기] 안에 들어갑니다 (설정 탭은 항상 위쪽)
-  const DEFAULT_TOP = ['start', 'yardmap', 'yard', 'tracking', 'alerts', 'land', 'onepage', 'cmp2', 'survey', 'guide'];
+  const DEFAULT_TOP = ['start', 'yardmap', 'yard', 'tracking', 'onepan', 'alerts', 'land', 'onepage', 'cmp2', 'survey', 'guide'];
   const nameOf = (btn) => { const t = [...btn.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim(); return t || btn.dataset.tab; };
   const names = () => new Map(defaults.map(d => [d.id, d.name]));
   let moreEl = null, popEl = null, cur = '';
@@ -17018,19 +17023,20 @@ const AutoSync = (() => {
   const TRK = ['apt.tracking.v1', 'apt.folders.v1', 'apt.trkMonths.v1', 'apt.survey.v1'];     // 시세트래킹이 한꺼번에 저장하는 값
   const TRK_ETC = ['apt.trkPins.v1'];                                                          // 고정한 폴더
   const YARD = ['apt.yard.v1', 'apt.yardSurveys.v1', 'apt.yardPicks.v1', 'apt.yardOpts.v1'];   // 1등뽑기
-  const YM = ['apt.yardmap.v1'];                                                                 // 앞마당 지역 판 (켜짐 상태·급지 색·추가한 지역)
+  const YM = ['apt.yardmap.v1'];
+  const OPN = ['apt.onepan.v1', 'apt.onepanOpts.v1'];                                          // 한판정리: 단지·호가 · 지역 순서·억대 칸·필터 (js/onepan.js)                                                                 // 앞마당 지역 판 (켜짐 상태·급지 색·추가한 지역)
   const LBL = ['apt.labels.v1', 'apt.labelEdits.v1', 'apt.labelPresets.v1', 'apt.olFix.v1'];   // + 홈 단지 경계에서 손으로 고친 필지                  // 지도 라벨 설정·짧은 이름·숨김·강조 (js/labelkit.js)
   const OPC = ['apt.onepage.v1', 'apt.cmp2.v1'];                                                // 원페이지 글 · 비교 탭(양식·적은 값·저장한 세트). 화면 설정(apt.onepageUi.v1·apt.cmp2Ui.v1)은 이 기기만
   const LAND = ['apt.land.v1', 'apt.landMonths.v1', 'apt.landboard.v1'];                       // 랜드마크 탭: 단지·시세 기록 · 판 가격 구간 (js/land.js · js/landboard.js)
   const IMM = 'apt.imjangMap.v1';                                                               // 임장지도: 그린 선(line)만 맞춤 — 지도 위치·지역·필터는 기기마다 따로 (js/imjangmap.js)
   const SUP = ['apt.supply.v1', 'apt.supplyPins.v1', 'apt.supplyStyles.v1'];                   // 공급지도 탭: 올린 입주물량 자료 · 직접 찍은 위치 · 내 스타일 (js/supplymap.js)
   const SUPO = 'apt.supplyOpts.v1';                                                             // 공급지도 설정: 라벨 모양(label)·적정 수요 비율(ratio)만 맞춤 — 지역·보기·지도 높이·정렬은 기기마다 따로
-  const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM, ...SUP, SUPO];
+  const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM, ...SUP, SUPO, ...OPN];
   const CV = 4;                                                                                  // 이 코드의 동기화 버전 (저장소 파일에 같이 적음 — 더 큰 값이 보이면 "새로고침하세요")
   const LEGACY = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL];                                  // 항목 목록(keys)이 없는 예전 기기가 맡았던 것 — 나머지는 "모르는 항목"으로 취급
   const SNAP = 'autosync.snap', SNAP_N = 3;
   const NAMES = { 'apt.tracking.v1': '시세트래킹 단지', 'apt.folders.v1': '트래킹 폴더', 'apt.trkMonths.v1': '트래킹 달', 'apt.survey.v1': '전수조사 값', 'apt.trkPins.v1': '고정한 폴더',
-    'apt.yard.v1': '1등뽑기 기록', 'apt.yardSurveys.v1': '1등뽑기 조사', 'apt.yardPicks.v1': '1등뽑기 선택', 'apt.yardOpts.v1': '1등뽑기 설정', 'apt.yardmap.v1': '앞마당 지역 판',
+    'apt.yard.v1': '1등뽑기 기록', 'apt.yardSurveys.v1': '1등뽑기 조사', 'apt.yardPicks.v1': '1등뽑기 선택', 'apt.yardOpts.v1': '1등뽑기 설정', 'apt.yardmap.v1': '앞마당 지역 판', 'apt.onepan.v1': '한판정리 단지', 'apt.onepanOpts.v1': '한판정리 설정',
     'apt.labels.v1': '지도 라벨 설정', 'apt.labelEdits.v1': '라벨 고친 이름', 'apt.labelPresets.v1': '라벨 프리셋', 'apt.olFix.v1': '단지 경계 고친 필지',
     'apt.onepage.v1': '원페이지 글', 'apt.cmp2.v1': '비교 탭 기록', 'apt.land.v1': '랜드마크 단지', 'apt.landMonths.v1': '랜드마크 시세 달', 'apt.landboard.v1': '랜드마크 판 설정', 'apt.imjangMap.v1': '임장지도 선',
     'apt.supply.v1': '공급지도 자료', 'apt.supplyPins.v1': '공급지도 찍은 위치', 'apt.supplyStyles.v1': '공급지도 내 스타일', 'apt.supplyOpts.v1': '공급지도 라벨 모양' };
@@ -17129,6 +17135,7 @@ const AutoSync = (() => {
     if (chg(TRK_ETC)) { TRK_ETC.forEach(put); n++; }
     if (chg(YARD)) { YARD.forEach(put); if (typeof Yard !== 'undefined' && Yard.reload) Yard.reload(); n++; }
     if (chg(YM)) { YM.forEach(put); if (typeof YardMap !== 'undefined' && YardMap.reload) YardMap.reload(); n++; }
+    if (chg(OPN)) { OPN.forEach(put); if (typeof OnePan !== 'undefined' && OnePan.reload) OnePan.reload(); n++; }
     if (chg(LBL)) { LBL.forEach(put); if (typeof LabelKit !== 'undefined') LabelKit.reload(); n++; }
     if (chg(OPC)) {                                 // 원페이지 글 · 비교 탭
       OPC.forEach(put);
@@ -20685,14 +20692,14 @@ const MobileNav = (() => {
   };
   /* ☰ 전체 메뉴의 그룹 (여기에 없는 새 탭은 "기타"로 나옵니다) */
   const GROUPS = [
-    ['시세 · 단지', ['start', 'yardmap', 'yard', 'tracking', 'alerts', 'land', 'survey', 'grouping']],
+    ['시세 · 단지', ['start', 'yardmap', 'yard', 'tracking', 'onepan', 'alerts', 'land', 'survey', 'grouping']],
     ['비교 · 분석', ['onepage', 'cmp2', 'compare', 'eval', 'infra', 'my', 'invest']],
     ['지도 · 현장', ['imjangmap', 'imjang', 'cxmap', 'map', 'supplymap', 'sat', 'v3d']],
     ['시장 · 통계', ['home', 'search', 'trends', 'supply', 'migration', 'market', 'count']],
     ['설정', ['guide']],
   ];
-  const ICON = { start: '🏠', yardmap: '🌱', yard: '🏆', tracking: '📈', alerts: '🔔', land: '🏙', onepage: '📄', cmp2: '⚖️', survey: '📋', cxmap: '🗺', map: '💰', supplymap: '🏗', v3d: '🧊', sat: '🛰', count: '🔢', imjang: '📝', imjangmap: '📍', home: '🕒', search: '🔍', compare: '🆚', eval: '✅', infra: '🧭', grouping: '🗂', trends: '📊', supply: '🧱', migration: '🚚', invest: '💵', market: '📡', my: '👤', guide: '⚙️' };
-  const SHORT = { tracking: '트래킹', yardmap: '앞마당', land: '랜드마크', imjangmap: '임장지도', imjang: '임장', search: '실거래', compare: '단지비교', eval: '비교평가', infra: '입지분석', cmp2: '비교', start: '홈', map: '시세지도', cxmap: '단지지도', supplymap: '공급지도', yard: '1등뽑기', onepage: '원페이지', survey: '전수조사', grouping: '그룹핑', home: '최근거래', trends: '지역동향', migration: '인구이동', market: '시장신호', invest: '투자금', my: '내분석', guide: '설정', alerts: '알림', sat: '위성', v3d: '3D', count: '단지수', supply: '공급' };
+  const ICON = { start: '🏠', yardmap: '🌱', onepan: '🧮', yard: '🏆', tracking: '📈', alerts: '🔔', land: '🏙', onepage: '📄', cmp2: '⚖️', survey: '📋', cxmap: '🗺', map: '💰', supplymap: '🏗', v3d: '🧊', sat: '🛰', count: '🔢', imjang: '📝', imjangmap: '📍', home: '🕒', search: '🔍', compare: '🆚', eval: '✅', infra: '🧭', grouping: '🗂', trends: '📊', supply: '🧱', migration: '🚚', invest: '💵', market: '📡', my: '👤', guide: '⚙️' };
+  const SHORT = { tracking: '트래킹', yardmap: '앞마당', onepan: '한판', land: '랜드마크', imjangmap: '임장지도', imjang: '임장', search: '실거래', compare: '단지비교', eval: '비교평가', infra: '입지분석', cmp2: '비교', start: '홈', map: '시세지도', cxmap: '단지지도', supplymap: '공급지도', yard: '1등뽑기', onepage: '원페이지', survey: '전수조사', grouping: '그룹핑', home: '최근거래', trends: '지역동향', migration: '인구이동', market: '시장신호', invest: '투자금', my: '내분석', guide: '설정', alerts: '알림', sat: '위성', v3d: '3D', count: '단지수', supply: '공급' };
 
   let st = null, view = 'menu', q = '', inited = false;
   const nav = () => $('tabs');
@@ -20982,7 +20989,7 @@ const AtlasUI = (() => {
 
   /* ───────────── 하단 둥근 메뉴 ───────────── */
   /* 아래 메뉴 4칸 (가운데 ＋ 는 고정) — 칸마다 어떤 탭이든 넣을 수 있음 (☰ → 홈 화면 꾸미기, 또는 메뉴에서 탭을 길게 누르기) */
-  const ICON_OF = { today: 'home', start: 'pin', tracking: 'star', survey: 'clip', alerts: 'bell', land: 'building', yard: 'building', yardmap: 'pin', imjangmap: 'pin', cxmap: 'pin', map: 'pin', supplymap: 'pin', infra: 'pin',
+  const ICON_OF = { today: 'home', start: 'pin', tracking: 'star', survey: 'clip', alerts: 'bell', land: 'building', yard: 'building', yardmap: 'pin', onepan: 'bars', imjangmap: 'pin', cxmap: 'pin', map: 'pin', supplymap: 'pin', infra: 'pin',
     imjang: 'clip', onepage: 'clip', eval: 'clip', cmp2: 'bars', compare: 'bars', trends: 'bars', market: 'bars', invest: 'bars', supply: 'building', count: 'bars', guide: 'gear', search: 'search', my: 'star' };
   const iconOf = (id) => ICON_OF[id] || 'grid';
   const slotId = (i) => { const nm = tabNames(), id = st.nav[i]; return id === 'today' || nm.has(id) ? id : DEF_NAV[i]; };
@@ -21118,7 +21125,7 @@ const AtlasUI = (() => {
 
   /* ☰ 전체 메뉴 */
   const GROUPS = [
-    ['시세 · 단지', ['today', 'start', 'yardmap', 'yard', 'tracking', 'alerts', 'land', 'survey', 'grouping']],
+    ['시세 · 단지', ['today', 'start', 'yardmap', 'yard', 'tracking', 'onepan', 'alerts', 'land', 'survey', 'grouping']],
     ['비교 · 분석', ['onepage', 'cmp2', 'compare', 'eval', 'infra', 'my', 'invest']],
     ['지도 · 현장', ['imjangmap', 'imjang', 'cxmap', 'map', 'supplymap', 'sat', 'v3d']],
     ['시장 · 통계', ['home', 'search', 'trends', 'supply', 'migration', 'market', 'count']],
@@ -22911,6 +22918,119 @@ input.num.nauto{color:var(--text,#fff);font-weight:800;font-style:normal}
   return { naverMap, exportForNaver, readFile, plan, apply, upload, mount };
 })();
 ;
+/* ===== js/onepan.js ===== */
+/* ─────────────────────────────────────────────────────────
+   onepan.js — [한판정리] 탭 : 수도권 단지를 한 장의 판에 "가격대별로" 늘어놓는 탭
+   · 가로 = 지역 (서울 급지순 → 경기 급지순, 급지 이름은 표시하지 않음 · 순서는 설정에서 바꿈)
+   · 세로 = 억대 칸 (네이버 매매 호가 기준 · 기본 1억 단위 · 폭 또는 경계를 직접 정함)
+   · 카드 = 단지명·연식·세대수 / 평형·매매 호가·전세 호가 — 호가가 없으면 판 아래 "호가 없음" 칸
+   · 다른 탭과 완전히 독립: 이 탭은 자기 저장 공간만 쓰고, 시세트래킹 등 다른 탭 기록은 읽기만 합니다.
+   저장 위치: apt.onepan.v1 (단지 — { 네이버번호: 단지 }) · apt.onepanOpts.v1 (지역 순서·억대 칸·필터·올린 기록)
+     둘 다 자동 동기화·백업·안전 보관(복구 지점)에 들어갑니다.
+   단계: 0단계(뼈대·빈 판) → 1단계(단지 넣기·평형 넣고 빼기) → 2단계(엑셀로 호가 넣기) → 3단계(지역 전체) → 4단계(시세트래킹 보기) → 5단계(설정·휴대폰)
+   ───────────────────────────────────────────────────────── */
+const OnePan = (() => {
+  const root = document.getElementById('tab-onepan');
+  if (!root) return {};
+  const KEY = 'apt.onepan.v1', OKEY = 'apt.onepanOpts.v1';
+  const esc = (s) => U.esc(s);
+
+  /* ── 기본 가로 순서 (지역코드) — 서울 급지순 → 경기 급지순 ── */
+  const SEOUL = ['11680', '11650', '11170', '11710',                 // 강남 서초 용산 송파
+    '11200', '11440', '11215', '11470',                              // 성동 마포 광진 양천
+    '11740', '11590', '11560', '11110', '11140',                     // 강동 동작 영등포 종로 중구
+    '11410', '11230', '11500', '11290', '11380', '11620', '11350',   // 서대문 동대문 강서 성북 은평 관악 노원
+    '11530', '11545', '11260', '11305', '11320'];                    // 구로 금천 중랑 강북 도봉
+  const GG = ['41290', '41135', '41465', '41173', '41131', '41463', '41133',   // 과천 분당 수지 동안 수정 기흥 중원
+    '41310', '41410', '41192', '41194', '41196', '41461'];                     // 구리 군포 원미 소사 오정 처인
+  const DEF_ORDER = [...SEOUL, ...GG];
+  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, f: { hh: 300, yr: 0, ps: [] }, log: [] };
+
+  let items = {};                 // { 네이버번호: 단지 }
+  let opts = { ...DEF_OPTS };
+  let regMap = new Map();         // 지역코드 → [코드, 시도, 시군구]
+  let inited = false;
+
+  function load() {
+    const v = Store.get(KEY, null); items = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    const o = Store.get(OKEY, null) || {};
+    opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
+    if (!Array.isArray(opts.order) || !opts.order.length) opts.order = DEF_ORDER.slice();
+  }
+  const save = () => Store.set(KEY, items);
+  const saveOpts = () => Store.set(OKEY, opts);
+
+  /* ── 억대 칸: [{ lo, hi, label }] 비싼 칸이 위 (단위: 억) ── */
+  function bands() {
+    const b = opts.band;
+    let cuts = Array.isArray(b.cuts) && b.cuts.length >= 2 ? [...new Set(b.cuts.map(Number).filter(x => x > 0))].sort((x, y) => x - y) : null;
+    if (!cuts) { const w = Math.max(0.5, +b.w || 1); cuts = []; for (let x = +b.lo || 3; x <= (+b.hi || 30) + 1e-9; x = Math.round((x + w) * 100) / 100) cuts.push(x); }
+    const out = [{ lo: cuts[cuts.length - 1], hi: Infinity, label: `${fmt(cuts[cuts.length - 1])}억 이상` }];
+    for (let i = cuts.length - 1; i > 0; i--) {
+      const lo = cuts[i - 1], hi = cuts[i];
+      out.push({ lo, hi, label: hi - lo === 1 && Number.isInteger(lo) ? `${fmt(lo)}억대` : `${fmt(lo)}~${fmt(hi)}억` });
+    }
+    out.push({ lo: 0, hi: cuts[0], label: `${fmt(cuts[0])}억 미만` });
+    return out;
+  }
+  const fmt = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1).replace(/\.0$/, ''));
+
+  /* ── 가로 지역: 기본 순서 + 단지가 있는데 순서에 없는 지역은 끝에 붙임 ── */
+  function columns() {
+    const list = opts.order.filter(c => regMap.has(c));
+    Object.values(items).forEach(it => { if (it && it.code && !list.includes(it.code) && regMap.has(it.code)) list.push(it.code); });
+    return list;
+  }
+  function colName(code) {
+    const r = regMap.get(code); if (!r) return code;
+    const sgg = String(r[2] || ''), m = sgg.match(/^(\S+시)\s+(\S+구)$/);
+    return m ? `${m[2]}<small>${esc(m[1])}</small>` : esc(sgg);
+  }
+
+  /* ── 그리기 ── */
+  function css() {
+    if (document.getElementById('onepanCss')) return;
+    const s = document.createElement('style'); s.id = 'onepanCss';
+    s.textContent = `#tab-onepan .ophead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+#tab-onepan .ophead h2{margin:0;font-size:18px}
+#tab-onepan .opnote{font-size:12.5px;color:var(--sub,#8b949e);line-height:1.6;margin:0 0 8px}
+#tab-onepan .opwrap{overflow:auto;max-height:calc(100vh - 210px);border:1px solid var(--line,#30363d);border-radius:10px}
+#tab-onepan table.opboard{border-collapse:separate;border-spacing:0;font-size:12px;min-width:100%}
+#tab-onepan .opboard th,#tab-onepan .opboard td{border-right:1px solid var(--line,#30363d);border-bottom:1px solid var(--line,#30363d);vertical-align:top;padding:4px}
+#tab-onepan .opboard thead th{position:sticky;top:0;z-index:3;background:var(--card,#161b22);font-weight:700;text-align:center;min-width:118px;white-space:nowrap;line-height:1.25}
+#tab-onepan .opboard thead th small{display:block;font-weight:400;font-size:10.5px;color:var(--sub,#8b949e)}
+#tab-onepan .opboard th.band{position:sticky;left:0;z-index:2;background:var(--card,#161b22);text-align:right;white-space:nowrap;min-width:70px;font-weight:700}
+#tab-onepan .opboard thead th.band{z-index:4}
+#tab-onepan .opboard td{min-height:34px;height:34px}
+#tab-onepan .opboard tr.none th.band,#tab-onepan .opboard tr.none td{background:rgba(139,148,158,.08)}`;
+    document.head.appendChild(s);
+  }
+  function render() {
+    const cols = columns(), bs = bands();
+    const head = `<tr><th class="band">억대</th>${cols.map(c => `<th data-code="${c}">${colName(c)}</th>`).join('')}</tr>`;
+    const rows = bs.map(b => `<tr><th class="band">${esc(b.label)}</th>${cols.map(() => '<td></td>').join('')}</tr>`).join('');
+    const none = `<tr class="none"><th class="band">호가 없음</th>${cols.map(() => '<td></td>').join('')}</tr>`;
+    const n = Object.keys(items).length;
+    root.innerHTML = `<div class="ophead"><h2>한판정리</h2><span class="hint">단지 ${n}개 · 지역 ${cols.length}곳 · 억대 칸 ${bs.length}개</span></div>
+      <p class="opnote">가로는 서울 → 경기 순으로 지역을, 세로는 <b>네이버 매매 호가</b> 기준 억대 칸을 늘어놓아요. 호가가 없는 단지는 맨 아래 <b>호가 없음</b> 줄에 모여요.<br>
+      이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요. (다음 단계에서 단지 검색·평형 넣고 빼기·엑셀로 호가 넣기가 들어가요)</p>
+      <div class="opwrap"><table class="opboard"><thead>${head}</thead><tbody>${rows}${none}</tbody></table></div>`;
+  }
+
+  async function open() {
+    css();
+    if (!inited) {
+      inited = true; load();
+      try { regMap = await Kit.regions(); } catch (e) { console.warn('[onepan] 지역 목록', e); }
+    }
+    render();
+  }
+  /** 다른 기기·백업에서 값이 바뀌었을 때 */
+  function reload() { load(); if (inited && !root.hidden) render(); }
+
+  return { open, reload, bands, columns, _keys: [KEY, OKEY] };
+})();
+;
 /* ===== js/app.js ===== */
 /* ─────────────────────────────────────────────────────────
    app.js — 시작, 탭 전환, 지도 창, 데이터 상태 표시
@@ -22949,6 +23069,7 @@ const App = (() => {
     if (name === 'my') My.open();
     if (name === 'land') Land.open();
     if (name === 'yardmap' && typeof YardMap !== 'undefined') YardMap.open();      // 앞마당 지역 판 (js/yardmap.js)
+    if (name === 'onepan' && typeof OnePan !== 'undefined' && OnePan.open) OnePan.open();      // 한판정리 (js/onepan.js)
     if (name === 'onepage' && typeof OnePage !== 'undefined') OnePage.open();      // 원페이지 탭 (js/onepage.js)
     if (name === 'cmp2' && typeof Cmp2 !== 'undefined') Cmp2.open();      // 비교 탭 (js/compare2.js)
     if (name === 'imjang') Imjang.open();

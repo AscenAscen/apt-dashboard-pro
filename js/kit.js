@@ -244,10 +244,14 @@ const Finder = (() => {
     const byJ = new Map(); list.forEach(x => { if (x.jibun) { const k = `${x.code}|${x.dong}|${jn(x.jibun)}`; if (!byJ.has(k)) byJ.set(k, x); } });
     // 네이버 단지 목록: 연결된 아틀라스 단지에는 네이버 이름·번호를 붙이고, 연결 안 된(실거래 없는) 단지는 새로 넣음
     nvMap = new Map();
-    for (const { code, items } of nv) {
-      for (const it of items) {
+    // 연결된 단지를 먼저, 연결 안 된 단지를 나중에 (이미 다른 네이버 단지가 붙은 아틀라스 단지는 빼앗지 않게)
+    const ordered = [];
+    for (const { code, items } of nv) for (const it of items) ordered.push({ code, it });
+    ordered.sort((a, b) => ((b.it.a || []).length ? 1 : 0) - ((a.it.a || []).length ? 1 : 0));
+    for (const { code, it } of ordered) {
+      {
         let links = (it.a || []).filter(([c]) => regs.get(c));
-        if (!links.length) { const y = byJ.get(`${code}|${it.dn}|${jn(it.j)}`); if (y) links = [[y.code, y.key]]; }   // 연결 안 됐어도 같은 동·지번의 아틀라스 단지가 있으면 그 단지로 (중복 방지)
+        if (!links.length) { const y = byJ.get(`${code}|${it.dn}|${jn(it.j)}`); if (y && !y.nv) links = [[y.code, y.key]]; }   // 연결 안 됐어도 같은 동·지번의 아틀라스 단지가 있으면 그 단지로 (중복 방지)
         const tg = links.length ? links : [[code, `${it.dn || ''}|${it.j || ''}|${it.nm || it.n}`]];
         for (const [c, k] of tg) {
           const reg = regs.get(c); if (!reg) continue;

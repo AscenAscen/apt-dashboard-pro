@@ -335,9 +335,10 @@ const Survey = (() => {
       if (nvInfo.has) {
         const byKey = new Map(), byJ = new Map();
         for (const r of map.values()) if (r.jibun) { const k = `${r.dong}|${jn(r.jibun)}`; if (!byJ.has(k)) byJ.set(k, r.key); }
-        for (const it of nvf.items) {
+        const nvItems = [...nvf.items].sort((a, b) => ((b.a || []).length ? 1 : 0) - ((a.a || []).length ? 1 : 0));   // 연결된 단지 먼저
+        for (const it of nvItems) {
           let keys = (it.a || []).filter(([c]) => c === code).map(([, k]) => k);
-          if (!keys.length) { const k = byJ.get(`${it.dn}|${jn(it.j)}`); if (k) keys = [k]; }   // 연결 안 됐어도 같은 동·지번의 실거래 단지가 있으면 그 단지로 (중복 줄 방지)
+          if (!keys.length) { const k = byJ.get(`${it.dn}|${jn(it.j)}`); if (k && !byKey.has(k)) keys = [k]; }   // 다른 네이버 단지가 이미 붙은 줄은 빼앗지 않음   // 연결 안 됐어도 같은 동·지번의 실거래 단지가 있으면 그 단지로 (중복 줄 방지)
           const tgt = keys.length ? keys : [nvKey(it)];
           const yr = +String(it.ua || '').slice(0, 4) || null;
           tgt.forEach(k => byKey.set(k, it));
