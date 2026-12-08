@@ -22989,7 +22989,7 @@ const OnePan = (() => {
 
   /* ── 평형 묶음 (수집 버튼과 같은 기준: 59 = 58~60.9㎡, 74 = 72~76.9㎡, 84 = 83~85.9㎡) ── */
   const binOf = (a) => { a = +a; return a >= 58 && a < 61 ? 59 : a >= 72 && a < 77 ? 74 : a >= 83 && a < 86 ? 84 : Math.floor(a); };
-  const eok = (man) => (man == null ? '' : (man / 10000).toFixed(man % 10000 === 0 ? 0 : man >= 100000 ? 1 : 2).replace(/\.?0+$/, '') + '억');
+  const eok = (man) => (man == null ? '' : (man / 10000).toFixed(man >= 100000 ? 1 : 2).replace(/\.0+$|(\.\d*?)0+$/, '$1') + '억');
   const KIND = { A04: '재건축', B01: '분양권' };
   const nvLink = (n) => `https://fin.land.naver.com/complexes/${n}`;
 
