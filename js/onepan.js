@@ -23,7 +23,7 @@ const OnePan = (() => {
   const GG = ['41290', '41135', '41465', '41173', '41131', '41463', '41133',   // 과천 분당 수지 동안 수정 기흥 중원
     '41310', '41410', '41192', '41194', '41196', '41461'];                     // 구리 군포 원미 소사 오정 처인
   const DEF_ORDER = [...SEOUL, ...GG];
-  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, empty: false, rf: null, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [] };
+  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, empty: false, rf: null, trk: false, trkF: '', f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [] };
 
   let items = {};                 // { 네이버번호: 단지 }
   let opts = { ...DEF_OPTS };
@@ -105,7 +105,25 @@ const OnePan = (() => {
     return true;
   }
   /** 판에 놓을 카드들: [{ it, g, s(만원)|null }] */
+  /** 시세트래킹 단지 → 카드 (읽기만 — 시세트래킹 기록은 바꾸지 않음) */
+  function trkCards() {
+    const out = []; let hid = 0;
+    if (typeof Tracking === 'undefined') return { list: out, hid };
+    const f = opts.trkF || '';
+    for (const t of Tracking.all()) {
+      if (f && !(t.folders || []).includes(f)) continue;
+      const qs = t.quotes || {}, yms = Object.keys(qs).map(Number).filter(ym => qs[ym] && (qs[ym].s != null || qs[ym].r != null)).sort((a, b) => b - a);
+      const ym = yms[0], q0 = ym ? qs[ym] : {};
+      const it = { n: 'trk:' + t.id, id: t.id, code: t.code, nm: t.name, dn: t.dong || '', yr: +t.buildYear || null, hh: +String(t.households || '').replace(/[^\d]/g, '') || null, kind: '', trk: true };
+      const g = +t.g;
+      if (!passItem(it) || !passG(g)) { hid++; continue; }
+      const at = ym ? `${ymLabel(ym)}${(t.qt || {})[ym] ? ` · ${(t.qt || {})[ym]} 입력` : ''}` : '';
+      out.push({ it, g, s: q0.s ?? null, q: { s: q0.s ?? null, sn: q0.sn ?? null, r: q0.r ?? null, rn: q0.rn ?? null, sk: !!((t.qs || {})[ym]), ym, atText: at } });
+    }
+    return { list: out, hid };
+  }
   function cards() {
+    if (opts.trk) return trkCards();
     const out = []; let hid = 0;
     for (const it of Object.values(items)) {
       if (!it || !Array.isArray(it.sel)) continue;
@@ -148,6 +166,9 @@ const OnePan = (() => {
 #tab-onepan .opcard .p em{font-style:normal;font-weight:800}
 #tab-onepan .opcard.noq{border-left-color:var(--sub,#8b949e);opacity:.85}
 #tab-onepan .opcard.old{opacity:.55}
+#tab-onepan.trkmode .opcard{border-left-color:#30a46c}
+#tab-onepan .opbar button:disabled,#tab-onepan .opbar input:disabled{opacity:.35;cursor:not-allowed}
+#tab-onepan .optrk{background:rgba(48,164,108,.12);border:1px solid rgba(48,164,108,.4);border-radius:8px;padding:3px 8px}
 #tab-onepan .opcard .tg{display:inline-block;font-size:10px;padding:0 4px;border-radius:5px;background:rgba(234,179,8,.18);color:#d97706;margin-left:3px;vertical-align:1px}
 #opModal .opps{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;margin:8px 0}
 #opModal .opps label{display:flex;gap:6px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;cursor:pointer}
@@ -177,6 +198,8 @@ const OnePan = (() => {
         <label>연식 <input type="number" id="opYr" min="1970" max="2035" placeholder="전체"> 년 이후</label>
         <label><input type="checkbox" id="opRent"> 전세 표시</label>
         <label><input type="checkbox" id="opEmpty"> 빈 지역도 보기</label>
+        <label class="optrk" title="시세트래킹 단지와 그 최근 호가로 판을 그려요 (시세트래킹에 있는 지역만 · 읽기만 해요)"><input type="checkbox" id="opTrk"> 📈 시세트래킹 단지로 보기</label>
+        <select id="opTrkF" hidden title="시세트래킹 폴더"></select>
       </div>
       <p class="opnote">가로는 서울 → 경기 순으로 지역, 세로는 <b>네이버 매매 호가</b> 억대 칸이에요. 호가가 없는 카드는 맨 아래 <b>호가 없음</b> 줄에 모여요. 카드를 누르면 평형 넣기/빼기·네이버 페이지·빼기를 할 수 있어요.
       <br>호가 넣기: <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 아틀라스 수집 버튼 <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. 이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요.</p>
@@ -193,11 +216,13 @@ const OnePan = (() => {
     num('opGmin', 'gmin'); num('opGmax', 'gmax'); num('opHh', 'hh'); num('opYr', 'yr');
     $('opRent').onchange = () => { opts.rent = $('opRent').checked; saveOpts(); render(); };
     $('opEmpty').onchange = () => { opts.empty = $('opEmpty').checked; saveOpts(); render(); };
+    $('opTrk').onchange = () => { opts.trk = $('opTrk').checked; saveOpts(); syncFilters(); render(); };
+    $('opTrkF').onchange = () => { opts.trkF = $('opTrkF').value; saveOpts(); render(); };
     $('opXls').onclick = exportXls;
     $('opRegion').onclick = regionDlg;
     $('opUp').onclick = () => $('opFile').click();
     $('opFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); };
-    $('opWrap').onclick = (e) => { const c = e.target.closest('.opcard'); if (c) cardMenu(c.dataset.n, +c.dataset.g); };
+    $('opWrap').onclick = (e) => { const c = e.target.closest('.opcard'); if (!c) return; if (opts.trk) trkMenu(c.dataset.n, +c.dataset.g); else cardMenu(c.dataset.n, +c.dataset.g); };
     syncFilters();
   }
   function syncFilters() {
@@ -205,13 +230,22 @@ const OnePan = (() => {
     $('opPs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ps ? ps.includes(+b.dataset.ps) : !ps.length));
     $('opGmin').value = f.gmin || ''; $('opGmax').value = f.gmax || ''; $('opHh').value = f.hh || ''; $('opYr').value = f.yr || '';
     $('opRent').checked = !!opts.rent; $('opEmpty').checked = !!opts.empty;
+    const trk = !!opts.trk; $('opTrk').checked = trk;
+    ['opFind', 'opRegion', 'opXls', 'opUp'].forEach(id => { $(id).disabled = trk; });
+    $('opTrkF').hidden = !trk;
+    if (trk && typeof Tracking !== 'undefined') {
+      const fs = Tracking.folderList ? Tracking.folderList() : [];
+      $('opTrkF').innerHTML = `<option value="">모든 폴더</option>${fs.map(f => `<option value="${esc(f)}">${esc(f)}</option>`).join('')}`;
+      $('opTrkF').value = fs.includes(opts.trkF) ? opts.trkF : '';
+    }
+    root.classList.toggle('trkmode', trk);
   }
   function cardHtml(c) {
     const it = c.it, q = c.q || {}, yy = it.yr ? `’${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}세대` : '';
     const rent = opts.rent && q.r != null ? ` · 전세 ${eok(q.r)}` : '';
     const price = c.s != null ? `매매 <em>${eok(c.s)}</em>${q.sk ? '<span class="tg" title="세입자 없는 매물이 없어 세 낀 매물 최저가">세낀</span>' : ''}${rent}` : `호가 없음${rent}`;
-    const old = q.at && (Date.now() - new Date(String(q.at).replace(' ', 'T')).getTime()) > 30 * 864e5;
-    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}" data-n="${it.n}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${old ? ' (30일 넘은 호가)' : ''} · 눌러서 메뉴">` +
+    const old = !it.trk && q.at && (Date.now() - new Date(String(q.at).replace(' ', 'T')).getTime()) > 30 * 864e5;
+    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${q.atText ? ` · ${esc(q.atText)}` : ''}${old ? ' (30일 넘은 호가)' : ''} · 눌러서 메뉴">` +
       `<b>${esc(it.nm)}</b>${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>` +
       `<span class="p">${c.g}㎡ · ${price}</span></button>`;
   }
@@ -227,7 +261,9 @@ const OnePan = (() => {
       if (!cell.has(k)) cell.set(k, []); cell.get(k).push(c); used.add(c.it.code);
     }
     for (const arr of cell.values()) arr.sort((a, b) => (b.s || 0) - (a.s || 0) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
-    const all = columns(), cols = opts.empty || !used.size ? all : all.filter(c => used.has(c));
+    let all = columns();
+    if (opts.trk) { const tc = new Set(typeof Tracking !== 'undefined' ? Tracking.all().map(t => t.code) : []); all = [...all, ...[...tc].filter(c => !all.includes(c) && regMap.has(c))].filter(c => tc.has(c)); }   // 시세트래킹에 있는 지역만
+    const cols = opts.empty || !used.size ? all : all.filter(c => used.has(c));
     const td = (code, k) => `<td>${(cell.get(`${code}|${k}`) || []).map(cardHtml).join('')}</td>`;
     const head = `<tr><th class="band">억대</th>${cols.map(c => `<th data-code="${c}">${colName(c)}</th>`).join('')}</tr>`;
     // 카드가 없는 맨 위·맨 아래 억대 줄은 접음 (단지가 있을 때만)
@@ -239,10 +275,10 @@ const OnePan = (() => {
     const rows = bs.map((b, i) => (i < top || i > bot ? '' : `<tr><th class="band">${esc(b.label)}</th>${cols.map(c => td(c, i)).join('')}</tr>`)).join('');
     const none = `<tr class="none"><th class="band">호가 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;
     wrap.innerHTML = `<table class="opboard"><thead>${head}</thead><tbody>${rows}${none}</tbody></table>`;
-    const nCx = Object.keys(items).length, nCard = list.length, nQ = list.filter(c => c.s != null).length;
+    const nCx = opts.trk ? new Set(list.map(c => c.it.id)).size : Object.keys(items).length, nCard = list.length, nQ = list.filter(c => c.s != null).length;
     const last = (opts.log || [])[0];
-    document.getElementById('opUpd').textContent = last ? `호가 업데이트: ${String(last.at).slice(0, 16)} (${last.n}장)` : '아직 올린 호가가 없어요';
-    document.getElementById('opSum').textContent = `단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}`;
+    document.getElementById('opUpd').textContent = opts.trk ? '📈 시세트래킹 단지를 보는 중 (각 단지의 가장 최근 달 호가 · 읽기만 해요)' : last ? `호가 업데이트: ${String(last.at).slice(0, 16)} (${last.n}장)` : '아직 올린 호가가 없어요';
+    document.getElementById('opSum').textContent = `${opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}`;
   }
 
   /* ── 단지 넣기 · 평형 넣고 빼기 ── */
@@ -288,6 +324,18 @@ const OnePan = (() => {
       const hidden = pick.length && (!passItem(it) || !pick.some(passG));
       U.toast(pick.length ? `${it.nm}: ${pick.map(g => g + '㎡').join(', ')} ${isNew ? '넣었어요' : '로 바꿨어요'}${hidden ? ' — 지금 필터(세대수·연식·평형) 때문에 판에는 안 보여요' : ''}` : `${it.nm}을(를) 뺐어요`);
     };
+  }
+  /** 시세트래킹 보기에서 카드를 눌렀을 때 — 보기만 */
+  function trkMenu(n, g) {
+    const c = trkCards().list.find(x => x.it.n === n && x.g === g); if (!c) return;
+    const it = c.it, q = c.q, m = modal();
+    m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>${esc(it.nm)} ${g}㎡</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:0">${esc(regName(it.code))} ${esc(it.dn || '')}${it.yr ? ` · ${it.yr}년` : ''}${it.hh ? ` · ${(+it.hh).toLocaleString()}세대` : ''}<br>
+      ${q.s != null || q.r != null ? `매매 ${q.s != null ? eok(q.s) : '-'}${q.r != null ? ` · 전세 ${eok(q.r)}` : ''} · ${esc(q.atText || '')}` : '시세트래킹에 적힌 호가가 없어요.'}<br>
+      시세트래킹 단지는 여기서 볼 수만 있어요. 호가를 고치려면 시세트래킹 탭에서 해 주세요.</p>
+      <button id="opTGo">시세트래킹 탭으로 가기</button></div>`;
+    m.hidden = false;
+    document.getElementById('opTGo').onclick = () => { m.hidden = true; const b = document.querySelector('#tabs button[data-tab="tracking"]'); if (b) b.click(); };
   }
   /** 카드를 눌렀을 때 */
   function cardMenu(n, g) {
