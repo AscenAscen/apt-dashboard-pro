@@ -22944,7 +22944,7 @@ const OnePan = (() => {
   const GG = ['41290', '41135', '41465', '41173', '41131', '41463', '41133',   // 과천 분당 수지 동안 수정 기흥 중원
     '41310', '41410', '41192', '41194', '41196', '41461'];                     // 구리 군포 원미 소사 오정 처인
   const DEF_ORDER = [...SEOUL, ...GG];
-  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, empty: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [] };
+  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, empty: false, rf: null, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [] };
 
   let items = {};                 // { 네이버번호: 단지 }
   let opts = { ...DEF_OPTS };
@@ -23084,6 +23084,7 @@ const OnePan = (() => {
     root.innerHTML = `<div class="ophead"><h2>한판정리</h2><span class="hint" id="opSum"></span></div>
       <div class="opbar">
         <span class="fhost"><input type="search" id="opFind" placeholder="🔎 단지 검색해서 넣기 (네이버 단지 이름, 예: 헬리오시티)" autocomplete="off"></span>
+        <button type="button" id="opRegion" title="지역을 골라 그 지역 네이버 단지를 조건에 맞게 한꺼번에 넣어요 (호가는 모으지 않아요)">🗺 지역 전체 넣기</button>
         <button type="button" id="opXls" title="넣어 둔 평형을 아틀라스 수집 버튼 [내 단지 호가]에 넣을 엑셀로 받아요">⬇ ① 수집용 엑셀 받기</button>
         <button type="button" id="opUp" class="primary" title="수집 버튼이 만든 결과 엑셀(.xlsx) 또는 .json">⬆ ② 수집 결과 올리기</button>
         <input type="file" id="opFile" accept=".xlsx,.json" hidden>
@@ -23114,6 +23115,7 @@ const OnePan = (() => {
     $('opRent').onchange = () => { opts.rent = $('opRent').checked; saveOpts(); render(); };
     $('opEmpty').onchange = () => { opts.empty = $('opEmpty').checked; saveOpts(); render(); };
     $('opXls').onclick = exportXls;
+    $('opRegion').onclick = regionDlg;
     $('opUp').onclick = () => $('opFile').click();
     $('opFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); };
     $('opWrap').onclick = (e) => { const c = e.target.closest('.opcard'); if (c) cardMenu(c.dataset.n, +c.dataset.g); };
@@ -23318,6 +23320,91 @@ const OnePan = (() => {
       save(); saveOpts(); m.hidden = true; render();
       U.toast(`호가를 올렸어요: ${pl.length}장 (억대 칸 바뀐 카드 ${moves}장) — 되돌리려면 가이드·설정 → 안전 보관 → 복구 지점`);
     };
+  }
+
+  /* ═════════ 3단계: 지역 전체 넣기 (네이버 단지 목록에서 단지만 — 호가는 모으지 않음) ═════════ */
+  const nvGet = (f) => fetch(`${CONFIG.DATA_URL}/naver/${f}?t=${Math.floor(Date.now() / 600000)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  let nvIndex = null;
+  /** 네이버 단지 하나 → 저장할 단지 (평형 목록 포함) */
+  function fromNaver(code, x) {
+    const link = (x.a || []).find(([c]) => c === code);
+    return { n: x.n, code, key: link ? link[1] : `${x.dn || ''}|${x.j || ''}|${x.nm || x.n}`, nm: x.nm, dn: x.dn || '', yr: +String(x.ua || '').slice(0, 4) || null,
+      hh: x.hh || null, kind: x.t || '', ps: pyeongsOf(x), sel: [], q: {}, t: Date.now() };
+  }
+  async function regionDlg() {
+    if (!nvIndex) nvIndex = await nvGet('index.json');
+    const regs = Object.entries((nvIndex && nvIndex.r) || {});
+    if (!regs.length) return U.toast('올라간 네이버 단지 목록이 없어요. 🔗 네이버 단지 연결에서 지역 목록을 먼저 만들어 올려 주세요.');
+    const cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
+    regs.sort((a, b) => ord(a[0]) - ord(b[0]) || a[1].label.localeCompare(b[1].label, 'ko'));
+    const inPan = (code) => Object.values(items).filter(it => it.code === code).length;
+    const f = opts.rf || { ps: [59, 74, 84], gmin: 0, gmax: 0, hh: 300, yr: 0, kinds: ['A01', 'A04', 'B01'] };
+    const m = modal();
+    m.innerHTML = `<div class="modalbox" style="width:min(720px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>🗺 지역 전체 넣기</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:6px 0">고른 지역의 네이버 단지 중 조건에 맞는 단지·평형을 한꺼번에 넣어요. <b>호가는 모으지 않아요</b> — 넣은 카드는 "호가 없음" 줄에 모였다가, ① 수집용 엑셀 → 수집 버튼 → ② 결과 올리기로 호가를 넣으면 억대 칸으로 올라가요.</p>
+      <div class="oprow"><label>지역 <select id="opRg">${regs.map(([c, r]) => `<option value="${c}">${esc(r.label.replace(/^(서울특별시|경기도|인천광역시)\s*/, ''))} (${r.n}${inPan(c) ? ` · 판에 ${inPan(c)}` : ''})</option>`).join('')}</select></label></div>
+      <div class="oprow"><span>평형</span><span class="presets" id="opRPs">${[59, 74, 84].map(b => `<button type="button" data-b="${b}" class="${f.ps.includes(b) ? 'on' : ''}">${b}</button>`).join('')}<button type="button" data-b="all" class="${!f.ps.length ? 'on' : ''}">전체 평형</button></span>
+        <label>전용 <input type="number" id="opRGmin" min="0" style="width:70px" value="${f.gmin || ''}" placeholder="㎡~"> ~ <input type="number" id="opRGmax" min="0" style="width:70px" value="${f.gmax || ''}" placeholder="~㎡"></label></div>
+      <div class="oprow"><label>세대수 <input type="number" id="opRHh" min="0" step="50" style="width:80px" value="${f.hh || ''}" placeholder="전체"> 이상</label>
+        <label>연식 <input type="number" id="opRYr" min="1970" max="2035" style="width:80px" value="${f.yr || ''}" placeholder="전체"> 년 이후</label></div>
+      <div class="oprow"><span>종류</span>${[['A01', '아파트'], ['A04', '재건축'], ['B01', '분양권']].map(([k, n]) => `<label><input type="checkbox" data-k="${k}" ${f.kinds.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
+      <p id="opRCnt" style="margin:8px 0;font-weight:700">조건에 맞는 단지를 세는 중…</p>
+      <div id="opRList" style="max-height:32vh;overflow:auto;font-size:12.5px"></div>
+      <div class="oprow"><button class="primary" id="opRGo" disabled>이 단지들 넣기</button><button id="opRDel">이 지역 단지 판에서 모두 빼기</button><button data-close>닫기</button></div></div>`;
+    m.hidden = false;
+    const $ = (id) => document.getElementById(id);
+    let file = null, picks = [];
+    const read = () => ({ ps: [...m.querySelectorAll('#opRPs button.on[data-b]')].map(b => b.dataset.b).filter(b => b !== 'all').map(Number),
+      gmin: +$('opRGmin').value || 0, gmax: +$('opRGmax').value || 0, hh: +$('opRHh').value || 0, yr: +$('opRYr').value || 0,
+      kinds: [...m.querySelectorAll('input[data-k]:checked')].map(x => x.dataset.k) });
+    const count = async () => {
+      const code = $('opRg').value; $('opRCnt').textContent = '단지 목록을 불러오는 중…'; $('opRGo').disabled = true;
+      if (!file || file.code !== code) { const j = await nvGet(`${code}.json`); file = { code, items: (j && j.items) || [] }; }
+      if (code !== $('opRg').value) return;
+      const c = read(); picks = [];
+      for (const x of file.items) {
+        if (c.kinds.length && !c.kinds.includes(x.t || 'A01')) continue;
+        if (c.hh && (+x.hh || 0) < c.hh) continue;
+        const yr = +String(x.ua || '').slice(0, 4) || 0;
+        if (c.yr && yr && yr < c.yr) continue;
+        const gs = Object.keys(pyeongsOf(x)).map(Number).filter(g => (!c.ps.length || c.ps.includes(binOf(g))) && (!c.gmin || g >= c.gmin) && (!c.gmax || g <= c.gmax));
+        if (gs.length) picks.push({ x, gs });
+      }
+      picks.sort((a, b) => (b.x.hh || 0) - (a.x.hh || 0));
+      const nCard = picks.reduce((a, p) => a + p.gs.length, 0), had = picks.filter(p => items[p.x.n]).length;
+      $('opRCnt').textContent = `조건에 맞는 단지 ${picks.length}개 · 카드 ${nCard}장${had ? ` (이미 판에 있는 단지 ${had}개는 평형만 더해요)` : ''}`;
+      $('opRList').innerHTML = picks.slice(0, 300).map(p => `<div>${esc(p.x.nm)}${KIND[p.x.t] ? ` <span class="tg">${KIND[p.x.t]}</span>` : ''} <span class="hint">${esc(p.x.dn || '')} · ${(+p.x.hh || 0).toLocaleString()}세대${p.x.ua ? ` · ${String(p.x.ua).slice(0, 4)}년` : ''} · ${p.gs.map(g => g + '㎡').join(', ')}</span>${items[p.x.n] ? ' <span class="hint">(판에 있음)</span>' : ''}</div>`).join('') + (picks.length > 300 ? `<div class="hint">… 외 ${picks.length - 300}개</div>` : '');
+      $('opRGo').disabled = !picks.length;
+    };
+    m.querySelector('#opRPs').onclick = (e) => {
+      const b = e.target.closest('button[data-b]'); if (!b) return;
+      if (b.dataset.b === 'all') { m.querySelectorAll('#opRPs button').forEach(x => x.classList.toggle('on', x === b)); }
+      else { b.classList.toggle('on'); const any = m.querySelectorAll('#opRPs button.on[data-b]:not([data-b="all"])').length; m.querySelector('#opRPs [data-b="all"]').classList.toggle('on', !any); }
+      count();
+    };
+    ['opRg', 'opRGmin', 'opRGmax', 'opRHh', 'opRYr'].forEach(id => { $(id).onchange = count; });
+    m.querySelectorAll('input[data-k]').forEach(x => { x.onchange = count; });
+    $('opRGo').onclick = () => {
+      const code = $('opRg').value; let nNew = 0, nCard = 0;
+      for (const { x, gs } of picks) {
+        const it = items[x.n] || fromNaver(code, x);
+        if (!items[x.n]) nNew++;
+        const before = new Set(it.sel || []); gs.forEach(g => before.add(g));
+        nCard += before.size - (it.sel || []).length;
+        it.sel = [...before].sort((a, b) => a - b); items[x.n] = it;
+      }
+      opts.rf = read(); save(); saveOpts(); m.hidden = true; render();
+      U.toast(`${$('opRg').selectedOptions[0].textContent.replace(/\s*\(.*$/, '')}: 단지 ${nNew}개 새로 넣고 카드 ${nCard}장 늘었어요. 이제 ① 수집용 엑셀로 호가를 모아 주세요.`);
+    };
+    $('opRDel').onclick = async () => {
+      const code = $('opRg').value, list = Object.values(items).filter(it => it.code === code);
+      if (!list.length) return U.toast('이 지역에는 판에 넣은 단지가 없어요.');
+      if (!confirm(`${regName(code)}의 단지 ${list.length}개를 한판정리에서 모두 뺄까요? (모은 호가도 같이 지워져요 · 복구 지점이 먼저 저장돼요)`)) return;
+      if (typeof Safety !== 'undefined' && Safety.point) await Safety.point('한판정리 지역 빼기 직전', `${regName(code)} · ${list.length}개`);
+      list.forEach(it => { delete items[it.n]; }); save(); m.hidden = true; render();
+      U.toast(`${regName(code)} 단지 ${list.length}개를 뺐어요.`);
+    };
+    count();
   }
 
   async function open() {
