@@ -1,5 +1,5 @@
 {
- "updatedAt": "2026-12-09 02:26",
+ "updatedAt": "2026-12-09 04:08",
  "lastUpdate": "2026-12-09",
  "progress": {
   "sale": {
@@ -17,19 +17,19 @@
  },
  "lastRun": {
   "calls": {
-   "sale": 279,
-   "rent": 288
+   "sale": 0,
+   "rent": 0
   },
-  "savedMonths": 556,
+  "savedMonths": 0,
   "failed": 0,
   "stop": "",
   "closed": {},
   "months": {
-   "sale": 278,
-   "rent": 278
+   "sale": 0,
+   "rent": 0
   },
   "cooldowns": 0,
-  "minutes": 9,
+  "minutes": 0,
   "usedToday": {
    "date": "2026-12-09",
    "sale": 279,
