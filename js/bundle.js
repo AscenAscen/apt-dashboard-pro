@@ -23088,6 +23088,17 @@ const OnePan = (() => {
 #tab-onepan .opcard.noq{border-left-color:var(--sub,#8b949e);opacity:.85}
 #tab-onepan .opcard.old{opacity:.55}
 #tab-onepan.trkmode .opcard{border-left-color:#30a46c}
+#tab-onepan[data-size="s"] .opcard{font-size:11px;padding:2px 5px}#tab-onepan[data-size="s"] .opcard b{font-size:11.5px}#tab-onepan[data-size="s"] .opboard thead th{min-width:104px}
+#tab-onepan[data-size="l"] .opcard{font-size:13.5px;padding:6px 8px}#tab-onepan[data-size="l"] .opcard b{font-size:14px}#tab-onepan[data-size="l"] .opboard thead th{min-width:170px}
+#tab-onepan .oppager{display:flex;gap:6px;align-items:center;padding:6px;position:sticky;left:0;background:var(--card,#161b22);border-bottom:1px solid var(--line,#30363d)}
+#tab-onepan .oppager select{flex:1;min-width:0}
+#tab-onepan .opmob{display:none}
+@media (max-width:700px){#tab-onepan .opmob{display:inline-flex}#tab-onepan #opFilters{display:none}#tab-onepan.fopen #opFilters{display:flex}#tab-onepan .opwrap{max-height:calc(100vh - 170px)}#tab-onepan .opboard thead th{min-width:0;width:45%}#tab-onepan .opboard th.band{min-width:54px;font-size:11px}#tab-onepan .opnote{display:none}#tab-onepan .opbar .fhost{flex-basis:100%;max-width:none}}
+#opSetDlg .ordlist{max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px}
+#opSetDlg .ordlist div{display:flex;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;cursor:grab;font-size:13px}
+#opSetDlg .ordlist div:hover{background:var(--hover)}#opSetDlg .ordlist div.drag{opacity:.4}#opSetDlg .ordlist div.over{box-shadow:inset 0 2px 0 var(--accent)}
+#opSetDlg .ordlist .num{width:26px;color:var(--sub);text-align:right;font-size:11px}#opSetDlg .ordlist .grow{flex:1}
+#opSetDlg .ordlist button{padding:1px 7px;font-size:12px}
 #tab-onepan .opbar button:disabled,#tab-onepan .opbar input:disabled{opacity:.35;cursor:not-allowed}
 #tab-onepan .optrk{background:rgba(48,164,108,.12);border:1px solid rgba(48,164,108,.4);border-radius:8px;padding:3px 8px}
 #tab-onepan .opcard .tg{display:inline-block;font-size:10px;padding:0 4px;border-radius:5px;background:rgba(234,179,8,.18);color:#d97706;margin-left:3px;vertical-align:1px}
@@ -23109,6 +23120,8 @@ const OnePan = (() => {
         <button type="button" id="opXls" title="넣어 둔 평형을 아틀라스 수집 버튼 [내 단지 호가]에 넣을 엑셀로 받아요">⬇ ① 수집용 엑셀 받기</button>
         <button type="button" id="opUp" class="primary" title="수집 버튼이 만든 결과 엑셀(.xlsx) 또는 .json">⬆ ② 수집 결과 올리기</button>
         <input type="file" id="opFile" accept=".xlsx,.json" hidden>
+        <button type="button" id="opFTog" class="opmob" title="평형·세대수·연식 필터 열기/닫기">필터 ▾</button>
+        <button type="button" id="opSet" title="지역 순서 · 억대 칸 · 카드 크기">⚙ 설정</button>
         <span class="hint" id="opUpd"></span>
       </div>
       <div class="opbar" id="opFilters">
@@ -23141,9 +23154,15 @@ const OnePan = (() => {
     $('opTrkF').onchange = () => { opts.trkF = $('opTrkF').value; saveOpts(); render(); };
     $('opXls').onclick = exportXls;
     $('opRegion').onclick = regionDlg;
+    $('opSet').onclick = settingsDlg;
+    $('opFTog').onclick = () => root.classList.toggle('fopen');
+    window.addEventListener('resize', () => { if (!root.hidden && isMobile() !== lastMobile) render(); });
     $('opUp').onclick = () => $('opFile').click();
     $('opFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); };
-    $('opWrap').onclick = (e) => { const c = e.target.closest('.opcard'); if (!c) return; if (opts.trk) trkMenu(c.dataset.n, +c.dataset.g); else cardMenu(c.dataset.n, +c.dataset.g); };
+    $('opWrap').onchange = (e) => { if (e.target.id === 'opPgSel') { mPage = +e.target.value; render(); } };
+    $('opWrap').onclick = (e) => {
+      const pg = e.target.closest('button[data-pg]'); if (pg) { mPage += +pg.dataset.pg; render(); return; }
+      const c = e.target.closest('.opcard'); if (!c) return; if (opts.trk) trkMenu(c.dataset.n, +c.dataset.g); else cardMenu(c.dataset.n, +c.dataset.g); };
     syncFilters();
   }
   function syncFilters() {
@@ -23184,7 +23203,17 @@ const OnePan = (() => {
     for (const arr of cell.values()) arr.sort((a, b) => (b.s || 0) - (a.s || 0) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
     let all = columns();
     if (opts.trk) { const tc = new Set(typeof Tracking !== 'undefined' ? Tracking.all().map(t => t.code) : []); all = [...all, ...[...tc].filter(c => !all.includes(c) && regMap.has(c))].filter(c => tc.has(c)); }   // 시세트래킹에 있는 지역만
-    const cols = opts.empty || !used.size ? all : all.filter(c => used.has(c));
+    let cols = opts.empty || !used.size ? all : all.filter(c => used.has(c));
+    // 휴대폰: 지역 2곳씩 넘겨 보기
+    lastMobile = isMobile();
+    let pager = '';
+    if (lastMobile && cols.length > MPER) {
+      const pages = Math.ceil(cols.length / MPER); mPage = Math.min(Math.max(0, mPage), pages - 1);
+      const opt = cols.map((c, i) => `<option value="${Math.floor(i / MPER)}" ${Math.floor(i / MPER) === mPage && i % MPER === 0 ? 'selected' : ''}>${esc(regName(c))}</option>`).filter((_, i) => i % MPER === 0).join('');
+      pager = `<div class="oppager"><button type="button" data-pg="-1" ${mPage ? '' : 'disabled'}>◀</button><select id="opPgSel">${cols.map((c, i) => i % MPER === 0 ? `<option value="${i / MPER}" ${i / MPER === mPage ? 'selected' : ''}>${cols.slice(i, i + MPER).map(regName).map(esc).join(' · ')}</option>` : '').join('')}</select><span class="hint">${mPage + 1}/${pages}</span><button type="button" data-pg="1" ${mPage < pages - 1 ? '' : 'disabled'}>▶</button></div>`;
+      void opt;
+      cols = cols.slice(mPage * MPER, mPage * MPER + MPER);
+    }
     const td = (code, k) => `<td>${(cell.get(`${code}|${k}`) || []).map(cardHtml).join('')}</td>`;
     const head = `<tr><th class="band">억대</th>${cols.map(c => `<th data-code="${c}">${colName(c)}</th>`).join('')}</tr>`;
     // 카드가 없는 맨 위·맨 아래 억대 줄은 접음 (단지가 있을 때만)
@@ -23195,7 +23224,8 @@ const OnePan = (() => {
     }
     const rows = bs.map((b, i) => (i < top || i > bot ? '' : `<tr><th class="band">${esc(b.label)}</th>${cols.map(c => td(c, i)).join('')}</tr>`)).join('');
     const none = `<tr class="none"><th class="band">호가 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;
-    wrap.innerHTML = `<table class="opboard"><thead>${head}</thead><tbody>${rows}${none}</tbody></table>`;
+    root.dataset.size = opts.size || 'm';
+    wrap.innerHTML = pager + `<table class="opboard"><thead>${head}</thead><tbody>${rows}${none}</tbody></table>`;
     const nCx = opts.trk ? new Set(list.map(c => c.it.id)).size : Object.keys(items).length, nCard = list.length, nQ = list.filter(c => c.s != null).length;
     const last = (opts.log || [])[0];
     document.getElementById('opUpd').textContent = opts.trk ? '📈 시세트래킹 단지를 보는 중 (각 단지의 가장 최근 달 호가 · 읽기만 해요)' : last ? `호가 업데이트: ${String(last.at).slice(0, 16)} (${last.n}장)` : '아직 올린 호가가 없어요';
@@ -23453,6 +23483,84 @@ const OnePan = (() => {
       U.toast(`${regName(code)} 단지 ${list.length}개를 뺐어요.`);
     };
     count();
+  }
+
+  /* ═════════ 5단계: 설정 (지역 순서 · 억대 칸 · 카드 크기) · 휴대폰 넘겨 보기 ═════════ */
+  const MPER = 2;                    // 휴대폰에서 한 번에 보는 지역 수
+  let mPage = 0, lastMobile = false;
+  const isMobile = () => window.innerWidth <= 700;
+
+  function settingsDlg() {
+    const m = modal();
+    let ord = columns();                                             // 지금 순서 (+ 단지가 있는 다른 지역)
+    if (nvIndex && nvIndex.r) Object.keys(nvIndex.r).forEach(c => { if (!ord.includes(c) && regMap.has(c)) ord.push(c); });
+    const b = opts.band, cutsTxt = Array.isArray(b.cuts) && b.cuts.length ? b.cuts.join(', ') : '';
+    const inPan = (c) => Object.values(items).filter(it => it.code === c).length;
+    const def = new Set(DEF_ORDER);
+    m.innerHTML = `<div class="modalbox" id="opSetDlg" style="width:min(720px,100%);max-height:94vh;overflow:auto"><div class="bar"><strong>⚙ 한판정리 설정</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <h4 style="margin:10px 0 4px">가로 지역 순서</h4>
+      <p class="hint" style="margin:0 0 6px">끌어서 옮기거나 ▲▼로 옮겨요. 맨 위가 판의 맨 왼쪽이에요. (✕ = 순서에서 빼기 — 단지가 있으면 맨 끝에 다시 나와요)</p>
+      <div class="ordlist" id="opOrd"></div>
+      <div class="oprow"><button type="button" id="opOrdDef">기본 순서로 되돌리기</button>${nvIndex ? '' : '<button type="button" id="opOrdMore">네이버 목록이 있는 지역 모두 불러오기</button>'}</div>
+      <h4 style="margin:14px 0 4px">세로 억대 칸</h4>
+      <div class="oprow"><label><input type="radio" name="opBm" value="w" ${cutsTxt ? '' : 'checked'}> 같은 폭으로</label>
+        <label>폭 <input type="number" id="opBw" min="0.5" step="0.5" style="width:70px" value="${b.w || 1}"> 억</label>
+        <label>범위 <input type="number" id="opBlo" min="1" step="1" style="width:64px" value="${b.lo ?? 3}"> ~ <input type="number" id="opBhi" min="1" step="1" style="width:64px" value="${b.hi ?? 30}"> 억</label></div>
+      <div class="oprow"><label><input type="radio" name="opBm" value="c" ${cutsTxt ? 'checked' : ''}> 경계 직접 입력</label>
+        <input type="text" id="opBc" style="flex:1;min-width:220px" value="${esc(cutsTxt)}" placeholder="예: 3, 5, 6, 7, 8, 9, 10, 12, 15, 20, 30"></div>
+      <p class="hint" style="margin:4px 0 0" id="opBprev"></p>
+      <h4 style="margin:14px 0 4px">카드 크기</h4>
+      <div class="presets" id="opSz">${[['s', '작게'], ['m', '보통'], ['l', '크게']].map(([k, n]) => `<button type="button" data-sz="${k}" class="${(opts.size || 'm') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="oprow" style="margin-top:14px"><button class="primary" id="opSetOk">저장</button><button data-close>취소</button></div></div>`;
+    m.hidden = false;
+    const $ = (id) => document.getElementById(id);
+    let size = opts.size || 'm', dragI = -1;
+    const drawOrd = () => {
+      $('opOrd').innerHTML = ord.map((c, i) => `<div draggable="true" data-i="${i}"><span class="num">${i + 1}</span><span class="grow">${esc(regName(c))}${inPan(c) ? ` <span class="hint">· 단지 ${inPan(c)}</span>` : ''}${def.has(c) ? '' : ' <span class="hint">(추가 지역)</span>'}</span>
+        <button type="button" data-mv="-1" ${i ? '' : 'disabled'}>▲</button><button type="button" data-mv="1" ${i < ord.length - 1 ? '' : 'disabled'}>▼</button><button type="button" data-rm="1">✕</button></div>`).join('');
+    };
+    drawOrd();
+    const L = $('opOrd');
+    L.onclick = (e) => {
+      const row = e.target.closest('div[data-i]'); if (!row) return; const i = +row.dataset.i;
+      const mv = e.target.closest('button[data-mv]');
+      if (mv) { const j = i + +mv.dataset.mv; [ord[i], ord[j]] = [ord[j], ord[i]]; drawOrd(); return; }
+      if (e.target.closest('button[data-rm]')) { ord.splice(i, 1); drawOrd(); }
+    };
+    L.ondragstart = (e) => { const r = e.target.closest('div[data-i]'); if (!r) return; dragI = +r.dataset.i; r.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; };
+    L.ondragover = (e) => { e.preventDefault(); L.querySelectorAll('.over').forEach(x => x.classList.remove('over')); const r = e.target.closest('div[data-i]'); if (r) r.classList.add('over'); };
+    L.ondrop = (e) => {
+      e.preventDefault(); const r = e.target.closest('div[data-i]'); if (!r || dragI < 0) return;
+      const to = +r.dataset.i, [x] = ord.splice(dragI, 1); ord.splice(to, 0, x); dragI = -1; drawOrd();
+    };
+    L.ondragend = () => { dragI = -1; L.querySelectorAll('.drag,.over').forEach(x => x.classList.remove('drag', 'over')); };
+    $('opOrdDef').onclick = () => { ord = DEF_ORDER.filter(c => regMap.has(c)); drawOrd(); };
+    if ($('opOrdMore')) $('opOrdMore').onclick = async () => {
+      nvIndex = nvIndex || await nvGet('index.json');
+      Object.keys((nvIndex && nvIndex.r) || {}).forEach(c => { if (!ord.includes(c) && regMap.has(c)) ord.push(c); });
+      $('opOrdMore').remove(); drawOrd();
+    };
+    const readBand = () => {
+      const mode = (m.querySelector('input[name="opBm"]:checked') || {}).value;
+      const cuts = $('opBc').value.split(/[,\s]+/).map(Number).filter(x => x > 0);
+      return mode === 'c' && cuts.length >= 2 ? { w: +$('opBw').value || 1, lo: +$('opBlo').value || 3, hi: +$('opBhi').value || 30, cuts }
+        : { w: Math.max(0.5, +$('opBw').value || 1), lo: Math.max(1, +$('opBlo').value || 3), hi: Math.max(1, +$('opBhi').value || 30), cuts: null };
+    };
+    const prev = () => {
+      const keep = opts.band; opts.band = readBand(); const bs = bands(); opts.band = keep;
+      $('opBprev').textContent = `칸 ${bs.length}개: ${bs.slice(0, 6).map(x => x.label).join(' · ')}${bs.length > 6 ? ' … ' + bs[bs.length - 1].label : ''}`;
+    };
+    ['opBw', 'opBlo', 'opBhi', 'opBc'].forEach(id => { $(id).oninput = prev; });
+    m.querySelectorAll('input[name="opBm"]').forEach(x => { x.onchange = prev; });
+    $('opBc').onfocus = () => { m.querySelector('input[name="opBm"][value="c"]').checked = true; prev(); };
+    prev();
+    $('opSz').onclick = (e) => { const bt = e.target.closest('button[data-sz]'); if (!bt) return; size = bt.dataset.sz; $('opSz').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === bt)); };
+    $('opSetOk').onclick = () => {
+      const band = readBand();
+      if (band.cuts === null && band.hi <= band.lo) return U.toast('범위의 끝이 시작보다 커야 해요.');
+      opts.order = ord.slice(); opts.band = band; opts.size = size;
+      saveOpts(); m.hidden = true; render(); U.toast('설정을 저장했어요.');
+    };
   }
 
   async function open() {
