@@ -1,12 +1,12 @@
 {
- "updatedAt": "2026-12-09 04:55",
- "calls": 5625,
- "errors": 175,
- "found": 2305,
- "noRecord": 502,
- "noCode": 9,
- "left": 33408,
- "complexes": 11991,
- "jibunsDone": 13261,
+ "updatedAt": "2026-12-10 05:19",
+ "calls": 6118,
+ "errors": 159,
+ "found": 2752,
+ "noRecord": 372,
+ "noCode": 0,
+ "left": 30290,
+ "complexes": 14779,
+ "jibunsDone": 16385,
  "stop": "시간 한도(150분) 도달"
 }
