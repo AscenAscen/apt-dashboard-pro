@@ -19,7 +19,7 @@ const NaverLink = (() => {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const LKEY = 'apt.naverLink.v1';                    // 직접 정한 연결 { 네이버번호: { a:[[code,key],…] } | { none:1 } }
-  const COLLECTOR = 'https://claude.ai/artifact/EC1pqv51jV7kNrqKi5ncLM';
+  const COLLECTOR = '#atlas-collector';   // 가이드·설정 탭의 수집 버튼 카드
   const KIND = { A01: '아파트', B01: '분양권', A04: '재건축' };
   const HH_MIN = 200;
 
@@ -257,7 +257,7 @@ const NaverLink = (() => {
       <p class="hint" style="margin:6px 0">네이버부동산 단지를 아틀라스 실거래 단지와 짝지어요. 대부분은 <b>지번</b>으로 자동 연결되고, 애매한 것만 직접 고르면 돼요. 정한 내용은 자동 저장되고 PC·휴대폰에 함께 동기화돼요.</p>
       <div class="nlsec"><b>순서</b>
         <ol class="hint" style="margin:6px 0 0 18px;padding:0;line-height:1.7">
-          <li>네이버부동산에서 <a href="${COLLECTOR}" target="_blank" rel="noopener">아틀라스 수집 버튼</a>의 <b>[단지 목록]</b>으로 지역을 모아 파일을 받아요.</li>
+          <li>네이버부동산에서 <a href="${COLLECTOR}">아틀라스 수집 버튼</a>의 <b>[단지 목록]</b>으로 지역을 모아 파일을 받아요.</li>
           <li>아래 <b>[네이버 목록 파일 열기]</b>로 그 파일을 열어요. (여러 개 한꺼번에 가능)</li>
           <li><b>확인 필요</b> 칸에서 맞는 단지를 골라요. 나머지는 확인만 해도 돼요.</li>
           <li><b>[GitHub용 파일 받기]</b>를 눌러 받은 파일(지역코드.json, index.json)을 GitHub 저장소의 <b>data/naver</b> 폴더에 올려요.</li>
@@ -305,7 +305,7 @@ const NaverLink = (() => {
     const tabEl = $('tab-guide'); if (!tabEl || $('nlGuide')) return;
     const s = document.createElement('section'); s.className = 'panel'; s.id = 'nlGuide';
     s.innerHTML = '<div class="bar"><strong>🔗 네이버 단지 연결</strong><span class="grow"></span><button id="nlFill" title="시세트래킹·전수조사·랜드마크·1등뽑기 기록 중 네이버 번호가 없는 것에 붙여요">번호 붙이기</button><button id="nlOpen" class="primary">열기</button></div>' +
-      `<p class="hint" style="margin:6px 0 0">네이버부동산 단지 목록을 아틀라스 실거래 단지와 짝지어요. <a href="${COLLECTOR}" target="_blank" rel="noopener">아틀라스 수집 버튼</a>으로 모은 파일을 열고, 확인한 뒤 GitHub에 올리면 돼요.</p>`;
+      `<p class="hint" style="margin:6px 0 0">네이버부동산 단지 목록을 아틀라스 실거래 단지와 짝지어요. <a href="${COLLECTOR}">아틀라스 수집 버튼</a>으로 모은 파일을 열고, 확인한 뒤 GitHub에 올리면 돼요.</p>`;
     tabEl.appendChild(s); $('nlOpen').onclick = open;
     $('nlFill').onclick = async () => { const r = await fillIds(); if (r && !(r.T + r.L + r.Y)) U.toast('네이버 번호를 붙일 기록이 더 없어요. (네이버 단지 목록이 올라간 지역의 기록만 붙일 수 있어요)'); };
   }

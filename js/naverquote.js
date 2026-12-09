@@ -10,7 +10,7 @@
 const NaverQuote = (() => {
   const $ = (id) => document.getElementById(id);
   const esc = (s) => U.esc(s == null ? '' : String(s));
-  const COLLECTOR = 'https://claude.ai/artifact/EC1pqv51jV7kNrqKi5ncLM';
+  const COLLECTOR = '#atlas-collector';   // 가이드·설정 탭의 수집 버튼 카드
   const F4 = ['s', 'sn', 'r', 'rn'], FN = { s: '매매', sn: '매매 개수', r: '전세', rn: '전세 개수' };
 
   /* ── 아틀라스 단지 → 네이버 번호 (올려 둔 네이버 단지 목록에서) ── */
@@ -148,7 +148,7 @@ input.num.nauto{color:var(--text,#fff);font-weight:800;font-style:normal}
     const sec = document.createElement('div'); sec.className = 'drawsec'; sec.id = 'nqSec';
     sec.innerHTML = `<h4>🔄 네이버 시세 자동 수집</h4>
       <button id="nqOut" class="primary">① 수집용 엑셀 받기</button><button id="nqIn">② 수집 결과 올리기</button><input type="file" id="nqFile" accept=".json,.xlsx,application/json" hidden>
-      <span class="hint" style="margin:0;width:100%">① 엑셀을 받아 → 네이버부동산에서 <a href="${COLLECTOR}" target="_blank" rel="noopener">아틀라스 수집 버튼</a>의 [내 단지 호가]에 넣고 수집 → 받은 결과 파일(.json 또는 .xlsx)을 ②로 올리면 이번 달 칸이 채워져요. 체크한 단지만(없으면 보이는 단지 전체). <b>직접 적은 값은 바꾸지 않아요.</b> <b>진한 흰 글씨</b> = 네이버 자동값, <span class="skmark">세낀</span> = 세 낀 매물만 있어서 그 최저가.</span>`;
+      <span class="hint" style="margin:0;width:100%">① 엑셀을 받아 → 네이버부동산에서 <a href="${COLLECTOR}">아틀라스 수집 버튼</a>의 [내 단지 호가]에 넣고 수집 → 받은 결과 파일(.json 또는 .xlsx)을 ②로 올리면 이번 달 칸이 채워져요. 체크한 단지만(없으면 보이는 단지 전체). <b>직접 적은 값은 바꾸지 않아요.</b> <b>진한 흰 글씨</b> = 네이버 자동값, <span class="skmark">세낀</span> = 세 낀 매물만 있어서 그 최저가.</span>`;
     const host = ex.closest('.drawsec'); host.parentNode.insertBefore(sec, host);
     $('nqOut').onclick = () => exportForNaver().catch(e => U.toast('실패: ' + (e.message || e)));
     $('nqIn').onclick = () => $('nqFile').click();

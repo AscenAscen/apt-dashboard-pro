@@ -17,11 +17,11 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <script>
   /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
-  var BUILD = 'a379b265';
+  var BUILD = 'ae5bf590';
   var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css', 'css/mobilenav.css', 'css/atlasui.css'];
   var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
   function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
-  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=a379b265' + BUILD + '" onerror="cssRaw()">');
+  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=ae5bf590' + BUILD + '" onerror="cssRaw()">');
 </script>
 </head>
 <body>
@@ -1390,6 +1390,37 @@
 
 <!-- ═══════════════ 가이드 · 설정 ═══════════════ -->
 <main id="tab-guide" class="tab" hidden>
+  <section class="panel" id="atlas-collector">
+    <div class="bar"><strong>🧲 아틀라스 수집 버튼</strong><span class="hint" id="colVer" style="margin-left:8px"></span></div>
+    <div class="colwrap">
+      <div class="colbtnbox">
+        <a class="colbm" id="colBm" href="#" draggable="true">아틀라스 수집</a>
+        <div class="hint" id="colMsg">↑ 누르지 말고, <b>누른 채로 즐겨찾기 줄까지 끌어다 놓으세요.</b></div>
+        <button type="button" id="colCopy" class="ghost" style="margin-top:6px">끌어다 놓기가 안 되면: 버튼 주소 복사</button>
+      </div>
+      <div class="colsteps">
+        <b>설치 방법 (PC에서 한 번만)</b>
+        <ol>
+          <li>즐겨찾기 줄이 안 보이면 <b>Ctrl+Shift+B</b>(맥은 ⌘+Shift+B)를 눌러 보이게 해요.</li>
+          <li>예전에 넣어 둔 "아틀라스 수집" 버튼이 있으면 오른쪽 클릭 → <b>삭제</b>해요.</li>
+          <li>왼쪽 금색 버튼을 즐겨찾기 줄로 끌어다 놓아요.</li>
+          <li>네이버페이 부동산(<a href="https://fin.land.naver.com" target="_blank" rel="noopener">fin.land.naver.com</a>)을 연 상태에서 즐겨찾기 줄의 버튼을 누르면 수집 창이 떠요. 창 제목 옆 버전이 위 버전과 같으면 최신이에요.</li>
+        </ol>
+      </div>
+    </div>
+    <table class="coltbl"><thead><tr><th>수집 창의 기능</th><th>언제 쓰나요</th><th>결과를 어디에 올리나요</th></tr></thead><tbody>
+      <tr><td><b>단지 목록</b></td><td>새 지역의 네이버 단지 목록을 만들 때</td><td>시세트래킹 → 🔗 네이버 단지 연결 (파일은 저장소 data/naver 폴더에)</td></tr>
+      <tr><td><b>내 단지 호가</b></td><td>한판정리 · 시세트래킹 · 전수조사에서 받은 <b>수집용 엑셀</b>로 호가를 모을 때</td><td>각 탭의 <b>② 수집 결과 올리기</b></td></tr>
+      <tr><td><b>지역 호가</b></td><td>지역 전체 단지 호가를 한 번에 조사할 때 (구 하나 10~30분)</td><td>전수조사 → 네이버 결과 올리기</td></tr>
+    </tbody></table>
+    <details class="colnotes"><summary>바뀐 점 · 참고</summary><ul id="colNotes"></ul>
+      <ul>
+        <li>휴대폰에서는 즐겨찾기 버튼을 쓰기 어려워요. <b>PC 크롬·엣지</b>에서 쓰세요.</li>
+        <li>모은 호가는 내 컴퓨터 파일과 이 아틀라스(내 기록)에만 저장돼요. 버튼 코드는 공개돼도 호가 데이터는 들어 있지 않아요.</li>
+        <li>예비용: <a href="https://claude.ai/artifact/EC1pqv51jV7kNrqKi5ncLM" target="_blank" rel="noopener">수집 버튼 페이지 열기</a></li>
+      </ul>
+    </details>
+  </section>
   <section class="panel">
     <div class="bar"><strong>처음이라면 이 순서로</strong></div>
     <ol class="guide">

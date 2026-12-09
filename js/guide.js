@@ -124,8 +124,61 @@ const Guide = (() => {
     } finally { btn.disabled = false; btn.textContent = '리포트 만들기'; }
   }
 
+  /* ── 🧲 아틀라스 수집 버튼 (코드는 js/collector.js — 가이드 탭을 열 때만 받아요) ── */
+  let colP = null;
+  function loadCollector() {
+    if (window.ATLAS_COLLECTOR) return Promise.resolve(window.ATLAS_COLLECTOR);
+    if (!colP) colP = new Promise((res, rej) => {
+      const sc = document.createElement('script'); sc.src = 'js/collector.js?t=' + Math.floor(Date.now() / 6e5);   // 10분마다 새로 확인
+      sc.onload = () => (window.ATLAS_COLLECTOR ? res(window.ATLAS_COLLECTOR) : rej(new Error('collector.js 내용이 비어 있어요')));
+      sc.onerror = () => { colP = null; rej(new Error('js/collector.js 파일을 찾지 못했어요. 저장소 js 폴더에 올렸는지 확인해 주세요.')); };
+      document.head.appendChild(sc);
+    });
+    return colP;
+  }
+  function colCss() {
+    if (document.getElementById('colCss')) return;
+    const st = document.createElement('style'); st.id = 'colCss';
+    st.textContent = `#atlas-collector{scroll-margin-top:150px}
+#atlas-collector .colwrap{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:flex-start;margin:6px 0 10px}
+#atlas-collector .colbtnbox{flex:0 0 auto;min-width:220px}
+#atlas-collector .colbm{display:inline-flex;align-items:center;gap:6px;padding:10px 18px;border-radius:999px;background:linear-gradient(180deg,#facc15,#eab308);color:#1f1300!important;font-weight:800;font-size:15px;text-decoration:none;box-shadow:0 2px 10px rgba(234,179,8,.35);cursor:grab}
+#atlas-collector .colbm::before{content:'🧲'}
+#atlas-collector .colbm.off{opacity:.45;pointer-events:none}
+#atlas-collector .colsteps{flex:1 1 320px;font-size:13px;line-height:1.6}
+#atlas-collector .colsteps ol{margin:4px 0 0;padding-left:20px}
+#atlas-collector table.coltbl{border-collapse:collapse;font-size:12.5px;width:100%;margin:4px 0 8px}
+#atlas-collector .coltbl th,#atlas-collector .coltbl td{border:1px solid var(--line,#30363d);padding:5px 8px;text-align:left;vertical-align:top}
+#atlas-collector .colnotes{font-size:12.5px;line-height:1.6}
+#atlas-collector .colnotes ul{margin:4px 0;padding-left:20px}
+#atlas-collector.flash{outline:2px solid #eab308;outline-offset:3px;transition:outline-color 1.5s}`;
+    document.head.appendChild(st);
+  }
+  function collectorPanel() {
+    colCss();
+    const bm = $('colBm'); if (!bm) return;
+    bm.classList.add('off'); $('colVer').textContent = '불러오는 중…';
+    loadCollector().then(c => {
+      const url = 'javascript:' + encodeURIComponent(c.src);
+      bm.href = url; bm.textContent = `아틀라스 수집 v${c.ver}`; bm.classList.remove('off');
+      $('colVer').textContent = `최신 v${c.ver} · ${c.date}`;
+      $('colNotes').innerHTML = (c.notes || []).map(([v, t]) => `<li><b>${U.esc(v)}</b>: ${U.esc(t)}</li>`).join('');
+      $('colCopy').onclick = async () => {
+        try { await navigator.clipboard.writeText(url); $('colMsg').innerHTML = '복사했어요. 즐겨찾기 줄에서 오른쪽 클릭 → <b>페이지 추가</b> → 이름 "아틀라스 수집", URL 칸에 붙여넣기 하세요.'; }
+        catch (e) { prompt('Ctrl+C로 복사하세요', url); }
+      };
+    }).catch(e => { $('colVer').textContent = ''; $('colMsg').textContent = e.message; });
+  }
+  /** 다른 탭의 "아틀라스 수집 버튼" 링크 → 가이드·설정 탭의 이 카드로 */
+  function goCollector() {
+    if (typeof App !== 'undefined' && App.showTab) App.showTab('guide');
+    setTimeout(() => { const el = $('atlas-collector'); if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); }, 120);
+  }
+
   function init() {
     applyFont();
+    $('colBm').addEventListener('click', (e) => { e.preventDefault(); $('colMsg').innerHTML = '누르는 게 아니라, <b>누른 채로 즐겨찾기 줄까지 끌어다 놓는</b> 버튼이에요.'; });
+    document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[href="#atlas-collector"]'); if (a) { e.preventDefault(); goCollector(); } });
     $('fontSel').value = Store.get('apt.font', '1');
     $('fontSel').onchange = () => { Store.set('apt.font', $('fontSel').value); applyFont(); };
     $('btnHealth').onclick = () => health().then(() => U.toast('다시 확인했습니다.'));
@@ -134,6 +187,6 @@ const Guide = (() => {
     $('btnPrint').onclick = () => { document.body.classList.add('printing'); window.print(); };
     window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
   }
-  function open() { health(); aliasTable(); logTable(); fillReport(); }
-  return { init, open, applyFont };
+  function open() { collectorPanel(); health(); aliasTable(); logTable(); fillReport(); }
+  return { init, open, applyFont, goCollector };
 })();
