@@ -23,7 +23,7 @@ const OnePan = (() => {
   const GG = ['41290', '41135', '41465', '41173', '41131', '41463', '41133',   // 과천 분당 수지 동안 수정 기흥 중원
     '41310', '41410', '41192', '41194', '41196', '41461'];                     // 구리 군포 원미 소사 오정 처인
   const DEF_ORDER = [...SEOUL, ...GG];
-  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, empty: false, rf: null, trk: false, trkF: '', cmp: false, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [] };
+  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, ls: true, empty: false, rf: null, trk: false, trkF: '', cmp: false, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [] };
 
   let items = {};                 // { 네이버번호: 단지 }
   let opts = { ...DEF_OPTS };
@@ -166,6 +166,7 @@ const OnePan = (() => {
 #tab-onepan .opcard .m{color:var(--sub,#8b949e);font-size:11px}
 #tab-onepan .opcard .p{display:block;font-size:11.5px}
 #tab-onepan .opcard .p em{font-style:normal;font-weight:800}
+#tab-onepan .opcard .lx{display:block;font-size:10.5px;color:#d97706;opacity:.9}
 #tab-onepan .opcard.noq{border-left-color:var(--sub,#8b949e);opacity:.85}
 #tab-onepan .opcard.old{opacity:.55}
 #tab-onepan .dl{font-size:10.5px;font-weight:700;white-space:nowrap}#tab-onepan .dl.up{color:#e5484d}#tab-onepan .dl.dn{color:#3e8bff}#tab-onepan .dl.same{color:var(--sub,#8b949e);font-weight:400}#tab-onepan .dl.nw{color:#16a34a}
@@ -213,6 +214,7 @@ const OnePan = (() => {
         <label>세대수 <input type="number" id="opHh" min="0" step="50" placeholder="전체"> 이상</label>
         <label>연식 <input type="number" id="opYr" min="1970" max="2035" placeholder="전체"> 년 이후</label>
         <label><input type="checkbox" id="opRent"> 전세 표시</label>
+        <label title="세 낀 매물까지 포함한 최저 호가가 매매 호가보다 쌀 때 카드 아래에 작게 보여 줘요 (수집 버튼 v3.4 결과부터)"><input type="checkbox" id="opLs"> 세낀 최저</label>
         <label><input type="checkbox" id="opEmpty"> 빈 지역도 보기</label>
         <label title="지난번 올린 호가(시세트래킹 보기에서는 지난달 호가)와 비교해 오름·내림을 카드에 표시해요"><input type="checkbox" id="opCmp"> 📊 지난 호가와 비교</label>
         <label id="opCmpOnlyL" hidden><input type="checkbox" id="opCmpOnly"> 바뀐 카드만</label>
@@ -233,6 +235,7 @@ const OnePan = (() => {
     const num = (id, k) => { $(id).onchange = () => { const v = $(id).value.trim(); opts.f[k] = v === '' ? 0 : +v; saveOpts(); render(); }; };
     num('opGmin', 'gmin'); num('opGmax', 'gmax'); num('opHh', 'hh'); num('opYr', 'yr');
     $('opRent').onchange = () => { opts.rent = $('opRent').checked; saveOpts(); render(); };
+    $('opLs').onchange = () => { opts.ls = $('opLs').checked; saveOpts(); render(); };
     $('opEmpty').onchange = () => { opts.empty = $('opEmpty').checked; saveOpts(); render(); };
     $('opCmp').onchange = () => { opts.cmp = $('opCmp').checked; saveOpts(); syncFilters(); render(); };
     $('opCmpOnly').onchange = () => { opts.cmpOnly = $('opCmpOnly').checked; saveOpts(); render(); };
@@ -255,7 +258,7 @@ const OnePan = (() => {
     const $ = (id) => document.getElementById(id), f = opts.f, ps = f.ps || [];
     $('opPs').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ps ? ps.includes(+b.dataset.ps) : !ps.length));
     $('opGmin').value = f.gmin || ''; $('opGmax').value = f.gmax || ''; $('opHh').value = f.hh || ''; $('opYr').value = f.yr || '';
-    $('opRent').checked = !!opts.rent; $('opEmpty').checked = !!opts.empty;
+    $('opRent').checked = !!opts.rent; $('opLs').checked = opts.ls !== false; $('opEmpty').checked = !!opts.empty;
     $('opCmp').checked = !!opts.cmp; $('opCmpOnly').checked = !!opts.cmpOnly; $('opCmpOnlyL').hidden = !opts.cmp;
     const trk = !!opts.trk; $('opTrk').checked = trk;
     ['opFind', 'opRegion', 'opXls', 'opUp'].forEach(id => { $(id).disabled = trk; });
@@ -289,7 +292,8 @@ const OnePan = (() => {
     const old = !it.trk && q.at && (Date.now() - new Date(String(q.at).replace(' ', 'T')).getTime()) > 30 * 864e5;
     return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${q.atText ? ` · ${esc(q.atText)}` : ''}${old ? ' (30일 넘은 호가)' : ''} · 눌러서 메뉴">` +
       `<b>${esc(it.nm)}</b>${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>` +
-      `<span class="p">${c.g}㎡ · ${price}${cmp}</span></button>`;
+      `<span class="p">${c.g}㎡ · ${price}${cmp}</span>` +
+      (opts.ls !== false && q.ls != null && (c.s == null || q.ls < c.s) ? `<span class="lx" title="세 낀 매물까지 포함한 최저 호가${q.lsd ? ' · 그 매물 입주가능일: ' + esc(q.lsd) : ''}">세낀 최저 ${eok(q.ls)}${q.lsd ? ` · ${esc(String(q.lsd).replace(/\s*이후.*$/, '').slice(0, 14))}` : ''}</span>` : '') + `</button>`;
   }
   function render() {
     const wrap = document.getElementById('opWrap'); if (!wrap) return;
@@ -477,7 +481,7 @@ const OnePan = (() => {
       let hit = byId.get(String(x.id));
       if (!hit && x.n && items[x.n]) { const g = +(x.g ?? String(x.id).split('#')[1]); if (g) hit = { n: x.n, g: Math.floor(g) }; }
       if (!hit) { miss.push(x); continue; }
-      out.push({ ...hit, s: x.s ?? null, sn: x.sn ?? null, r: x.r ?? null, rn: x.rn ?? null, sk: !!x.sk });
+      out.push({ ...hit, s: x.s ?? null, sn: x.sn ?? null, r: x.r ?? null, rn: x.rn ?? null, sk: !!x.sk, ls: x.ls ?? null, lsd: x.lsd || '' });
     }
     return { ym: res.ym, at: res.at || '', rows: out, miss };
   }
@@ -511,7 +515,7 @@ const OnePan = (() => {
       for (const p of pl) {
         const it = p.it; it.q = it.q || {};
         const prev = it.q[p.x.g];
-        it.q[p.x.g] = { s: p.x.s, sn: p.x.sn, r: p.x.r, rn: p.x.rn, sk: p.x.sk || undefined, at: res.at, ...(prev && prev.at && prev.at !== res.at ? { prev: { s: prev.s ?? null, r: prev.r ?? null, at: prev.at } } : prev && prev.prev ? { prev: prev.prev } : {}) };   // 같은 파일을 다시 올려도 지난 호가는 지킴
+        it.q[p.x.g] = { s: p.x.s, sn: p.x.sn, r: p.x.r, rn: p.x.rn, sk: p.x.sk || undefined, ls: p.x.ls ?? undefined, lsd: p.x.ls != null && p.x.lsd ? p.x.lsd : undefined, at: res.at, ...(prev && prev.at && prev.at !== res.at ? { prev: { s: prev.s ?? null, r: prev.r ?? null, at: prev.at } } : prev && prev.prev ? { prev: prev.prev } : {}) };   // 같은 파일을 다시 올려도 지난 호가는 지킴
       }
       opts.log = [{ at: res.at, file: f.name, n: pl.length }, ...(opts.log || [])].slice(0, 30);
       save(); saveOpts(); m.hidden = true; render();
