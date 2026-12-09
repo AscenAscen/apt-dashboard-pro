@@ -23140,6 +23140,7 @@ const OnePan = (() => {
 #tab-onepan .opcard .m{color:var(--sub,#8b949e);font-size:11px}
 #tab-onepan .opcard .p{display:block;font-size:11.5px}
 #tab-onepan .opcard .p em{font-style:normal;font-weight:800}
+.opbxpre button{width:auto!important;padding:3px 10px!important;font-size:12px;margin:0!important}
 #tab-onepan .opcard .lx{display:block;font-size:10.5px;color:#d97706;opacity:.9}
 #tab-onepan .opcard.noq{border-left-color:var(--sub,#8b949e);opacity:.85}
 #tab-onepan .opcard.old{opacity:.55}
@@ -23422,19 +23423,66 @@ const OnePan = (() => {
     finally { opts = keep; }
   }
   function boardXlsDlg() {
-    const vis = boardCards(false), all = boardCards(true);
-    if (!all.length) return U.toast('한판에 카드가 없어요. 먼저 단지를 넣어 주세요.');
+    const vis0 = boardCards(false), all0 = boardCards(true);
+    if (!all0.length) return U.toast('한판에 카드가 없어요. 먼저 단지를 넣어 주세요.');
+    const bx = { lo: '', hi: '', none: false, ...(opts.bx || {}) };
+    const PRE = [['전체', '', ''], ['~5억', '', 5], ['5~10억', 5, 10], ['10~15억', 10, 15], ['15~20억', 15, 20], ['20~30억', 20, 30], ['30억~', 30, '']];
     const m = modal();
     m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>📥 한판 엑셀 받기</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:0">호가가 채워진 한판을 엑셀로 받아요. 시트 두 장이에요 — <b>한판</b>(화면 모양 그대로) · <b>목록</b>(카드 한 장 = 한 줄, 정렬·필터·계산용).<br>
       ${opts.trk ? '지금은 📈 시세트래킹 단지로 보는 중이라 그 화면을 받아요.<br>' : ''}호가가 들어 있으니 <b>내 컴퓨터에만</b> 두세요.</p>
-      <button class="primary" id="opBxVis">지금 화면에 보이는 카드만 (${vis.length}장)</button>
-      <button id="opBxAll" ${all.length !== vis.length ? '' : 'disabled'}>필터 없이 전체 (${all.length}장)</button></div>`;
+      <div class="oprow" style="flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">
+        <b style="font-size:13px">가격대 (매매 호가)</b>
+        <input type="number" id="opBxLo" min="0" step="0.5" placeholder="최소" style="width:62px" value="${bx.lo}">억 이상 ~
+        <input type="number" id="opBxHi" min="0" step="0.5" placeholder="최대" style="width:62px" value="${bx.hi}">억 미만
+        <label style="font-size:12.5px"><input type="checkbox" id="opBxNone" ${bx.none ? 'checked' : ''}> 호가 없는 카드도 넣기</label></div>
+      <div class="oprow chips opbxpre" style="flex-wrap:wrap;gap:4px;margin-top:4px" id="opBxPre">${PRE.map(([t, lo, hi]) => `<button type="button" class="chip" data-lo="${lo}" data-hi="${hi}">${t}</button>`).join('')}</div>
+      <div class="hint" id="opBxCnt" style="margin:6px 0 2px"></div>
+      <button class="primary" id="opBxVis"></button>
+      <button id="opBxAll"></button>
+      <div class="hint" id="opBxWhy" style="margin-top:4px"></div></div>`;
     m.hidden = false;
-    document.getElementById('opBxVis').onclick = () => { m.hidden = true; writeBoardXls(vis, false); };
-    document.getElementById('opBxAll').onclick = () => { m.hidden = true; writeBoardXls(all, true); };
+    const $i = (id) => document.getElementById(id);
+    const read = () => {
+      const lo = $i('opBxLo').value.trim(), hi = $i('opBxHi').value.trim();
+      return { lo: lo === '' ? '' : +lo, hi: hi === '' ? '' : +hi, none: $i('opBxNone').checked };
+    };
+    const pass = (r) => (c) => {
+      if (c.s == null) return r.none;
+      const e = c.s / 10000;
+      return (r.lo === '' || e >= r.lo) && (r.hi === '' || e < r.hi);
+    };
+    const tagOf = (r) => (r.lo === '' && r.hi === '' ? '' : `${r.lo === '' ? '' : r.lo}-${r.hi === '' ? '' : r.hi}억`);
+    let cur = null;
+    const upd = () => {
+      const r = read(), f = pass(r), vis = vis0.filter(f), all = all0.filter(f), ranged = r.lo !== '' || r.hi !== '';
+      cur = { r, vis, all };
+      $i('opBxCnt').innerHTML = ranged || !r.none
+        ? `조건: ${ranged ? `<b>${r.lo === '' ? '' : r.lo + '억 이상'}${r.lo !== '' && r.hi !== '' ? ' ~ ' : ''}${r.hi === '' ? '' : r.hi + '억 미만'}</b>` : '<b>모든 가격</b>'}${r.none ? ' · 호가 없는 카드 포함' : ' · 호가 없는 카드 빼고'}`
+        : '조건: <b>모든 가격</b> · 호가 없는 카드 포함';
+      if (r.lo !== '' && r.hi !== '' && r.lo >= r.hi) $i('opBxCnt').innerHTML += ' — <span style="color:#ef4444">최소가 최대보다 작아야 해요</span>';
+      $i('opBxVis').textContent = `지금 화면에 보이는 카드만 (${vis.length}장)`;
+      $i('opBxVis').disabled = !vis.length;
+      $i('opBxAll').textContent = `필터 없이 전체 (${all0.length}장 중 ${all.length}장)`;
+      const same = vis0.length === all0.length;
+      $i('opBxAll').disabled = same || !all.length;
+      $i('opBxWhy').textContent = same ? '아래 버튼이 꺼진 이유: 지금은 화면 필터(평형·세대수·연식·전용)로 숨긴 카드가 없어서, "보이는 카드만"과 "전체"가 같은 파일이에요. 위 버튼으로 받으면 돼요.'
+        : !all.length ? '이 가격대에 맞는 카드가 없어요.' : '';
+      document.querySelectorAll('#opBxPre .chip').forEach(b => b.classList.toggle('on', String(b.dataset.lo) === String(r.lo) && String(b.dataset.hi) === String(r.hi)));
+    };
+    ['opBxLo', 'opBxHi'].forEach(id => { $i(id).oninput = upd; });
+    $i('opBxNone').onchange = upd;
+    $i('opBxPre').onclick = (e) => { const b = e.target.closest('.chip'); if (!b) return; $i('opBxLo').value = b.dataset.lo; $i('opBxHi').value = b.dataset.hi; upd(); };
+    const go = (list, isAll) => {
+      const r = cur.r; opts.bx = r; saveOpts();
+      if (r.lo !== '' && r.hi !== '' && r.lo >= r.hi) return U.toast('가격대의 최소가 최대보다 작아야 해요.');
+      m.hidden = true; writeBoardXls(list, isAll, tagOf(r), r);
+    };
+    $i('opBxVis').onclick = () => go(cur.vis, false);
+    $i('opBxAll').onclick = () => go(cur.all, true);
+    upd();
   }
-  async function writeBoardXls(list, isAll) {
+  async function writeBoardXls(list, isAll, ptag, pr) {
     try { await needXLSX(); } catch (e) { return U.toast(e.message); }
     const bs = bands(), cols0 = columns();
     const sgg = (c) => String((regMap.get(c) || [])[2] || c);
@@ -23462,7 +23510,8 @@ const OnePan = (() => {
     const d = new Date(), pad = (n) => String(n).padStart(2, '0'), ymd = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     const W = cols.length + 1;
     // 시트 ① 한판: 억대 칸마다 카드 수만큼 줄을 써요 (한 칸에 카드 한 장)
-    const title = `한판정리 · ${ymd} · ${isAll ? '전체' : '보이는 카드'} ${list.length}장 · 세로 기준: ${opts.trk ? '시세트래킹 최근 달 매매 호가' : '네이버 매매 호가'} · 금액은 억 원`;
+    const prTxt = pr && (pr.lo !== '' || pr.hi !== '') ? ` · 가격대 ${pr.lo === '' ? '' : pr.lo + '억 이상'}${pr.lo !== '' && pr.hi !== '' ? ' ~ ' : ''}${pr.hi === '' ? '' : pr.hi + '억 미만'}` : '';
+    const title = `한판정리 · ${ymd} · ${isAll ? '전체' : '보이는 카드'} ${list.length}장${prTxt} · 세로 기준: ${opts.trk ? '시세트래킹 최근 달 매매 호가' : '네이버 매매 호가'} · 금액은 억 원`;
     const A = [[title, ...Array(W - 1).fill('')], ['억대', ...cols.map(sgg)]];
     const merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(0, W - 1) } }];
     const idxs = list.filter(c => c.s != null).map(bi).filter(i => i >= 0);
@@ -23497,7 +23546,7 @@ const OnePan = (() => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws1, '한판');
     XLSX.utils.book_append_sheet(wb, ws2, '목록');
-    const tag = `${opts.trk ? '시세트래킹_' : ''}${isAll ? '전체_' : ''}`;
+    const tag = `${opts.trk ? '시세트래킹_' : ''}${isAll ? '전체_' : ''}${ptag ? ptag + '_' : ''}`;
     XLSX.writeFile(wb, `한판정리_${tag}${ymd.replace(/-/g, '')}.xlsx`);
     U.toast(`한판 엑셀을 받았어요 (${list.length}장 · 시트 한판 · 목록)`);
   }
