@@ -62,6 +62,7 @@ const Home = (() => {
     if (t === 'p') return shortSido(v);
     const r = regBy.get(v); if (!r) return v;
     const city = cityOf(r), m = metroOf(r);
+    if (city === '세종') return '세종';                 // 세종은 시군구가 하나라 '세종 세종시' 대신 '세종'만
     return `${m || city || shortSido(r[1])} ${city && city !== '세종' ? r[2].replace(/^\S+시\s*/, '') || r[2] : r[2]}`.trim();
   }
   const codes = () => [...new Set(st.regs.flatMap(codesOf))];
