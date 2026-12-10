@@ -616,9 +616,10 @@ def run():
                         for r in regions if r["tier"] == 1 and state["ptr"][kind].get(r["code"]))
         progress[kind] = {"done": done, "total": total, "priorityDone": min(prio_done, prio_total), "priorityTotal": prio_total}
     empty = []
+    QUIET = {"28720"}   # 원래 아파트 거래가 거의 없는 지역(인천 옹진군 섬 지역) → '지역코드 변경 의심' 경고에서 뺌
     for r in regions:
         p = state["ptr"]["sale"].get(r["code"])
-        if p and months_between(p, cur) >= 12 and not read_json(os.path.join(DATA, "index", r["code"] + ".json"), {}).get("c"):
+        if r["code"] not in QUIET and p and months_between(p, cur) >= 12 and not read_json(os.path.join(DATA, "index", r["code"] + ".json"), {}).get("c"):
             empty.append("%s %s(%s)" % (r["sido"], r["sgg"], r["code"]))
     write_json(os.path.join(DATA, "status.json"), {
         "updatedAt": dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M"),

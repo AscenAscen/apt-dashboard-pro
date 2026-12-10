@@ -48,6 +48,7 @@ def kapt_sgg_keys(sgg):
     m = re.match(r'^(.{2,}?)(..구)$', s)
     if m: out.append(m.group(1))
     if ' ' in str(sgg or ''): out.append(str(sgg).split()[-1])
+    if not s or s.startswith('세종'): out.append('세종시')   # 세종은 시군구가 따로 없어 '세종특별자치시'·빈칸으로 옴 → 세종시(36110)
     return out
 
 def norm(n):

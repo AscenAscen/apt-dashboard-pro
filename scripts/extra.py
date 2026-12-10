@@ -34,11 +34,14 @@ RONE_FROM_YM = 202001            # 가격지수를 받는 시작 연월
 RONE_PAGE = 1000
 
 # 주소가 바뀌면 여기만 고치면 됩니다. 앞의 것부터 차례로 시도하고, 되는 주소를 기억해 둡니다.
-KAPT_LIST_URLS = [
+KAPT_LIST_URLS = [                                    # 2026.8 국토부가 V4 로 개편 → 새 주소부터 시도 (작업 이름은 두 가지 모양을 모두 시도)
+    "https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4",
+    "https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList",
     "https://apis.data.go.kr/1613000/AptListService3/getSigunguAptList3",
     "https://apis.data.go.kr/1613000/AptListService2/getSigunguAptList",
 ]
-KAPT_INFO_URLS = [
+KAPT_INFO_URLS = [                                    # 2026.8 V5 개편
+    "https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassInfoV5",
     "https://apis.data.go.kr/1613000/AptBasisInfoServiceV4/getAphusBassInfoV4",
     "https://apis.data.go.kr/1613000/AptBasisInfoServiceV3/getAphusBassInfoV3",
     "https://apis.data.go.kr/1613000/AptBasisInfoService1/getAphusBassInfo",
@@ -177,7 +180,7 @@ class Kapt:
         self.calls = 0
         self.key = _portal_key()
 
-    def _call(self, kind, urls, params):
+    def _call(self, kind, urls, params):  # noqa: C901
         """되는 주소를 찾아 기억해 두고 호출"""
         saved = self.state.get(kind + "Url")
         order = ([saved] if saved in urls else []) + [u for u in urls if u != saved]
@@ -193,8 +196,10 @@ class Kapt:
                 short = "/".join(url.split("/")[-2:])
                 errs.append("%s → %s" % (short, e))
                 print("[단지정보] %s 실패: %s" % (short, e))
-                if saved == url:
+                if saved == url and not _gone(e):
                     raise                           # 원래 되던 주소면 일시 오류로 보고 다른 주소는 찾지 않음
+                if saved == url:                    # 원래 되던 주소가 폐기됨 → 기억을 지우고 다른 주소로
+                    self.state.pop(kind + "Url", None); saved = None
                 continue
             if self.state.get(kind + "Url") != url:
                 self.state[kind + "Url"] = url
@@ -215,6 +220,12 @@ class Kapt:
     def info(self, kapt_code):
         items, _ = self._call("info", KAPT_INFO_URLS, {"kaptCode": kapt_code})
         return items[0] if items else {}
+
+
+def _gone(e):
+    """'서비스 없음·폐기됨' 같은 오류인지 (주소가 바뀐 경우) — 일시 오류와 구분"""
+    s = str(e)
+    return any(k in s for k in ("NO_OPENAPI_SERVICE", "API not found", "HTTP 404", "SERVICE_KEY_IS_NOT_REGISTERED", "Forbidden", "HTTP 403"))
 
 
 _JIBUN = re.compile(r"^(산)?\d+(-\d+)?$")
