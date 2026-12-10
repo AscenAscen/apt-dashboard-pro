@@ -22998,7 +22998,8 @@ const OnePan = (() => {
     '41310', '41410', '41192', '41194', '41196', '41461'];                     // 구리 군포 원미 소사 오정 처인
   const DEF_ORDER = [...SEOUL, ...GG];
   const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, ls: true, empty: false, rf: null, trk: false, trkF: '', cmp: false, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [],
-    vm: 0, cm: 'auto', axis: 'sale', ib: { w: 1, lo: 1, hi: 10, cuts: null }, sort: 'sd', invMax: 0, invNa: false, rfb: 'm3', keep: 24 };
+    vm: 0, cm: 'auto', axis: 'sale', ib: { w: 1, lo: 1, hi: 10, cuts: null }, sort: 'sd', invMax: 0, invNa: false, rfb: 'm3', keep: 24,
+    fav: [], gv: { show: true, open: true, m: 's', rg: 12 }, rc: { show: true, open: true, k: 'sn', rg: 6, codes: null, fair: true } };
 
   let items = {};                 // { 네이버번호: 단지 }
   let opts = { ...DEF_OPTS };
@@ -23008,8 +23009,9 @@ const OnePan = (() => {
   function load() {
     const v = Store.get(KEY, null); items = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
     const o = Store.get(OKEY, null) || {};
-    opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, ib: { ...DEF_OPTS.ib, ...(o.ib || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
+    opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, ib: { ...DEF_OPTS.ib, ...(o.ib || {}) }, gv: { ...DEF_OPTS.gv, ...(o.gv || {}) }, rc: { ...DEF_OPTS.rc, ...(o.rc || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
     if (!Array.isArray(opts.order) || !opts.order.length) opts.order = DEF_ORDER.slice();
+    if (!Array.isArray(opts.fav)) opts.fav = [];
     let moved = 0;
     for (const it of Object.values(items)) if (it && migrate(it)) moved++;      // 예전 "최신·지난 호가" → 달별 기록으로 (한 번만)
     if (moved) save();
@@ -23253,6 +23255,27 @@ const OnePan = (() => {
 #opModal table{width:100%;border-collapse:collapse;font-size:13px}#opModal td,#opModal th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 #opModal .up{color:#e5484d;font-weight:700}#opModal .dn{color:#3e8bff;font-weight:700}#opModal .nw{color:#16a34a;font-weight:700}
 #opModal .tg{display:inline-block;font-size:10px;padding:0 4px;border-radius:5px;background:rgba(234,179,8,.18);color:#d97706}
+#tab-onepan .oppanel{margin-top:12px;border:1px solid var(--line,#30363d);border-radius:10px;padding:8px 10px;background:var(--card,#161b22)}
+#tab-onepan .oppanel[hidden]{display:none}
+#tab-onepan .oppanel .ph{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+#tab-onepan .oppanel .ph strong{font-size:14px;cursor:pointer}
+#tab-onepan .oppanel .ph button{padding:3px 9px;font-size:12px}
+#tab-onepan .oppanel .seg button{border-radius:0;margin:0;padding:3px 9px;font-size:12px}#tab-onepan .oppanel .seg button.on,#opModal .seg button.on{background:var(--accent,#58a6ff);color:var(--on-accent,#fff);border-color:var(--accent,#58a6ff);font-weight:700}
+#tab-onepan .oppanel .seg button:first-child{border-radius:7px 0 0 7px}#tab-onepan .oppanel .seg button:last-child{border-radius:0 7px 7px 0}
+#tab-onepan .gbox{position:relative;height:300px;margin-top:8px}
+#tab-onepan .gchips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+#tab-onepan .gchips span{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 9px;font-size:12px;cursor:pointer;user-select:none}
+#tab-onepan .gchips span i{width:9px;height:9px;border-radius:50%;display:inline-block}
+#tab-onepan .gchips span.off{opacity:.4}
+#tab-onepan .gchips span button{padding:0 6px;font-size:11px;border:0;background:none}
+#tab-onepan table.gtbl{border-collapse:collapse;font-size:12.5px;margin-top:8px;width:100%}
+#tab-onepan .gtbl th,#tab-onepan .gtbl td{border-bottom:1px solid var(--line);padding:4px 8px;text-align:right;white-space:nowrap}
+#tab-onepan .gtbl th{cursor:pointer;color:var(--sub)}#tab-onepan .gtbl td:first-child,#tab-onepan .gtbl th:first-child{text-align:left}
+#tab-onepan .gtbl .up{color:#e5484d;font-weight:700}#tab-onepan .gtbl .dn{color:#3e8bff;font-weight:700}
+#tab-onepan .gtbl a{cursor:pointer;color:var(--text);text-decoration:underline dotted}
+#tab-onepan .opboard th.flash{outline:2px solid #eab308;outline-offset:-2px}
+#opModal .seg button{border-radius:0;margin:0;padding:3px 9px;font-size:12px}
+#opModal .gbox{position:relative;height:320px;margin-top:8px}
 #opModal .oprow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}`;
     document.head.appendChild(s);
   }
@@ -23291,10 +23314,15 @@ const OnePan = (() => {
         <label>칸 안 정렬 <select id="opSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
         <label title="투자금(매매−전세)이 이 금액 이하인 카드만">투자금 <input type="number" id="opInv" min="0" step="0.5" placeholder="전체"> 억 이하</label>
         <label id="opInvNaL" hidden title="전세 호가가 없어 투자금을 계산하지 못한 카드도 남겨요"><input type="checkbox" id="opInvNa"> 전세 없는 카드도 보기</label>
+        <span class="grow"></span>
+        <button type="button" id="opGoFav" class="ghost" title="표 아래 관심 단지 그래프로 내려가요">📈 관심 그래프 ↓</button>
+        <button type="button" id="opGoCnt" class="ghost" title="표 아래 지역별 매물 개수로 내려가요">📊 매물 개수 ↓</button>
       </div>
       <p class="opnote">가로는 서울 → 경기 순으로 지역, 세로는 <b>네이버 매매 호가</b>(또는 <b>투자금</b>) 억대 칸이에요. 호가는 올린 <b>달별로 기록</b>돼서 🗓 기준 달로 지난 판을 볼 수 있어요. 호가가 없는 카드는 맨 아래 <b>호가 없음</b> 줄에 모여요. 카드를 누르면 평형 넣기/빼기·네이버 페이지·빼기를 할 수 있어요.
       <br>호가 넣기: <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 <a href="#atlas-collector">아틀라스 수집 버튼</a> <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. 이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요.</p>
-      <div class="opwrap" id="opWrap"></div>`;
+      <div class="opwrap" id="opWrap"></div>
+      <section class="oppanel" id="opFavP"></section>
+      <section class="oppanel" id="opCntP"></section>`;
     Finder.attach(document.getElementById('opFind'), (x) => { document.getElementById('opFind').value = ''; addFound(x); });
     const $ = (id) => document.getElementById(id);
     $('opPs').onclick = (e) => {
@@ -23319,6 +23347,10 @@ const OnePan = (() => {
     $('opSort').onchange = () => { opts.sort = $('opSort').value; saveOpts(); render(); };
     $('opInv').onchange = () => { const v = $('opInv').value.trim(); opts.invMax = v === '' ? 0 : Math.max(0, +v); saveOpts(); syncFilters(); render(); };
     $('opInvNa').onchange = () => { opts.invNa = $('opInvNa').checked; saveOpts(); render(); };
+    $('opGoFav').onclick = () => G.jump('gv');
+    $('opGoCnt').onclick = () => G.jump('rc');
+    $('opFavP').onclick = (e) => G.favClick(e);
+    $('opCntP').onclick = (e) => G.cntClick(e);
     $('opXls').onclick = exportXls;
     $('opRegion').onclick = regionDlg;
     $('opSet').onclick = settingsDlg;
@@ -23457,6 +23489,7 @@ const OnePan = (() => {
     const cc = (k) => list.filter(c => c.cmp && c.cmp.kind === k).length;
     const nAlt = list.filter(c => c.rAlt).length;
     const cmpTxt = opts.cmp ? ` · ${cmpName()} 대비${inv ? ' 투자금' : ''} 오름 ${cc('up')} · 내림 ${cc('dn')} · 그대로 ${cc('same')}${cc('new') ? ` · 새 호가 ${cc('new')}` : ''}${cmpHid ? ` · 그대로이거나 비교할 호가가 없는 카드 ${cmpHid}장 숨김` : ''}` : '';
+    G.draw();
     document.getElementById('opSum').textContent = `${opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${nAlt && (inv || opts.rent) ? ` · *지난 전세로 계산 ${nAlt}장` : ''}${cmpTxt}`;
   }
 
@@ -23512,8 +23545,12 @@ const OnePan = (() => {
       <p class="hint" style="margin:0">${esc(regName(it.code))} ${esc(it.dn || '')}${it.yr ? ` · ${it.yr}년` : ''}${it.hh ? ` · ${(+it.hh).toLocaleString()}세대` : ''}<br>
       ${q.s != null || q.r != null ? `매매 ${q.s != null ? eok(q.s) : '-'}${q.r != null ? ` · 전세 ${eok(q.r)}` : ''} · ${esc(q.atText || '')}` : '시세트래킹에 적힌 호가가 없어요.'}<br>
       시세트래킹 단지는 여기서 볼 수만 있어요. 호가를 고치려면 시세트래킹 탭에서 해 주세요.</p>
+      <button id="opTGr" class="primary">📈 호가 그래프</button>
+      <button id="opTFav">${G.isFav(n, g) ? '➖ 관심 그래프에서 빼기' : '➕ 관심 그래프에 담기'}</button>
       <button id="opTGo">시세트래킹 탭으로 가기</button></div>`;
     m.hidden = false;
+    document.getElementById('opTGr').onclick = () => G.cardDlg(n, g);
+    document.getElementById('opTFav').onclick = () => { m.hidden = true; G.toggleFav(n, g); };
     document.getElementById('opTGo').onclick = () => { m.hidden = true; const b = document.querySelector('#tabs button[data-tab="tracking"]'); if (b) b.click(); };
   }
   /** 카드를 눌렀을 때 */
@@ -23524,12 +23561,16 @@ const OnePan = (() => {
     m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>${esc(it.nm)} ${g}㎡</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:0">${esc(regMap.get(it.code) ? regMap.get(it.code)[2] : '')} ${esc(it.dn || '')}${it.yr ? ` · ${it.yr}년` : ''}${it.hh ? ` · ${(+it.hh).toLocaleString()}세대` : ''}<br>
       ${q.s != null ? `매매 ${eok(q.s)}${q.sn != null ? ` (${q.sn}개)` : ''}${q.r != null ? ` · 전세 ${eok(q.r)}` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 10))} 수집` : ''}` : '아직 호가가 없어요.'}</p>${hrows}
+      <button id="opMGr" class="primary">📈 호가 그래프</button>
+      <button id="opMFav">${G.isFav(n, g) ? '➖ 관심 그래프에서 빼기' : '➕ 관심 그래프에 담기'}</button>
       <button id="opMPs">평형 넣기/빼기</button>
       <button id="opMNv">네이버 단지 페이지 열기</button>
       <button id="opMDelG">이 평형(${g}㎡)만 빼기</button>
       <button id="opMDel">단지 통째로 빼기</button></div>`;
     m.hidden = false;
     document.getElementById('opMPs').onclick = () => pickPyeong(it, false);
+    document.getElementById('opMGr').onclick = () => G.cardDlg(n, g);
+    document.getElementById('opMFav').onclick = () => { m.hidden = true; G.toggleFav(n, g); };
     document.getElementById('opMNv').onclick = () => { window.open(nvLink(it.n), '_blank', 'noopener'); };
     document.getElementById('opMDelG').onclick = () => {
       it.sel = (it.sel || []).filter(x => x !== g);
@@ -24026,6 +24067,198 @@ const OnePan = (() => {
       saveOpts(); m.hidden = true; render(); U.toast('설정을 저장했어요.');
     };
   }
+
+  /* ═════════ 그래프 (표 아래): 단지 호가 그래프 · 관심 단지 겹쳐 보기 · 지역별 매물 개수 ═════════ */
+  const G = (() => {
+    const PAL = ['#e5484d', '#3e8bff', '#30a46c', '#f5a524', '#a855f7', '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#64748b', '#14b8a6', '#eab308'];
+    const charts = {};
+    const kill = (k) => { if (charts[k]) { charts[k].destroy(); delete charts[k]; } };
+    const okChart = () => typeof Chart !== 'undefined';
+    const ok = (v) => v != null && isFinite(v);
+    /** 카드(n, g) → { it, g, H: { YYYYMM: { s, sn, r, rn, ls } } } — 한판 단지 또는 시세트래킹 단지 */
+    function src(n, g) {
+      n = String(n); g = +g;
+      if (n.startsWith('trk:')) {
+        if (typeof Tracking === 'undefined') return null;
+        const t = Tracking.all().find(x => String(x.id) === n.slice(4)); if (!t) return null;
+        const H = {}; Object.keys(t.quotes || {}).forEach(y => { const v = t.quotes[y]; if (v && (v.s != null || v.r != null)) H[y] = { s: v.s ?? null, sn: v.sn ?? null, r: v.r ?? null, rn: v.rn ?? null }; });
+        return { it: { n, code: t.code, nm: t.name, trk: true }, g: +t.g, H };
+      }
+      const it = items[n]; if (!it) return null;
+      return { it, g, H: hist(it, g) };
+    }
+    const metric = { s: ['매매', (v) => v.s], r: ['전세', (v) => v.r], inv: ['투자금', (v) => (ok(v.s) && ok(v.r) ? v.s - v.r : null)], rate: ['전세가율', (v) => (v.s && ok(v.r) ? Math.round(v.r / v.s * 1000) / 10 : null)],
+      sn: ['매매 개수', (v) => v.sn], rn: ['전세 개수', (v) => v.rn] };
+    const monthsIn = (yset, rg) => { const ys = [...yset].filter(Boolean).sort((a, b) => a - b); if (!rg || !ys.length) return ys; const lo = ymAdd(ys[ys.length - 1], -(rg - 1)); return ys.filter(y => y >= lo); };
+    const toE = (man) => (ok(man) ? Math.round(man / 100) / 100 : null);          // 만원 → 억 (소수 2자리)
+    function savePng(ch, name) {
+      if (!ch) return;
+      const c = ch.canvas, o = document.createElement('canvas'); o.width = c.width; o.height = c.height;
+      const x = o.getContext('2d'); x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--card').trim() || '#161b22'; x.fillRect(0, 0, o.width, o.height); x.drawImage(c, 0, 0);
+      const a = document.createElement('a'); a.href = o.toDataURL('image/png'); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    }
+    const fname = (t) => `한판정리_${t}_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.png`.replace(/[\\/:*?"<>|]/g, '');
+    const rgSeg = (cur, key) => `<span class="seg" data-rgk="${key}">${[[6, '6개월'], [12, '1년'], [24, '2년'], [0, '전체']].map(([v, t]) => `<button type="button" data-rg="${v}" class="${+cur === v ? 'on' : ''}">${t}</button>`).join('')}</span>`;
+
+    /* ── 관심 단지 ── */
+    const favKey = (n, g) => `${n}#${g}`;
+    const isFav = (n, g) => (opts.fav || []).includes(favKey(n, g));
+    function toggleFav(n, g) {
+      const k = favKey(n, g), had = isFav(n, g);
+      opts.fav = had ? opts.fav.filter(x => x !== k) : [...(opts.fav || []), k];
+      if (!had) { opts.gv.show = true; opts.gv.open = true; }
+      saveOpts(); draw();
+      const s0 = src(n, g);
+      U.toast(had ? '관심 그래프에서 뺐어요' : `${s0 ? s0.it.nm + ' ' + g + '㎡ ' : ''}관심 그래프에 담았어요 — 표 아래 📈 관심 단지 그래프 (위의 [📈 관심 그래프 ↓])`);
+    }
+
+    /* ── 단지 하나 호가 그래프 창 ── */
+    function cardDlg(n, g) {
+      const S = src(n, g); if (!S) return;
+      const m = modal(); let rg = 0;
+      const ysAll = ymsOf(S.H).slice().reverse();
+      m.innerHTML = `<div class="modalbox" style="width:min(860px,100%);max-height:94vh;overflow:auto"><div class="bar"><strong>📈 ${esc(S.it.nm)} ${S.g}㎡ 호가 변화</strong><span class="grow"></span>
+        ${rgSeg(rg, 'card')} <button type="button" id="opGPng">🖼 그래프 저장</button> <button data-close>닫기</button></div>
+        ${ysAll.length ? '' : '<p>아직 달별 기록이 없어요. ② 수집 결과를 올리면 쌓여요.</p>'}
+        ${ysAll.length === 1 ? '<p class="hint" style="margin:4px 0">기록이 한 달뿐이라 점 하나로 보여요. 두 달 이상 모이면 선이 돼요.</p>' : ''}
+        <p class="hint" style="margin:4px 0">선 = 매매 · 전세 · 세낀 최저 · 투자금(억) / 막대 = 매매 매물 수(오른쪽 눈금). 아래 이름을 누르면 켜고 꺼요.</p>
+        <div class="gbox"><canvas id="opGC"></canvas></div><div id="opGT" style="max-height:30vh;overflow:auto"></div></div>`;
+      m.hidden = false;
+      const drawC = () => {
+        kill('card');
+        const ys = monthsIn(new Set(ysAll), rg), lab = ys.map(ymShort), V = (f) => ys.map(y => (S.H[y] ? f(S.H[y]) : null));
+        document.getElementById('opGT').innerHTML = ys.length ? `<table style="font-size:12.5px"><tr><th>달</th><th>매매</th><th>전세</th><th>투자금</th><th>전세가율</th><th>세낀 최저</th><th>매물(매/전)</th><th>전달 대비 매매</th></tr>${ys.slice().reverse().map((y, i, arr) => {
+          const v = S.H[y], pv = arr[i + 1] ? S.H[arr[i + 1]] : null, d = v && pv && ok(v.s) && ok(pv.s) ? v.s - pv.s : null;
+          return `<tr><td>${ymLabel(y)}</td><td>${ok(v.s) ? eok(v.s) : '-'}${v.sk ? ' <span class="tg">세낀</span>' : ''}</td><td>${ok(v.r) ? eok(v.r) : '-'}</td><td>${ok(v.s) && ok(v.r) ? eok(v.s - v.r) : '-'}</td><td>${v.s && ok(v.r) ? (v.r / v.s * 100).toFixed(1) + '%' : '-'}</td><td>${ok(v.ls) ? eok(v.ls) : '-'}</td><td>${v.sn ?? '-'} / ${v.rn ?? '-'}</td><td class="${d > 0 ? 'up' : d < 0 ? 'dn' : ''}">${d == null ? '' : d === 0 ? '그대로' : (d > 0 ? '▲' : '▼') + eokD(d).replace(/^[+−]/, '')}</td></tr>`; }).join('')}</table>` : '';
+        if (!okChart() || !ys.length) return;
+        const inv = V(v => metric.inv[1](v)).map(toE);
+        charts.card = new Chart(document.getElementById('opGC'), { data: { labels: lab, datasets: [
+          { type: 'line', label: '매매', data: V(v => v.s).map(toE), borderColor: CK.C.sale(), backgroundColor: CK.C.sale(), spanGaps: true, yAxisID: 'y' },
+          { type: 'line', label: '전세', data: V(v => v.r).map(toE), borderColor: CK.C.rent(), backgroundColor: CK.C.rent(), spanGaps: true, yAxisID: 'y' },
+          { type: 'line', label: '세낀 최저', data: V(v => v.ls).map(toE), borderColor: '#d97706', backgroundColor: '#d97706', borderDash: [5, 4], spanGaps: true, yAxisID: 'y', hidden: !ys.some(y => S.H[y] && ok(S.H[y].ls)) },
+          { type: 'line', label: '투자금', data: inv, borderColor: CK.C.quote(), backgroundColor: CK.C.quote(), spanGaps: true, yAxisID: 'y' },
+          { type: 'bar', label: '매매 매물 수', data: V(v => v.sn), backgroundColor: 'rgba(139,148,158,.35)', yAxisID: 'y2', order: 9 }] },
+          options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+            scales: { y: { ticks: { callback: (x) => x + '억' } }, y2: { position: 'right', grid: { display: false }, ticks: { callback: (x) => x + '개' }, beginAtZero: true } },
+            plugins: { ckCross: true, tooltip: { callbacks: { label: (c) => `${c.dataset.label} ${c.raw == null ? '-' : c.raw + (c.dataset.yAxisID === 'y2' ? '개' : '억')}` } } } } });
+      };
+      drawC();
+      m.querySelector('[data-rgk="card"]').onclick = (e) => { const b = e.target.closest('button[data-rg]'); if (!b) return; rg = +b.dataset.rg; m.querySelectorAll('[data-rgk="card"] button').forEach(x => x.classList.toggle('on', x === b)); drawC(); };
+      document.getElementById('opGPng').onclick = () => savePng(charts.card, fname(`${S.it.nm}_${S.g}`));
+      const obs = new MutationObserver(() => { if (m.hidden) { kill('card'); obs.disconnect(); } }); obs.observe(m, { attributes: true, attributeFilter: ['hidden'] });
+    }
+
+    /* ── 패널 머리 ── */
+    const head = (key, title, extra) => {
+      const o = opts[key];
+      return `<div class="ph"><strong data-tog="1" title="접기/펴기">${o.open ? '▼' : '▶'} ${title}</strong>${o.open ? extra : ''}<span class="grow" style="flex:1"></span>
+        ${o.open ? `<button type="button" data-png="1">🖼 그래프 저장</button>` : ''}<button type="button" data-top="1">↑ 표로</button><button type="button" data-tog="1">${o.open ? '접기' : '펴기'}</button><button type="button" data-hide="1" title="이 칸을 숨겨요 (위의 바로 가기 단추로 다시 보여요)">숨기기 ✕</button></div>`;
+    };
+    function panelCommon(e, key, chartKey, png) {
+      const o = opts[key];
+      if (e.target.closest('[data-tog]')) { o.open = !o.open; saveOpts(); draw(); return true; }
+      if (e.target.closest('[data-hide]')) { o.show = false; saveOpts(); draw(); U.toast('그래프 칸을 숨겼어요. 위 보기 줄의 바로 가기 단추로 다시 볼 수 있어요.'); return true; }
+      if (e.target.closest('[data-top]')) { root.scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; }
+      if (e.target.closest('[data-png]')) { savePng(charts[chartKey], fname(png)); return true; }
+      const r = e.target.closest('button[data-rg]'); if (r) { o.rg = +r.dataset.rg; saveOpts(); draw(); return true; }
+      return false;
+    }
+    function jump(key) {
+      const o = opts[key]; if (!o.show || !o.open) { o.show = true; o.open = true; saveOpts(); draw(); }
+      const el = document.getElementById(key === 'gv' ? 'opFavP' : 'opCntP'); if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+    }
+
+    /* ── 📈 관심 단지 그래프 ── */
+    function drawFav() {
+      const P = document.getElementById('opFavP'); if (!P) return;
+      const o = opts.gv; P.hidden = !o.show; kill('fav'); if (!o.show) return;
+      const favs = (opts.fav || []).map(k => { const i = k.lastIndexOf('#'); return { k, n: k.slice(0, i), g: +k.slice(i + 1) }; }).map(f => ({ ...f, S: src(f.n, f.g) })).filter(f => f.S && (opts.trk ? f.n.startsWith('trk:') : !f.n.startsWith('trk:')));
+      const mseg = `<span class="seg" data-ms="1">${['s', 'r', 'inv', 'rate'].map(k => `<button type="button" data-m="${k}" class="${o.m === k ? 'on' : ''}">${metric[k][0]}</button>`).join('')}</span>`;
+      P.innerHTML = head('gv', `📈 관심 단지 그래프 (${favs.length}개)`, `${mseg} ${rgSeg(o.rg, 'gv')}`) + (!o.open ? '' : !favs.length
+        ? '<p class="hint" style="margin:8px 0 2px">카드를 누르고 <b>➕ 관심 그래프에 담기</b>를 누르면 여기에 겹쳐 그려요. 여러 단지를 비교해 보세요.</p>'
+        : `<div class="gbox"><canvas id="opFavC"></canvas></div><div class="gchips">${favs.map((f, i) => `<span data-k="${esc(f.k)}" title="누르면 그 단지 호가 그래프"><i style="background:${PAL[i % PAL.length]}"></i>${esc(f.S.it.nm)} ${f.S.g}㎡<button type="button" data-rm="${esc(f.k)}" title="빼기">✕</button></span>`).join('')}</div>`);
+      if (!o.open || !favs.length || !okChart()) return;
+      const ys = monthsIn(new Set(favs.flatMap(f => ymsOf(f.S.H))), o.rg), f0 = metric[o.m] || metric.s, pct = o.m === 'rate';
+      charts.fav = new Chart(document.getElementById('opFavC'), { type: 'line', data: { labels: ys.map(ymShort), datasets: favs.map((f, i) => ({
+        label: `${f.S.it.nm} ${f.S.g}㎡`, data: ys.map(y => { const v = f.S.H[y]; const x = v ? f0[1](v) : null; return pct ? x : toE(x); }), borderColor: PAL[i % PAL.length], backgroundColor: PAL[i % PAL.length], spanGaps: true })) },
+        options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, ckCross: true, tooltip: { callbacks: { label: (c) => `${c.dataset.label} ${c.raw == null ? '-' : c.raw + (pct ? '%' : '억')}` } } },
+          scales: { y: { ticks: { callback: (x) => x + (pct ? '%' : '억') } } } } });
+    }
+    function favClick(e) {
+      if (panelCommon(e, 'gv', 'fav', '관심단지그래프')) return;
+      const mb = e.target.closest('button[data-m]'); if (mb) { opts.gv.m = mb.dataset.m; saveOpts(); drawFav(); return; }
+      const rm = e.target.closest('button[data-rm]'); if (rm) { opts.fav = opts.fav.filter(x => x !== rm.dataset.rm); saveOpts(); drawFav(); return; }
+      const ch = e.target.closest('.gchips span[data-k]'); if (ch) { const k = ch.dataset.k, i = k.lastIndexOf('#'); cardDlg(k.slice(0, i), +k.slice(i + 1)); }
+    }
+
+    /* ── 📊 지역별 매물 개수 ── */
+    function cntSrc() {                       // 지금 필터(평형·세대수·연식·전용)에 맞는 모든 카드의 달별 기록
+      const out = [];
+      if (opts.trk) { if (typeof Tracking !== 'undefined') for (const t of Tracking.all()) { const it = { code: t.code, hh: +String(t.households || '').replace(/[^\d]/g, '') || null, yr: +t.buildYear || null }; if (!passItem(it) || !passG(+t.g)) continue; const S = src('trk:' + t.id, +t.g); if (S) out.push({ code: t.code, H: S.H }); } }
+      else for (const it of Object.values(items)) for (const g of it.sel || []) { if (!passItem(it) || !passG(g)) continue; out.push({ code: it.code, H: hist(it, g) }); }
+      return out;
+    }
+    function drawCnt() {
+      const P = document.getElementById('opCntP'); if (!P) return;
+      const o = opts.rc; P.hidden = !o.show; kill('cnt'); if (!o.show) return;
+      const kseg = `<span class="seg" data-ks="1">${[['sn', '매매'], ['rn', '전세']].map(([k, t]) => `<button type="button" data-kk="${k}" class="${o.k === k ? 'on' : ''}">${t}</button>`).join('')}</span>`;
+      const fair = `<label style="font-size:12.5px" title="달마다 넣어 둔 단지가 달라도 공정하게: 비교하는 달 모두에 매물 수가 있는 카드만 더해요"><input type="checkbox" data-fair="1" ${o.fair ? 'checked' : ''}> 비교하는 달 모두 수집된 카드만</label>`;
+      const rows = cntSrc(), cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
+      const ys = monthsIn(new Set(rows.flatMap(r => ymsOf(r.H))), o.rg);
+      const K = o.k, has = (r, y) => r.H[y] && ok(r.H[y][K]);
+      const codes = [...new Set(rows.map(r => r.code))].sort((a, b) => ord(a) - ord(b));
+      const on = Array.isArray(o.codes) ? o.codes.filter(c => codes.includes(c)) : codes.slice(0, 6);
+      // 그래프: 공정 모드면 보이는 달 모두에 값이 있는 카드만
+      const use = (code) => rows.filter(r => r.code === code && (!o.fair || ys.every(y => has(r, y))));
+      const sum = (rs, y) => { const v = rs.filter(r => has(r, y)); return v.length ? v.reduce((a, r) => a + r.H[y][K], 0) : null; };
+      // 표: 마지막 두 달 (공정 모드면 두 달 모두 있는 카드만)
+      const y1 = ys[ys.length - 1], y0 = ys[ys.length - 2];
+      const trows = codes.map(code => {
+        const rs = rows.filter(r => r.code === code), both = rs.filter(r => (!o.fair || (has(r, y0) && has(r, y1))));
+        const val = (k, y) => { const v = both.filter(r => r.H[y] && ok(r.H[y][k])); return v.length ? v.reduce((a, r) => a + r.H[y][k], 0) : null; };
+        const a = { code, n: o.fair ? rs.filter(r => has(r, y0) && has(r, y1)).length : rs.length, s0: y0 ? val('sn', y0) : null, s1: val('sn', y1), r0: y0 ? val('rn', y0) : null, r1: val('rn', y1) };
+        a.sp = ok(a.s0) && a.s0 && ok(a.s1) ? (a.s1 - a.s0) / a.s0 * 100 : null; a.rp = ok(a.r0) && a.r0 && ok(a.r1) ? (a.r1 - a.r0) / a.r0 * 100 : null; return a;
+      }).filter(a => ok(a.s1) || ok(a.r1) || ok(a.s0));
+      const sk = o.sk || 'ord', sd = o.sd || 1;
+      if (sk !== 'ord') trows.sort((a, b) => { const x = a[sk], y = b[sk]; if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return sd * (y - x); });
+      const pc = (p) => (p == null ? '' : ` <span class="${p > 0 ? 'up' : p < 0 ? 'dn' : ''}">${p > 0 ? '▲' : p < 0 ? '▼' : ''}${Math.abs(p).toFixed(1)}%</span>`);
+      const cell = (a, b) => `${a ?? '-'} → <b>${b ?? '-'}</b>`;
+      const tbl = ys.length < 1 ? '' : `<table class="gtbl"><tr><th data-sk="ord">지역</th><th data-sk="sp">매매 ${y0 ? ymShort(y0) + '→' : ''}${ymShort(y1)} ${sk === 'sp' ? '↓' : ''}</th><th data-sk="rp">전세 ${y0 ? ymShort(y0) + '→' : ''}${ymShort(y1)} ${sk === 'rp' ? '↓' : ''}</th><th data-sk="n">비교 카드</th></tr>
+        ${trows.map(a => `<tr><td><a data-col="${a.code}">${esc(regName(a.code))}</a></td><td>${cell(a.s0, a.s1)}${pc(a.sp)}</td><td>${cell(a.r0, a.r1)}${pc(a.rp)}</td><td>${a.n}장</td></tr>`).join('')}</table>`;
+      P.innerHTML = head('rc', '📊 지역별 매물 개수', `${kseg} ${rgSeg(o.rg, 'rc')} ${fair}`) + (!o.open ? '' : !ys.length
+        ? '<p class="hint" style="margin:8px 0 2px">아직 달별 기록이 없어요. ② 수집 결과를 올리면 지역별 매물 수가 달마다 쌓여요.</p>'
+        : `<div class="gchips">${codes.map((c, i) => `<span data-code="${c}" class="${on.includes(c) ? '' : 'off'}" title="누르면 그래프에서 켜고 꺼요"><i style="background:${PAL[i % PAL.length]}"></i>${esc(regName(c))}</span>`).join('')}</div>
+          ${ys.length === 1 ? '<p class="hint" style="margin:4px 0">기록이 한 달뿐이라 점으로 보여요. 두 달 이상 모이면 선이 되고 증감이 계산돼요.</p>' : ''}
+          <div class="gbox"><canvas id="opCntC"></canvas></div>${tbl}
+          <p class="hint" style="margin:6px 0 0">※ 한판에 넣어 둔 단지·평형(지금 필터 적용)의 매물 수 합계예요 — 지역 전체 매물 수가 아니에요. 같은 집을 여러 중개사가 올린 건 1건으로 세요.${o.fair ? ' 공정 비교: 비교하는 달 모두 수집된 카드만 더했어요.' : ''}</p>`);
+      if (!o.open || !ys.length || !okChart()) return;
+      charts.cnt = new Chart(document.getElementById('opCntC'), { type: 'line', data: { labels: ys.map(ymShort), datasets: codes.map((c, i) => ({ code: c, label: regName(c), data: ys.map(y => sum(use(c), y)), borderColor: PAL[i % PAL.length], backgroundColor: PAL[i % PAL.length], spanGaps: true, hidden: !on.includes(c) })) },
+        options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false }, ckCross: true, tooltip: { filter: (it) => it.raw != null, callbacks: { label: (c) => `${c.dataset.label} ${c.raw}개` } } },
+          scales: { y: { beginAtZero: false, ticks: { callback: (x) => x + '개' } } } } });
+    }
+    function cntClick(e) {
+      if (panelCommon(e, 'rc', 'cnt', '지역별매물개수')) return;
+      const o = opts.rc;
+      const kb = e.target.closest('button[data-kk]'); if (kb) { o.k = kb.dataset.kk; saveOpts(); drawCnt(); return; }
+      const fr = e.target.closest('input[data-fair]'); if (fr) { o.fair = fr.checked; saveOpts(); drawCnt(); return; }
+      const th = e.target.closest('th[data-sk]'); if (th) { o.sd = o.sk === th.dataset.sk ? -(o.sd || 1) : 1; o.sk = th.dataset.sk; saveOpts(); drawCnt(); return; }
+      const a = e.target.closest('a[data-col]'); if (a) { const t = document.querySelector(`#opWrap th[data-code="${a.dataset.col}"]`); if (t) { root.scrollIntoView({ behavior: 'smooth', block: 'start' }); t.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1800); } else U.toast('그 지역은 지금 판에 보이지 않아요 (필터 · 휴대폰 넘겨 보기)'); return; }
+      const ch = e.target.closest('.gchips span[data-code]'); if (ch) {
+        const codes = [...document.querySelectorAll('#opCntP .gchips span[data-code]')].map(x => x.dataset.code);
+        let cur = Array.isArray(o.codes) ? o.codes.filter(c => codes.includes(c)) : codes.slice(0, 6);
+        const c = ch.dataset.code; cur = cur.includes(c) ? cur.filter(x => x !== c) : [...cur, c];
+        o.codes = cur; saveOpts(); drawCnt();
+      }
+    }
+    function draw() {
+      if (!document.getElementById('opFavP')) return;
+      drawFav(); drawCnt();
+      const g1 = document.getElementById('opGoFav'), g2 = document.getElementById('opGoCnt');
+      if (g1) g1.textContent = opts.gv.show ? '📈 관심 그래프 ↓' : '📈 관심 그래프 보이기';
+      if (g2) g2.textContent = opts.rc.show ? '📊 매물 개수 ↓' : '📊 매물 개수 보이기';
+    }
+    return { draw, jump, favClick, cntClick, cardDlg, toggleFav, isFav };
+  })();
 
   async function open() {
     css();
