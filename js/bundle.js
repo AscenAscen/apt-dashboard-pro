@@ -24741,7 +24741,7 @@ const SiseMap2 = (() => {
   const OLD_M = 2;                                                // 이보다 오래된 호가(개월)는 흐리게
   const SS = typeof SmapStyles !== 'undefined' ? SmapStyles : null;            // 라벨 디자인·색 프리셋 (js/smapstyles.js)
   const DEF_F = { kinds: ['A01', 'A04', 'B01'], dosi: true, unit: 'm2', gMin: '', gMax: '', hhMin: 200, hhMax: '', hhNa: true, yFrom: '', yTo: '', priced: false, sMin: '', sMax: '', iMin: '', iMax: '' };
-  const DEF_SH = { design: 'S1', py: 'm2', dot: 'price', old: true, num: '1', showR: true, inv: false, ratio: false, rep: 'auto', sc: 1, font: 'pretendard', cut: 10, autoWhen: 'move', arrK: 's-', keep: false, legend: true, findOpen: false, src: true };
+  const DEF_SH = { design: 'S1', py: 'm2', dot: 'price', old: true, num: '1', showR: true, inv: false, ratio: false, rep: 'auto', sc: 1, font: 'pretendard', cut: 10, autoWhen: 'move', noX: true, arrK: 's-', keep: false, legend: true, findOpen: false, src: true };
   const DEF_COL = { by: 's', pre: 'yr', mode: 'step', lo: 3, w: 1, cuts: '', pal: null, tgt: { chip: true, name: false, bd: false }, off: false, one: '#2563eb' };
   const DEF = { v: 1, codes: [], auto: true, view: null, vm: 0, fold: null, f: { ...DEF_F }, sh: { ...DEF_SH } };
 
@@ -24750,7 +24750,8 @@ const SiseMap2 = (() => {
   const regFiles = new Map();                                     // 지역코드 → Promise<[단지…]>
   const loaded = new Map();                                       // 지역코드 → [단지…]
   const ovs = new Map();                                          // 단지 id → { ov, el, mode, sig, cx }
-  const memPos = new Map();                                       // 옮긴 라벨 위치 (이번 화면 동안) 단지id → [dx, dy]
+  const memPos = new Map(); const arrIds = new Set();   // arrIds = ✨ 정렬이 놓은 라벨 (선 교차 풀 때 옮겨도 됨)
+                                        // 옮긴 라벨 위치 (이번 화면 동안) 단지id → [dx, dy]
   let cur = null, ed = null, myDot = null, idleT = null, autoBusy = false, layT = null;
 
   /* ── 저장값 ── */
@@ -24774,8 +24775,8 @@ const SiseMap2 = (() => {
   }
   const saveStyle = () => Store.set(SKEY, stl);
   const presetPal = (k) => (SS && SS.PRESETS[k] ? SS.PRESETS[k][1].slice() : SS ? SS.PRESETS.yr[1].slice() : ['#2563eb']);
-  function loadPos() { memPos.clear(); if (!st.sh.keep) return; const v = Store.get(PKEY, null) || {}; Object.keys(v).forEach(k => { if (Array.isArray(v[k])) memPos.set(k, v[k]); }); }
-  function savePos() { if (!st.sh.keep) return; const o = {}; memPos.forEach((v, k) => { o[k] = [Math.round(v[0]), Math.round(v[1])]; }); Store.set(PKEY, o); }
+  function loadPos() { memPos.clear(); arrIds.clear(); if (!st.sh.keep) return; const v = Store.get(PKEY, null) || {}; Object.keys(v).forEach(k => { if (Array.isArray(v[k])) { memPos.set(k, [v[k][0], v[k][1]]); if (v[k][2]) arrIds.add(k); } }); }
+  function savePos() { if (!st.sh.keep) return; const o = {}; memPos.forEach((v, k) => { o[k] = arrIds.has(k) ? [Math.round(v[0]), Math.round(v[1]), 1] : [Math.round(v[0]), Math.round(v[1])]; }); Store.set(PKEY, o); }
   const save = () => Store.set(OKEY, st);
   function loadData() { const v = Store.get(DKEY, null); data = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
   function saveData() {
@@ -25424,14 +25425,14 @@ const SiseMap2 = (() => {
     for (const o of ovs.values()) {
       if (o.mode === 'dot') { if (!opt.ret) setOff(o, [0, 0]); continue; }
       const p = proj.containerPointFromCoords(KMap.LL(o.cx));
-      if (p.x < -200 || p.y < -200 || p.x > W + 200 || p.y > Hh + 200) continue;
-      const w = o.bx.offsetWidth * sc, h = o.bx.offsetHeight * sc;
       const man = memPos.get(o.cx.id);
-      items.push({ o, p, w, h, man, pri: (cur && cur.id === o.cx.id ? 1e7 : 0) + (man ? 5e6 : 0) + (o.el.classList.contains('has') ? 1e6 : 0) + (o.cx.hh || 0) });
+      if (!man && (p.x < -200 || p.y < -200 || p.x > W + 200 || p.y > Hh + 200)) { if (!opt.ret) setOff(o, [0, 0]); continue; }     // 멀리 화면 밖: 선 없이
+      const w = o.bx.offsetWidth * sc, h = o.bx.offsetHeight * sc;
+      items.push({ o, p, dp: { x: p.x, y: p.y - 9 }, w, h, man, pri: (cur && cur.id === o.cx.id ? 1e7 : 0) + (man ? 5e6 : 0) + (o.el.classList.contains('has') ? 1e6 : 0) + (o.cx.hh || 0) });
     }
     items.sort((a, b) => b.pri - a.pri);
     const obst = zones(W, Hh);
-    const pts = items.map(it => ({ x0: it.p.x - 5, y0: it.p.y - 5, x1: it.p.x + 5, y1: it.p.y + 5, it }));
+    const pts = items.map(it => ({ x0: it.dp.x - 5, y0: it.dp.y - 5, x1: it.dp.x + 5, y1: it.dp.y + 5, it }));
     const rectAt = (it, d) => { const x0 = it.p.x - it.w / 2 + d[0], y1 = it.p.y - 9 + d[1]; return { x0, x1: x0 + it.w, y0: y1 - it.h, y1 }; };
     const many = !opt.deep && items.length > 220, autoOn = opt.deep || st.sh.autoWhen === 'move';
     const XP = 1000, RP = 400;                                     // 선 교차 · 선이 라벨을 지나감 벌점 (라벨 겹침 넓이와 같은 단위)
@@ -25460,17 +25461,17 @@ const SiseMap2 = (() => {
         const w = it.w, h = it.h, cands = [[0, 0], [w / 2 + 12, 9 + h / 2], [-(w / 2 + 12), 9 + h / 2], [0, h + 18], [w / 2 + 8, 0], [-(w / 2 + 8), 0], [w / 2 + 8, h + 18], [-(w / 2 + 8), h + 18]];
         if (!many) for (let k = 1; k <= (opt.deep ? 6 : 3); k += (opt.deep ? 0.5 : 1)) for (const [a, b] of [[0, -1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, 1]]) cands.push([a * (w * 0.55 + 10) * k, b * (h + 8) * k]);
         for (const d of cands) {
-          const r = rectAt(it, d), c = costAt(it, d, r, segOf(it.p, r), null, bestC);
+          const r = rectAt(it, d), c = costAt(it, d, r, segOf(it.dp, r), null, bestC);
           if (c < bestC) { bestC = c; best = d; }
           if (c < 1) break;
         }
       }
       const r = rectAt(it, best);
-      done.push({ it, d: best, r, s: segOf(it.p, r) });
+      done.push({ it, d: best, r, s: segOf(it.dp, r) });
     }
     /* 풀기: 선이 서로 교차하는 두 라벨은 자리를 맞바꿔 보고, 벌점이 줄면 바꿈 (몇 번 반복) */
     if (autoOn) {
-      const at = (q, d) => { const r = rectAt(q.it, d); return { d, r, s: segOf(q.it.p, r) }; };
+      const at = (q, d) => { const r = rectAt(q.it, d); return { d, r, s: segOf(q.it.dp, r) }; };
       for (let pass = 0; pass < 3; pass++) {
         let changed = false;
         for (let i = 0; i < done.length; i++) for (let j = i + 1; j < done.length; j++) {
@@ -25488,6 +25489,37 @@ const SiseMap2 = (() => {
         if (!changed) break;
       }
     }
+    /* 끝까지 풀기 (선 교차 없애기): 아직 교차하는 두 선 중 하나를, 다른 선과 전혀 교차하지 않는 자리로 옮김.
+       선 없이 점 바로 위에 두는 자리([0,0])는 늘 교차가 없으므로 반드시 끝나고, 교차는 0이 됨.
+       직접 끌어 옮긴 라벨은 그대로 두고 상대 라벨을 옮김 */
+    if (st.sh.noX !== false && done.length > 1) {
+      const movable = (q) => !q.it.man || opt.deep || arrIds.has(q.it.o.cx.id);
+      const candsOf = (it) => { const w = it.w, h = it.h, out = [[0, 0], [w / 2 + 12, 9 + h / 2], [-(w / 2 + 12), 9 + h / 2], [0, h + 18], [w / 2 + 8, 0], [-(w / 2 + 8), 0], [w / 2 + 8, h + 18], [-(w / 2 + 8), h + 18]];
+        for (let k = 1; k <= 6; k += 0.5) for (const [a, b] of [[0, -1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, 1]]) out.push([a * (w * 0.55 + 10) * k, b * (h + 8) * k]);
+        if (it.man) out.push(it.man); return out; };
+      const stuck = new Set(); let memChg = false;
+      for (let guard = 0; guard < 600; guard++) {
+        let A = null, B = null;
+        for (let i = 0; i < done.length && !A; i++) { const a = done[i]; if (!a.s) continue;
+          for (let j = i + 1; j < done.length; j++) { const b = done[j]; if (b.s && segX(a.s, b.s) && !stuck.has(i + ':' + j)) { A = a; B = b; if (!movable(a) && !movable(b)) { stuck.add(i + ':' + j); A = null; continue; } break; } } }
+        if (!A) break;
+        let pick = null, pickC = Infinity;
+        for (const V of [A, B]) {
+          if (!movable(V)) continue;
+          const skip = new Set([V.it]), bias = V.it.pri >= (V === A ? B : A).it.pri ? 300 : 0;      // 시세 있는·큰 단지는 되도록 그대로
+          for (const d of candsOf(V.it)) {
+            const r = rectAt(V.it, d), s = segOf(V.it.dp, r);
+            if (s && done.some(q => q !== V && q.s && segX(s, q.s))) continue;
+            const c = costAt(V.it, d, r, s, skip, pickC - bias) + bias;
+            if (c < pickC) { pickC = c; pick = { V, d, r, s }; }
+          }
+        }
+        if (!pick) break;
+        Object.assign(pick.V, { d: pick.d, r: pick.r, s: pick.s });
+        if (pick.V.it.man && !opt.deep) { memPos.set(pick.V.it.o.cx.id, pick.d); memChg = true; }
+      }
+      if (memChg && !opt.ret) savePos();
+    }
     for (const q of done) { if (opt.ret) res.set(q.it.o.cx.id, q.d); else setOff(q.it.o, q.d); }
     return res;
   }
@@ -25496,7 +25528,7 @@ const SiseMap2 = (() => {
     o.off = d;
     o.el.style.setProperty('--dx', d[0] + 'px'); o.el.style.setProperty('--dy', d[1] + 'px');
     const sc = +st.sh.sc || 1, w = o.bx.offsetWidth * sc, h = o.bx.offsetHeight * sc;
-    const x0 = d[0] - w / 2, x1 = d[0] + w / 2, y1 = -9 + d[1], y0 = y1 - h;                     // 점 기준 라벨 상자
+    const x0 = d[0] - w / 2, x1 = d[0] + w / 2, y1 = d[1], y0 = y1 - h;                          // 점 기준 라벨 상자 (라벨 아래 여백 9px 은 점 위치에 이미 들어 있음)
     const tx = Math.max(x0, Math.min(0, x1)), ty = Math.max(y0, Math.min(0, y1)), L = Math.hypot(tx, ty);
     if (o.mode === 'dot' || L < 12) { o.ln.style.display = 'none'; return; }
     o.ln.style.display = 'block'; o.ln.style.width = L + 'px'; o.ln.style.transform = `rotate(${Math.atan2(ty, tx)}rad)`;
@@ -25525,9 +25557,9 @@ const SiseMap2 = (() => {
       const was = moved; st0 = null; moved = false;
       if (map) map.setDraggable(true);
       o.el.classList.remove('drag');
-      if (was) { memPos.set(o.cx.id, o.off.slice()); savePos(); queueLayout(); return; }
+      if (was) { memPos.set(o.cx.id, o.off.slice()); arrIds.delete(o.cx.id); savePos(); queueLayout(); return; }
       const now = Date.now();
-      if (now - lastTap < 320 && memPos.has(o.cx.id)) { memPos.delete(o.cx.id); savePos(); queueLayout(); lastTap = 0; U.toast('라벨을 원위치로 돌렸어요.'); return; }
+      if (now - lastTap < 320 && memPos.has(o.cx.id)) { memPos.delete(o.cx.id); arrIds.delete(o.cx.id); savePos(); queueLayout(); lastTap = 0; U.toast('라벨을 원위치로 돌렸어요.'); return; }
       lastTap = now;
       if (e.type === 'pointerup') openPop(o.cx);
     };
@@ -25535,7 +25567,7 @@ const SiseMap2 = (() => {
     o.bx.addEventListener('pointercancel', () => { st0 = null; moved = false; if (map) map.setDraggable(true); o.el.classList.remove('drag'); });
     o.el.querySelector('.pt').addEventListener('click', (e) => { e.stopPropagation(); openPop(o.cx); });
   }
-  function resetPos() { memPos.clear(); Store.set(PKEY, {}); queueLayout(); U.toast('모든 라벨을 원위치(자동 정렬)로 돌렸어요.'); }
+  function resetPos() { memPos.clear(); arrIds.clear(); Store.set(PKEY, {}); queueLayout(); U.toast('모든 라벨을 원위치(자동 정렬)로 돌렸어요.'); }
 
   /* ── 호가 입력 창 ── */
   function edRows(cx) {
@@ -25724,7 +25756,7 @@ const SiseMap2 = (() => {
       <div class="row"><b>긴 이름</b><select data-sel="cut">${[[0, '줄이지 않음'], [8, '8글자 넘으면 …'], [10, '10글자 넘으면 …'], [12, '12글자 넘으면 …']].map(([v, t]) => `<option value="${v}" ${+s.cut === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="row"><b>멀리 볼 때 점</b>${r('dot', 'price', '가격 색')}${r('dot', 'age', '연식 색')}</div>
       <div class="row"><b>기타</b>${ck('old', `${OLD_M}개월 넘은 호가 흐리게`)}${ck('legend', '범례 보이기')}</div>
-      <div class="row"><b>라벨 위치</b>${ck('auto', '자동 정렬', '라벨끼리·점·버튼 자리와 겹치지 않게 놓아요')}${ck('keep', '위치 기억하기', '끌어 옮긴 위치를 저장해 새로고침·다른 기기에서도 그대로')}<button class="mini" data-act="rst">↺ 모두 원위치</button></div>
+      <div class="row"><b>라벨 위치</b>${ck('auto', '자동 정렬', '라벨끼리·점·버튼 자리와 겹치지 않게 놓아요')}${ck('noX', '선 교차 없애기', '선끼리 X자로 엇갈리지 않게 해요. 자리가 없으면 그 라벨은 선 없이 점 바로 위에 둬요')}${ck('keep', '위치 기억하기', '끌어 옮긴 위치를 저장해 새로고침·다른 기기에서도 그대로')}<button class="mini" data-act="rst">↺ 모두 원위치</button></div>
       <details id="sm2ColD" ${p.dataset.col ? 'open' : ''}><summary>🎨 가격 색</summary><div class="sm2col">${colHtml()}</div></details>`;
     placePop(p, $('sm2ShBtn'));
   }
@@ -25943,7 +25975,7 @@ const SiseMap2 = (() => {
     $('sm2ArrPop').hidden = true;
     if (map.getLevel() >= LV_DOT) return U.toast('지도를 조금 더 확대해서 라벨이 보일 때 써 주세요.');
     const items = liveItems(); if (!items.length) return U.toast('정렬할 라벨이 화면에 없어요.');
-    memPos.clear();
+    memPos.clear(); arrIds.clear();
     if (kind === 'spread' || kind === 'grid') {
       const res = layout({ deep: true, ret: true });
       res.forEach((d, id) => memPos.set(id, d));
@@ -25958,18 +25990,42 @@ const SiseMap2 = (() => {
       const val = (it) => { const rows = shownRows(it.o.cx), rp = repOf(rows); if (!rp) return null; const q = rp.q; return key === 'inv' ? (invOf(q) || {}).v ?? null : key === 'ratio' ? (q.s && q.r != null ? q.r / q.s : null) : q.s; };
       const sortF = kind === 'price' ? (a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return a.p.y - b.p.y; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); } : (a, b) => a.p.y - b.p.y;
       const lg = zs.find(z => z.x0 < 60 && z.y1 > Hh - 20), botL = lg ? lg.y0 - 6 : Hh - 10, top0 = 8;      // 왼쪽 줄은 버튼 오른쪽에서 시작 · 범례 위에서 끝
+      const cols = [];                                                   // 칸: { L, x, list }
       const place = (list, side) => {
-        list.sort(sortF);
-        let col = 0, y = side === 'L' ? top0 : 8, colX = side === 'L' ? 60 : W - 50, colW = 0;
+        if (kind === 'col') {                                             // 가장자리에 가까운 단지부터 바깥 칸에 · 칸 안은 위→아래 (선이 덜 엇갈림)
+          list.sort((a, b) => side === 'L' ? a.p.x - b.p.x : b.p.x - a.p.x);
+          const lim = (side === 'L' ? botL - top0 : Hh - 18), out = []; let buf = [], hs = 0;
+          for (const it of list) { if (hs + it.h > lim && buf.length) { out.push(...buf.sort((a, b) => a.p.y - b.p.y)); buf = []; hs = 0; } buf.push(it); hs += it.h + gap; }
+          out.push(...buf.sort((a, b) => a.p.y - b.p.y)); list.length = 0; list.push(...out);
+        } else list.sort(sortF);
+        let y = side === 'L' ? top0 : 8, colX = side === 'L' ? 60 : W - 50, colW = 0, c = { L: side === 'L', x: colX, list: [] }; cols.push(c);
         for (const it of list) {
-          if (y + it.h > (side === 'L' ? botL : Hh - 10)) { col++; y = side === 'L' ? top0 : 8; colX += side === 'L' ? colW + 8 : -(colW + 8); colW = 0; }
-          colW = Math.max(colW, it.w);
-          const tx = side === 'L' ? colX : colX - it.w;
-          memPos.set(it.o.cx.id, offFor(it, tx, y)); y += it.h + gap;
+          if (y + it.h > (side === 'L' ? botL : Hh - 10)) { y = side === 'L' ? top0 : 8; colX += side === 'L' ? colW + 8 : -(colW + 8); colW = 0; c = { L: side === 'L', x: colX, list: [] }; cols.push(c); }
+          colW = Math.max(colW, it.w); c.list.push(it); y += it.h + gap;
         }
       };
       place(left, 'L'); place(right, 'R');
+      const pos = new Map();
+      const stack = (c) => { let y = c.L ? top0 : 8; for (const it of c.list) { const tx = c.L ? c.x : c.x - it.w; pos.set(it, { x0: tx, x1: tx + it.w, y0: y, y1: y + it.h }); y += it.h + gap; } };
+      cols.forEach(stack);
+      if (kind === 'col') {                                               // 같은 칸 안에서 순서를 바꿔 선 교차를 풂 (가격순은 순서를 지킴)
+        const dpo = (it) => ({ x: it.p.x, y: it.p.y - 9 }), segs = () => items.map(it => segOf(dpo(it), pos.get(it)));
+        const cross = () => { const s = segs(); let n = 0; for (let i = 0; i < s.length; i++) if (s[i]) for (let j = i + 1; j < s.length; j++) if (s[j] && segX(s[i], s[j])) n++; return n; };
+        let now = cross();
+        for (let it = 0; it < 120 && now > 0; it++) {
+          let better = false;
+          for (const c of cols) for (let i = 0; i < c.list.length && !better; i++) for (let j = i + 1; j < c.list.length && !better; j++) {
+            const a = c.list[i], b = c.list[j], sa = segOf(dpo(a), pos.get(a)), sb = segOf(dpo(b), pos.get(b));
+            if (!sa || !sb || !segX(sa, sb)) continue;
+            c.list[i] = b; c.list[j] = a; stack(c);
+            const n = cross(); if (n < now) { now = n; better = true; } else { c.list[i] = a; c.list[j] = b; stack(c); }
+          }
+          if (!better) break;
+        }
+      }
+      for (const it of items) { const r = pos.get(it); if (r) memPos.set(it.o.cx.id, offFor(it, r.x0, r.y0)); }
     }
+    memPos.forEach((v, k) => arrIds.add(k));
     savePos(); layout();
     U.toast({ spread: '라벨을 주변으로 펼쳤어요.', col: '라벨을 양쪽에 줄 세웠어요.', grid: '라벨을 격자에 맞췄어요.', price: '라벨을 가격순으로 줄 세웠어요.' }[kind] + ' (↺ = 되돌리기)');
   }
