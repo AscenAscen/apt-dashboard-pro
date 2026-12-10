@@ -384,6 +384,8 @@ const SiseMap2 = (() => {
 #tab-smap .sm2dlg th{position:sticky;top:0;background:var(--panel2);color:var(--sub);font-weight:500}
 #tab-smap .sm2dlg .fm{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 #tab-smap .sm2dlg .fm label{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--sub)}
+#tab-smap .sm2dlg .opscope{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:4px 0 6px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+#tab-smap .sm2dlg .opscope small{color:var(--sub)}
 #tab-smap .sm2dlg .hr{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
 .sm2w.flash .bdx{animation:sm2fl .55s ease-in-out 4}
 @keyframes sm2fl{0%,100%{outline:3px solid rgba(255,59,48,0);outline-offset:2px}50%{outline:3px solid #ff3b30;outline-offset:4px}}
@@ -815,7 +817,7 @@ const SiseMap2 = (() => {
         <label title="목록에 없는 달 고르기">다른 달 <input type="month" id="sm2EdYm2" style="width:140px"></label></div>
       ${rows.length ? `<table><tr><th style="text-align:left">평형</th><th>매매</th><th>전세</th><th>투자금</th><th>메모</th></tr>${tr}</table>` : '<p class="hint">평형 정보가 없어요. ＋ 평형 추가로 넣어 주세요.</p>'}
       <div class="bar" style="margin:4px 0 0;flex-wrap:wrap;gap:6px"><button class="primary" data-pp="save">저장</button><button data-pp="addg">＋ 평형 추가</button><button data-pp="clr" title="이 달에 적은 이 단지 호가를 모두 지움">이 달 지우기</button>
-        <button data-pp="hist">${ed.hist ? '지난 기록 닫기' : '지난 기록'}</button><span id="sm2EdOk" class="ok"></span></div>
+        ${cx.custom ? '' : '<button data-pp="op" title="이 단지의 한판정리 최신 호가를 입력 칸에 채워요 (확인 후 저장)">🔄 한판 호가</button>'}<button data-pp="hist">${ed.hist ? '지난 기록 닫기' : '지난 기록'}</button><span id="sm2EdOk" class="ok"></span></div>
       ${hist}
       <p class="nx">억 단위로 적어요 (예: 7.5). 투자금은 비우면 매매−전세로 자동 계산되고, 적으면 그 값을 써요(✎). 엑셀에서 <b>매매·전세·투자금·메모</b> 순서로 여러 줄을 복사해 칸에 붙여넣으면 아래로 채워져요. Enter = 아래 칸 · Ctrl+Enter = 저장</p>`;
     $('sm2Pop').hidden = false;
@@ -866,11 +868,18 @@ const SiseMap2 = (() => {
         if (old.r === q.r && old.src.r) { src.r = old.src.r; if (old.rym) q.rym = old.rym; if (old.rd) q.rd = old.rd; }
         if (Object.keys(src).length) q.src = src;
       }
+      const pd = ed.pend && ed.pend[g];                                     // [🔄 한판 호가]로 채운 칸은 출처를 남김
+      if (pd) {
+        const src = { ...(q.src || {}) };
+        if (pd.s && q.s === pd.s.v) { src.s = pd.s.src; if (pd.s.sk) q.sk = true; }
+        if (pd.r && q.r === pd.r.v) { src.r = pd.r.src; if (pd.r.rym) q.rym = pd.r.rym; if (pd.r.rd) q.rd = pd.r.rd; }
+        if (Object.keys(src).length) q.src = src;
+      }
       q.at = at;
       (rec.h[g] || (rec.h[g] = {}))[ym] = q; n++;
     });
     data[k] = rec; saveData();
-    ed.dirty = false;
+    ed.dirty = false; ed.pend = null;
     if (!silent) { const ok = $('sm2EdOk'); if (ok) ok.textContent = n ? `✓ ${ymText(ym)} 저장했어요` : '바뀐 칸이 없어요'; }
     fillVm(); redraw();
     return true;
@@ -898,6 +907,7 @@ const SiseMap2 = (() => {
     const a = b.dataset.pp;
     if (a === 'close') return closePop();
     if (a === 'hide') return hideCx(cur, true);
+    if (a === 'op') return opFillEditor().catch(er => U.toast('한판정리 호가를 읽지 못했어요: ' + (er.message || er)));
     if (a === 'del') return delCustom(cur);
     if (a === 'save') return saveEd();
     if (a === 'hist') { ed.hist = !ed.hist; const d = ed.dirty; keepInputs(() => drawEd()); ed.dirty = d; return; }
@@ -1279,7 +1289,7 @@ const SiseMap2 = (() => {
 
   /* ═════════ 공용 창 ═════════ */
   let dlgFn = null;
-  function dlg(htmlStr, fn) { const d = $('sm2Dlg'); d.innerHTML = `<div class="in">${htmlStr}</div>`; d.hidden = false; dlgFn = fn; }
+  function dlg(htmlStr, fn) { const d = $('sm2Dlg'); d.innerHTML = `<div class="in">${htmlStr}</div>`; d.hidden = false; dlgFn = fn; d.onchange = null; }
   function dlgClose() { $('sm2Dlg').hidden = true; $('sm2Dlg').innerHTML = ''; dlgFn = null; }
 
   /* ═════════ 🔄 한판정리 호가 넣기 ═════════ */
@@ -1296,60 +1306,116 @@ const SiseMap2 = (() => {
     }
     return best;
   }
-  async function onepanFill() {
-    const op = Store.get('apt.onepan.v1', null);
-    if (!op || typeof op !== 'object' || !Object.keys(op).length) return U.toast('한판정리에 넣어 둔 단지가 없어요.');
-    const here = new Map(); allCx().forEach(cx => { if (!cx.custom) here.set(String(cx.n), cx); });
+  /** 한판정리 기록 → 넣을 계획 [{ cx, g, ym, s, sk, r, rs, rym, rd }] (단지마다 평형별 가장 최근 달 값) */
+  async function opPlan(list) {
+    const op = Store.get('apt.onepan.v1', null), plan = [];
+    let noQ = 0;
+    if (!op || typeof op !== 'object') return { plan, noQ, none: true };
     const ymsH = (m) => Object.keys(m || {}).map(Number).filter(y => y && m[y]).sort((a, b) => b - a);
-    const add = (y, k) => ymAdd(y, k);
-    say('한판정리 호가를 살펴보는 중…');
-    const plan = [];
-    let noQ = 0, outN = 0;
-    for (const [n, it] of Object.entries(op)) {
-      const cx = here.get(String(n)); if (!cx || !it) { if (it) outN++; continue; }
+    for (const cx of list) {
+      const it = cx.custom ? null : op[String(cx.n)]; if (!it) continue;
       const gs = [...new Set([...(it.sel || []), ...Object.keys(it.h || {}).map(Number)])];
       for (const g of gs) {
         const Hm = (it.h && it.h[g]) || {}, ys = ymsH(Hm);
         let base = ys[0], q = base ? Hm[base] : (it.q && it.q[g]) || null;
         if (!base && q && q.at) { const m = String(q.at).match(/(\d{4})\D{1,3}(\d{1,2})/); base = m ? +m[1] * 100 + +m[2] : 0; }
-        if (!q || q.s == null || !base) { noQ++; continue; }
+        if (!q || q.s == null || !base) { noQ++; continue; }                     // 매매 호가가 없으면 매매·전세 모두 비움
         let r = q.r ?? null, rs = r != null ? 'o' : '', rym = 0, rd = '';
-        if (r == null) { const y3 = ys.find(y => y < base && y >= add(base, -3) && Hm[y].r != null); if (y3) { r = Hm[y3].r; rs = 'o3'; rym = y3; } }
+        if (r == null) { const y3 = ys.find(y => y < base && y >= ymAdd(base, -3) && Hm[y].r != null); if (y3) { r = Hm[y3].r; rs = 'o3'; rym = y3; } }
         if (r == null) { const tr = await realRent(cx, g); if (tr) { r = tr.price; rs = 'x'; rd = String(tr.d); } }
         plan.push({ cx, g: +g, ym: base, s: q.s, sk: !!q.sk, r, rs, rym, rd });
       }
     }
-    say('');
-    if (!plan.length) return U.toast(`지금 불러온 지역에서 넣을 한판정리 호가가 없어요.${outN ? ` (한판정리 단지 ${outN}개는 다른 지역)` : ''}`);
-    const cnt = (ow) => { let fill = 0, skip = 0, cells = 0; plan.forEach(p => { const old = (H(p.cx)[p.g] || {})[p.ym] || {}; ['s', 'r'].forEach(k => { const v = p[k]; if (v == null) return; if (old[k] != null && !ow) skip++; else if (old[k] !== v) { fill++; } }); cells++; }); return { fill, skip, cells }; };
-    const c1 = cnt(false), c2 = cnt(true), nX = plan.filter(p => p.rs === 'x').length, n3 = plan.filter(p => p.rs === 'o3').length, nSk = plan.filter(p => p.sk).length;
-    const row = (p) => { const old = (H(p.cx)[p.g] || {})[p.ym] || {}; return `<tr><td class="l">${esc(p.cx.nm)}</td><td>${esc(gText(p.cx, p.g))}</td><td>${ymText(p.ym)}</td><td>${fmt(p.s)}${p.sk ? ' <span class="tg">세낀</span>' : ''}${old.s != null && old.s !== p.s ? ` <small>(지금 ${fmt(old.s)})</small>` : ''}</td>
+    return { plan, noQ };
+  }
+  /** 지도 화면 안(여백 없이)에 점이 있는 단지 */
+  function inView(cx) { const b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast(); return cx.lat >= sw.getLat() && cx.lat <= ne.getLat() && cx.lng >= sw.getLng() && cx.lng <= ne.getLng(); }
+  async function onepanFill() {
+    const op = Store.get('apt.onepan.v1', null);
+    if (!op || typeof op !== 'object' || !Object.keys(op).length) return U.toast('한판정리에 넣어 둔 단지가 없어요.');
+    say('한판정리 호가를 살펴보는 중…');
+    const cands = allCx().filter(cx => !cx.custom && op[String(cx.n)] && !hiddenSet().has(cx.id));
+    const { plan, noQ } = await opPlan(cands);
+    say(''); redraw();
+    if (!plan.length) return U.toast('지금 불러온 지역에는 넣을 한판정리 호가가 없어요. (한판정리에 넣은 단지가 있는 곳으로 지도를 옮겨 보세요)');
+    plan.forEach((p, i) => { p.i = i; p.view = inView(p.cx); p.on = true; });
+    const regs = [...new Set(plan.map(p => p.cx.code))];
+    const S = { mode: plan.some(p => p.view) ? 'view' : 'reg', regs: new Set(regs) };
+    const inScope = (p) => (S.mode === 'view' ? p.view : S.mode === 'reg' ? S.regs.has(p.cx.code) : true);
+    const chosen = () => plan.filter(p => inScope(p) && p.on);
+    const cnt = (ow) => { let fill = 0, skip = 0; chosen().forEach(p => { const old = (H(p.cx)[p.g] || {})[p.ym] || {}; ['s', 'r'].forEach(k => { const v = p[k]; if (v == null) return; if (old[k] != null && !ow) { if (old[k] !== v) skip++; } else if (old[k] !== v) fill++; }); }); return { fill, skip }; };
+    const row = (p) => { const old = (H(p.cx)[p.g] || {})[p.ym] || {}; return `<tr><td><input type="checkbox" data-op="${p.i}" ${p.on ? 'checked' : ''}></td><td class="l">${esc(p.cx.nm)} <small>${esc(regLabel(p.cx.code).replace(/^\S+시\s/, ''))}</small></td><td>${esc(gText(p.cx, p.g))}</td><td>${ymText(p.ym)}</td>
+      <td>${fmt(p.s)}${p.sk ? ' <span class="tg">세낀</span>' : ''}${old.s != null && old.s !== p.s ? ` <small>(지금 ${fmt(old.s)})</small>` : ''}</td>
       <td>${p.r == null ? '-' : fmt(p.r)}${p.rs === 'x' ? ' <span class="tg">실</span>' : p.rs === 'o3' ? ` <span class="tg">${p.rym % 100}월</span>` : ''}${old.r != null && p.r != null && old.r !== p.r ? ` <small>(지금 ${fmt(old.r)})</small>` : ''}</td></tr>`; };
-    dlg(`<h3>🔄 한판정리 호가 넣기</h3>
-      <p>지금 불러온 지역에서 한판정리에 넣어 둔 <b>${plan.length}</b>개 평형의 최근 호가예요.</p>
-      <ul class="sm">
-        <li>빈 칸만 채우면: <b>${c1.fill}</b>칸 채움 · <b>${c1.skip}</b>칸 건너뜀 (직접 적은 값이 있어서)</li>
-        <li>매매 호가가 없어 비워 둔 평형: <b>${noQ}</b>개 (저층·꼭대기 층만 있는 경우 포함)</li>
-        <li>전세를 대신 채운 평형: 3개월 안 전세 호가 <b>${n3}</b>개 · 최근 6개월 전세 실거래 <b>${nX}</b>개 · 세 낀 매물 최저가 <b>${nSk}</b>개</li></ul>
-      <div class="tw"><table><tr><th class="l">단지</th><th>평형</th><th>달</th><th>매매</th><th>전세</th></tr>${plan.slice(0, 300).map(row).join('')}</table></div>
-      <div class="bar"><button class="primary" data-dlg="fill">빈 칸만 채우기 (${c1.fill}칸)</button><button data-dlg="all" title="직접 적은 값도 한판정리 값으로 바꿔요">모두 덮어쓰기 (${c2.fill}칸)</button><button data-dlg="x">취소</button></div>`, (act) => {
+    const draw = () => {
+      const sc = plan.filter(inScope), ch = chosen(), c1 = cnt(false), c2 = cnt(true);
+      const nX = ch.filter(p => p.rs === 'x').length, n3 = ch.filter(p => p.rs === 'o3').length, nSk = ch.filter(p => p.sk).length, nV = plan.filter(p => p.view).length;
+      dlg(`<h3>🔄 한판정리 호가 넣기</h3>
+        <div class="opscope"><b>범위</b>
+          <label><input type="radio" name="sm2_os" data-os="view" ${S.mode === 'view' ? 'checked' : ''}> 화면에 보이는 단지 <small>(${nV}개 평형)</small></label>
+          <label><input type="radio" name="sm2_os" data-os="reg" ${S.mode === 'reg' ? 'checked' : ''}> 지역 고르기</label>
+          <label><input type="radio" name="sm2_os" data-os="pick" ${S.mode === 'pick' ? 'checked' : ''}> 단지 직접 고르기 <small>(아래 체크)</small></label></div>
+        ${S.mode === 'reg' ? `<div class="opscope">${regs.map(c => `<label><input type="checkbox" data-or="${c}" ${S.regs.has(c) ? 'checked' : ''}> ${esc(regLabel(c))} <small>${plan.filter(p => p.cx.code === c).length}</small></label>`).join('')}</div>` : ''}
+        <ul class="sm"><li>고른 평형 <b>${ch.length}</b>개 (범위 안 ${sc.length}개) · 한판정리에 마지막으로 기록된 달의 호가를 <b>그 달 칸</b>에 넣어요</li>
+          <li>빈 칸만 채우면: <b>${c1.fill}</b>칸 채움 · <b>${c1.skip}</b>칸 건너뜀 (직접 적은 값이 달라서)</li>
+          <li>전세 대신 채움: 3개월 안 전세 호가 <b>${n3}</b> · 최근 6개월 전세 실거래 <b>${nX}</b> · 세 낀 매물 최저가 <b>${nSk}</b> · 매매 호가가 없어 비워 둔 평형 <b>${noQ}</b>개</li></ul>
+        <div class="bar" style="margin:0 0 4px"><button class="mini" data-dlg="on">전체 선택</button><button class="mini" data-dlg="off">전체 해제</button></div>
+        <div class="tw"><table><tr><th></th><th class="l">단지</th><th>평형</th><th>달</th><th>매매</th><th>전세</th></tr>${sc.slice(0, 400).map(row).join('') || '<tr><td colspan="6" class="l">범위 안에 넣을 호가가 없어요. 범위를 바꿔 보세요.</td></tr>'}</table></div>
+        <div class="bar"><button class="primary" data-dlg="fill" ${c1.fill ? '' : 'disabled'}>빈 칸만 채우기 (${c1.fill}칸)</button><button data-dlg="all" title="직접 적은 값도 한판정리 값으로 바꿔요" ${c2.fill ? '' : 'disabled'}>모두 덮어쓰기 (${c2.fill}칸)</button><button data-dlg="x">취소</button></div>`, handle);
+      $('sm2Dlg').onchange = onCh;
+    };
+    const onCh = (e) => {
+      const t = e.target;
+      if (t.dataset.os) { S.mode = t.dataset.os; draw(); }
+      else if (t.dataset.or) { if (t.checked) S.regs.add(t.dataset.or); else S.regs.delete(t.dataset.or); draw(); }
+      else if (t.dataset.op != null) { plan[+t.dataset.op].on = t.checked; draw(); }
+    };
+    const handle = (act, e) => {
+      const t = e && e.target;
+      if (act === 'on' || act === 'off') { plan.filter(inScope).forEach(p => { p.on = act === 'on'; }); draw(); return false; }
       if (act !== 'fill' && act !== 'all') return true;
       const ow = act === 'all', at = today(); let n = 0;
       if (typeof Safety !== 'undefined' && Safety.point) Safety.point('시세지도 한판정리 호가 넣기 직전').catch(() => {});
-      for (const p of plan) {
-        const k = String(p.cx.n), rec = data[k] || (data[k] = { nm: p.cx.nm, code: p.cx.code, h: {} }); rec.h = rec.h || {};
-        const old = (rec.h[p.g] || {})[p.ym] || {}, q = { ...old }, src = { ...(old.src || {}) };
-        let ch = false;
-        if (p.s != null && (ow || old.s == null) && old.s !== p.s) { q.s = p.s; src.s = 'o'; if (p.sk) q.sk = true; else delete q.sk; ch = true; }
-        if (p.r != null && (ow || old.r == null) && old.r !== p.r) { q.r = p.r; src.r = p.rs; if (p.rym) q.rym = p.rym; else delete q.rym; if (p.rd) q.rd = p.rd; else delete q.rd; ch = true; }
-        if (!ch) continue;
-        if (q.s === undefined) q.s = null; if (q.r === undefined) q.r = null;
-        q.src = src; q.at = at; (rec.h[p.g] || (rec.h[p.g] = {}))[p.ym] = q; n++;
-      }
+      for (const p of chosen()) if (applyOp(p, ow, at)) n++;
       saveData(); fillVm(); refreshAll();
       U.toast(`한판정리 호가를 ${n}개 평형에 넣었어요.`);
       return true;
-    });
+    };
+    draw();
+  }
+  /** 계획 한 줄을 기록에 넣음 (ow = 직접 적은 값도 덮어쓰기). 바뀌면 true */
+  function applyOp(p, ow, at) {
+    const k = String(p.cx.n), rec = data[k] || (data[k] = { nm: p.cx.nm, code: p.cx.code, h: {} }); rec.h = rec.h || {};
+    const old = (rec.h[p.g] || {})[p.ym] || {}, q = { ...old }, src = { ...(old.src || {}) };
+    let ch = false;
+    if (p.s != null && (ow || old.s == null) && old.s !== p.s) { q.s = p.s; src.s = 'o'; if (p.sk) q.sk = true; else delete q.sk; ch = true; }
+    if (p.r != null && (ow || old.r == null) && old.r !== p.r) { q.r = p.r; src.r = p.rs; if (p.rym) q.rym = p.rym; else delete q.rym; if (p.rd) q.rd = p.rd; else delete q.rd; ch = true; }
+    if (!ch) return false;
+    if (q.s === undefined) q.s = null; if (q.r === undefined) q.r = null;
+    q.src = src; q.at = at; (rec.h[p.g] || (rec.h[p.g] = {}))[p.ym] = q;
+    return true;
+  }
+  /** 입력 창의 [🔄 한판 호가]: 이 단지의 한판정리 최신 호가를 입력 칸에만 채움 (저장은 [저장]을 눌러야) */
+  async function opFillEditor() {
+    const cx = cur; if (!cx || !ed) return;
+    const { plan, noQ } = await opPlan([cx]);
+    if (!plan.length) return U.toast(noQ ? '한판정리에 이 단지 매매 호가가 없어요 (저층·꼭대기 층만 있거나 매물 없음).' : '이 단지는 한판정리에 넣어 둔 기록이 없어요.');
+    const ms = [...new Set(plan.map(p => p.ym))].sort((a, b) => b - a), ym = ms.includes(ed.ym) ? ed.ym : ms[0];   // 지금 보는 달에 기록이 있으면 그 달, 없으면 가장 최근 달
+    const use = plan.filter(p => p.ym === ym), later = plan.length - use.length, other = ms.filter(m => m !== ym);
+    if (ym !== ed.ym) {
+      if (ed.dirty && !confirm(`한판정리 기록이 ${Math.floor(ym / 100)}년 ${ym % 100}월이에요. 적던 값을 두고 그 달로 바꿀까요?`)) return;
+      ed.ym = ym; ed.dirty = false; drawEd();
+    }
+    ed.pend = {};
+    let n = 0, skip = 0;
+    for (const p of use) {
+      const tr = $('sm2Pop').querySelector(`tr[data-g="${p.g}"]`); if (!tr) continue;
+      const put = (key, v, info) => { if (v == null) return; const inp = tr.querySelector(`[data-k="${key}"]`); if (inp.value.trim() && toMan(inp.value) !== v) { skip++; return; } inp.value = eok(v); (ed.pend[p.g] || (ed.pend[p.g] = {}))[key] = { v, ...info }; n++; };
+      put('s', p.s, { src: 'o', sk: p.sk }); put('r', p.r, { src: p.rs, rym: p.rym, rd: p.rd });
+    }
+    ed.dirty = n > 0; markBad();
+    const ok = $('sm2EdOk'); if (ok) ok.textContent = n ? `🔄 한판 ${ymText(ym)} 값 ${n}칸 채움 — 확인 후 [저장]` : '채울 빈 칸이 없어요';
+    if (skip || later) U.toast(`${skip ? `이미 다른 값이 적힌 ${skip}칸은 그대로 뒀어요. ` : ''}${later ? `한판정리 기록 달이 다른 평형 ${later}개(${other.map(m => `${m % 100}월`).join('·')})는 기록할 달을 그 달로 바꾼 뒤 다시 눌러 주세요.` : ''}`);
   }
 
   /* ═════════ 📋 보이는 단지 목록 표 ═════════ */
