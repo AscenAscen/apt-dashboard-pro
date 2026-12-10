@@ -23,7 +23,8 @@ const OnePan = (() => {
   const GG = ['41290', '41135', '41465', '41173', '41131', '41463', '41133',   // 과천 분당 수지 동안 수정 기흥 중원
     '41310', '41410', '41192', '41194', '41196', '41461'];                     // 구리 군포 원미 소사 오정 처인
   const DEF_ORDER = [...SEOUL, ...GG];
-  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, ls: true, empty: false, rf: null, trk: false, trkF: '', cmp: false, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [] };
+  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, ls: true, empty: false, rf: null, trk: false, trkF: '', cmp: false, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [],
+    vm: 0, cm: 'auto', axis: 'sale', ib: { w: 1, lo: 1, hi: 10, cuts: null }, sort: 'sd', invMax: 0, invNa: false, rfb: 'm3', keep: 24 };
 
   let items = {};                 // { 네이버번호: 단지 }
   let opts = { ...DEF_OPTS };
@@ -33,23 +34,92 @@ const OnePan = (() => {
   function load() {
     const v = Store.get(KEY, null); items = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
     const o = Store.get(OKEY, null) || {};
-    opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
+    opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, ib: { ...DEF_OPTS.ib, ...(o.ib || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
     if (!Array.isArray(opts.order) || !opts.order.length) opts.order = DEF_ORDER.slice();
+    let moved = 0;
+    for (const it of Object.values(items)) if (it && migrate(it)) moved++;      // 예전 "최신·지난 호가" → 달별 기록으로 (한 번만)
+    if (moved) save();
+  }
+
+  /* ═════════ 달별 호가 기록: it.h = { 평형: { YYYYMM: { s, sn, r, rn, sk, ls, lsd, at } } } ═════════
+     it.q[평형] 은 가장 최근 달 기록의 복사본 (수집용 엑셀 등 예전 기능이 그대로 쓰도록) */
+  const ymOfAt = (at) => { const m = String(at || '').match(/(\d{4})\D{1,3}(\d{1,2})/); return m && +m[2] >= 1 && +m[2] <= 12 ? +m[1] * 100 + +m[2] : 0; };
+  const ymAdd = (ym, k) => { let y = Math.floor(ym / 100), mo = (ym % 100) + k; while (mo < 1) { mo += 12; y--; } while (mo > 12) { mo -= 12; y++; } return y * 100 + mo; };
+  const ymShort = (ym) => `${String(Math.floor(ym / 100)).slice(2)}.${ym % 100}`;
+  const hist = (it, g) => (it.h && it.h[g]) || {};
+  const ymsOf = (map) => Object.keys(map || {}).map(Number).filter(y => y && map[y]).sort((a, b) => b - a);   // 최근 달부터
+  const recOf = (q) => { const r = {}; ['s', 'sn', 'r', 'rn', 'sk', 'ls', 'lsd', 'at'].forEach(k => { if (q[k] !== undefined && q[k] !== null && q[k] !== '') r[k] = q[k]; }); if (!('s' in r)) r.s = null; return r; };
+  function migrate(it) {
+    if (it.h && it.hv === 1) return false;
+    it.h = it.h || {};
+    for (const [g, q] of Object.entries(it.q || {})) {
+      if (!q || (it.h[g] && Object.keys(it.h[g]).length)) continue;
+      const ym = ymOfAt(q.at); if (!ym) continue;
+      const H = it.h[g] = {}; H[ym] = recOf(q);
+      const p = q.prev, pym = p && ymOfAt(p.at);
+      if (p && pym && pym !== ym && (p.s != null || p.r != null)) H[pym] = recOf({ s: p.s ?? null, r: p.r ?? null, at: p.at });
+    }
+    it.hv = 1; return true;
+  }
+  /** it.q[평형] = 가장 최근 달 기록 */
+  function syncQ(it, g) {
+    const H = hist(it, g), y = ymsOf(H)[0];
+    it.q = it.q || {};
+    if (y) it.q[g] = { ...H[y] }; else if (it.h && it.h[g]) delete it.q[g];
+  }
+  /** 기준 달: 0 = 카드마다 가장 최근 기록 */
+  function pickView(map) { const ys = ymsOf(map); if (!ys.length) return 0; if (!opts.vm) return ys[0]; return map[opts.vm] ? opts.vm : 0; }
+  /** 비교 달: auto = 바로 전 기록 · mN = N개월 전(없으면 그 전 기록) · YYYYMM = 그 달 */
+  function pickCmp(map, base) {
+    const ys = ymsOf(map), cm = String(opts.cm || 'auto');
+    if (!base) return 0;
+    if (cm === 'auto') return ys.find(y => y < base) || 0;
+    if (/^m\d+$/.test(cm)) { const t = ymAdd(base, -+cm.slice(1)); return ys.find(y => y <= t) || 0; }
+    const y = +cm; return y && y < base && map[y] ? y : 0;
+  }
+  /** 전세 호가가 없을 때 최근 3개월 안 전세로 대신 */
+  function rentAlt(map, base) {
+    if (opts.rfb === 'none' || !base) return null;
+    const lo = ymAdd(base, -3), y = ymsOf(map).find(x => x < base && x >= lo && map[x].r != null);
+    return y ? { r: map[y].r, ym: y } : null;
+  }
+  /** 한 달 기록(map) → 카드에 쓸 q (+ 비교용 prev · 대신 쓴 전세) */
+  function viewQ(map) {
+    const vy = pickView(map); if (!vy) return { q: {}, vy: 0 };
+    const q = { ...map[vy], ym: vy }, base = vy, py = pickCmp(map, base);
+    if (py) q.prev = { s: map[py].s ?? null, r: map[py].r ?? null, at: ymLabel(py), ym: py };
+    if (q.r == null && q.s != null) { const a = rentAlt(map, base); if (a) { q.rAlt = a.r; q.rAltYm = a.ym; } }
+    return { q, vy };
+  }
+  /** 카드 값 채우기: 전세(대신 포함) · 투자금 · 전세가율 · 세로 칸 값(v) */
+  function enrich(c) {
+    const q = c.q || {}, r = q.r ?? q.rAlt ?? null;
+    c.rr = r; c.rAlt = q.r == null && q.rAlt != null;
+    c.inv = c.s != null && r != null ? c.s - r : null;
+    c.rate = c.s && r != null ? Math.round(r / c.s * 1000) / 10 : null;
+    c.v = opts.axis === 'inv' ? c.inv : c.s;
+    return c;
+  }
+  /** 투자금 필터 */
+  function passInv(c) {
+    if (!(opts.invMax > 0)) return true;
+    if (c.inv == null) return !!opts.invNa && c.s != null;
+    return c.inv <= opts.invMax * 10000;
   }
   const save = () => Store.set(KEY, items);
   const saveOpts = () => Store.set(OKEY, opts);
 
   /* ── 억대 칸: [{ lo, hi, label }] 비싼 칸이 위 (단위: 억) ── */
   function bands() {
-    const b = opts.band;
+    const inv = opts.axis === 'inv', b = inv ? opts.ib : opts.band;
     let cuts = Array.isArray(b.cuts) && b.cuts.length >= 2 ? [...new Set(b.cuts.map(Number).filter(x => x > 0))].sort((x, y) => x - y) : null;
-    if (!cuts) { const w = Math.max(0.5, +b.w || 1); cuts = []; for (let x = +b.lo || 3; x <= (+b.hi || 30) + 1e-9; x = Math.round((x + w) * 100) / 100) cuts.push(x); }
+    if (!cuts) { const w = Math.max(0.5, +b.w || 1); cuts = []; for (let x = +b.lo || (inv ? 1 : 3); x <= (+b.hi || (inv ? 10 : 30)) + 1e-9; x = Math.round((x + w) * 100) / 100) cuts.push(x); }
     const out = [{ lo: cuts[cuts.length - 1], hi: Infinity, label: `${fmt(cuts[cuts.length - 1])}억 이상` }];
     for (let i = cuts.length - 1; i > 0; i--) {
       const lo = cuts[i - 1], hi = cuts[i];
       out.push({ lo, hi, label: hi - lo === 1 && Number.isInteger(lo) ? `${fmt(lo)}억대` : `${fmt(lo)}~${fmt(hi)}억` });
     }
-    out.push({ lo: 0, hi: cuts[0], label: `${fmt(cuts[0])}억 미만` });
+    out.push({ lo: -Infinity, hi: cuts[0], label: `${fmt(cuts[0])}억 미만` });
     return out;
   }
   const fmt = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1).replace(/\.0$/, ''));
@@ -112,15 +182,17 @@ const OnePan = (() => {
     const f = opts.trkF || '';
     for (const t of Tracking.all()) {
       if (f && !(t.folders || []).includes(f)) continue;
-      const qs = t.quotes || {}, yms = Object.keys(qs).map(Number).filter(ym => qs[ym] && (qs[ym].s != null || qs[ym].r != null)).sort((a, b) => b - a);
-      const ym = yms[0], q0 = ym ? qs[ym] : {};
+      const qs0 = t.quotes || {}, qs = {};
+      Object.keys(qs0).forEach(y => { const v = qs0[y]; if (v && (v.s != null || v.r != null)) qs[y] = { s: v.s ?? null, sn: v.sn ?? null, r: v.r ?? null, rn: v.rn ?? null, sk: !!((t.qs || {})[y]) }; });
       const it = { n: 'trk:' + t.id, id: t.id, code: t.code, nm: t.name, dn: t.dong || '', yr: +t.buildYear || null, hh: +String(t.households || '').replace(/[^\d]/g, '') || null, kind: '', trk: true };
       const g = +t.g;
       if (!passItem(it) || !passG(g)) { hid++; continue; }
-      const at = ym ? `${ymLabel(ym)}${(t.qt || {})[ym] ? ` · ${(t.qt || {})[ym]} 입력` : ''}` : '';
-      const pym = yms.find(y => y < ym && qs[y] && qs[y].s != null), pq = pym ? qs[pym] : null;
-      out.push({ it, g, s: q0.s ?? null, q: { s: q0.s ?? null, sn: q0.sn ?? null, r: q0.r ?? null, rn: q0.rn ?? null, sk: !!((t.qs || {})[ym]), ym, atText: at,
-        ...(pq ? { prev: { s: pq.s ?? null, r: pq.r ?? null, at: ymLabel(pym) } } : {}) } });
+      const { q, vy } = viewQ(qs);
+      if (opts.vm && !vy) { hid++; continue; }                                    // 고른 달에 기록이 없는 단지
+      q.atText = vy ? `${ymLabel(vy)}${(t.qt || {})[vy] ? ` · ${(t.qt || {})[vy]} 입력` : ''}` : '';
+      const c = enrich({ it, g, s: q.s ?? null, q });
+      if (!passInv(c)) { hid++; continue; }
+      out.push(c);
     }
     return { list: out, hid };
   }
@@ -131,13 +203,20 @@ const OnePan = (() => {
       if (!it || !Array.isArray(it.sel)) continue;
       for (const g of it.sel) {
         if (!passItem(it) || !passG(g)) { hid++; continue; }
-        const q = (it.q || {})[g] || {};
-        out.push({ it, g, s: q.s ?? null, q });
+        const H = hist(it, g);
+        let q;
+        if (Object.keys(H).length) q = viewQ(H).q;
+        else q = opts.vm ? {} : { ...((it.q || {})[g] || {}) };                   // 기록이 없는 카드 (예전 형식)
+        const c = enrich({ it, g, s: q.s ?? null, q });
+        if (!passInv(c)) { hid++; continue; }
+        out.push(c);
       }
     }
     return { list: out, hid };
   }
-  const bandIdx = (bs, s) => bs.findIndex(b => s / 10000 >= b.lo && s / 10000 < b.hi);
+  const bandIdx = (bs, s) => (s == null ? -1 : bs.findIndex(b => s / 10000 >= b.lo && s / 10000 < b.hi));
+  /** 카드가 놓일 줄: 칸 번호 · 'none'(호가 없음) · 'nor'(전세 호가 없음 — 투자금 기준) */
+  const rowOf = (bs, c) => (c.v != null ? (bandIdx(bs, c.v) < 0 ? 'none' : bandIdx(bs, c.v)) : opts.axis === 'inv' && c.s != null ? 'nor' : 'none');
 
   /* ── 그리기 ── */
   function css() {
@@ -167,6 +246,13 @@ const OnePan = (() => {
 #tab-onepan .opcard .p{display:block;font-size:11.5px}
 #tab-onepan .opcard .p em{font-style:normal;font-weight:800}
 .opbxpre button{width:auto!important;padding:3px 10px!important;font-size:12px;margin:0!important}
+#tab-onepan .opcard .p2{display:block;font-size:10.5px;color:var(--sub,#8b949e)}
+#tab-onepan .opcard small.alt{font-size:9.5px;color:var(--sub,#8b949e);margin-left:1px}
+#tab-onepan .opseg{display:inline-flex;align-items:center;gap:0;font-size:13px}
+#tab-onepan .opseg button{border-radius:0;padding:4px 10px;margin:0}
+#tab-onepan .opseg button:first-of-type{border-radius:8px 0 0 8px;margin-left:6px}#tab-onepan .opseg button:last-of-type{border-radius:0 8px 8px 0;border-left:0}
+#tab-onepan .opseg button.on{background:var(--accent,#58a6ff);border-color:var(--accent,#58a6ff);color:var(--on-accent,#fff);font-weight:700}
+#tab-onepan #opView{padding-top:2px;border-top:1px dashed var(--line,#30363d)}
 #tab-onepan .opcard .lx{display:block;font-size:10.5px;color:#d97706;opacity:.9}
 #tab-onepan .opcard.noq{border-left-color:var(--sub,#8b949e);opacity:.85}
 #tab-onepan .opcard.old{opacity:.55}
@@ -177,7 +263,7 @@ const OnePan = (() => {
 #tab-onepan .oppager{display:flex;gap:6px;align-items:center;padding:6px;position:sticky;left:0;background:var(--card,#161b22);border-bottom:1px solid var(--line,#30363d)}
 #tab-onepan .oppager select{flex:1;min-width:0}
 #tab-onepan .opmob{display:none}
-@media (max-width:700px){#tab-onepan .opmob{display:inline-flex}#tab-onepan #opFilters{display:none}#tab-onepan.fopen #opFilters{display:flex}#tab-onepan .opwrap{max-height:calc(100vh - 170px)}#tab-onepan .opboard thead th{min-width:0;width:45%}#tab-onepan .opboard th.band{min-width:54px;font-size:11px}#tab-onepan .opnote{display:none}#tab-onepan .opbar .fhost{flex-basis:100%;max-width:none}}
+@media (max-width:700px){#tab-onepan .opmob{display:inline-flex}#tab-onepan #opFilters,#tab-onepan #opView{display:none}#tab-onepan.fopen #opFilters,#tab-onepan.fopen #opView{display:flex}#tab-onepan .opwrap{max-height:calc(100vh - 170px)}#tab-onepan .opboard thead th{min-width:0;width:45%}#tab-onepan .opboard th.band{min-width:54px;font-size:11px}#tab-onepan .opnote{display:none}#tab-onepan .opbar .fhost{flex-basis:100%;max-width:none}}
 #opSetDlg .ordlist{max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px}
 #opSetDlg .ordlist div{display:flex;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;cursor:grab;font-size:13px}
 #opSetDlg .ordlist div:hover{background:var(--hover)}#opSetDlg .ordlist div.drag{opacity:.4}#opSetDlg .ordlist div.over{box-shadow:inset 0 2px 0 var(--accent)}
@@ -218,12 +304,21 @@ const OnePan = (() => {
         <label><input type="checkbox" id="opRent"> 전세 표시</label>
         <label title="세 낀 매물까지 포함한 최저 호가가 매매 호가보다 쌀 때 카드 아래에 작게 보여 줘요 (수집 버튼 v3.4 결과부터)"><input type="checkbox" id="opLs"> 세낀 최저</label>
         <label><input type="checkbox" id="opEmpty"> 빈 지역도 보기</label>
-        <label title="지난번 올린 호가(시세트래킹 보기에서는 지난달 호가)와 비교해 오름·내림을 카드에 표시해요"><input type="checkbox" id="opCmp"> 📊 지난 호가와 비교</label>
+        <label title="비교 달(아래 줄에서 고름)의 호가와 비교해 오름·내림을 카드에 표시해요"><input type="checkbox" id="opCmp"> 📊 지난 호가와 비교</label>
         <label id="opCmpOnlyL" hidden><input type="checkbox" id="opCmpOnly"> 바뀐 카드만</label>
         <label class="optrk" title="시세트래킹 단지와 그 최근 호가로 판을 그려요 (시세트래킹에 있는 지역만 · 읽기만 해요)"><input type="checkbox" id="opTrk"> 📈 시세트래킹 단지로 보기</label>
         <select id="opTrkF" hidden title="시세트래킹 폴더"></select>
       </div>
-      <p class="opnote">가로는 서울 → 경기 순으로 지역, 세로는 <b>네이버 매매 호가</b> 억대 칸이에요. 호가가 없는 카드는 맨 아래 <b>호가 없음</b> 줄에 모여요. 카드를 누르면 평형 넣기/빼기·네이버 페이지·빼기를 할 수 있어요.
+      <div class="opbar" id="opView">
+        <label title="판을 그 달 호가 기록으로 보여 줘요. '최신'은 카드마다 가장 최근에 올린 달">🗓 기준 달 <select id="opVm"></select></label>
+        <label title="📊 지난 호가와 비교를 켰을 때 ▲▼를 어느 달과 비교할지">비교 달 <select id="opCm"></select></label>
+        <button type="button" id="opHist" title="달별로 올린 호가 기록 보기 · 지우기 · 엑셀로 받기">🗂 달별 기록</button>
+        <span class="opseg" id="opAxis" title="세로 칸을 매매 호가 억대 또는 투자금(매매−전세) 억대로">세로 기준 <button type="button" data-ax="sale">매매 호가</button><button type="button" data-ax="inv">투자금</button></span>
+        <label>칸 안 정렬 <select id="opSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
+        <label title="투자금(매매−전세)이 이 금액 이하인 카드만">투자금 <input type="number" id="opInv" min="0" step="0.5" placeholder="전체"> 억 이하</label>
+        <label id="opInvNaL" hidden title="전세 호가가 없어 투자금을 계산하지 못한 카드도 남겨요"><input type="checkbox" id="opInvNa"> 전세 없는 카드도 보기</label>
+      </div>
+      <p class="opnote">가로는 서울 → 경기 순으로 지역, 세로는 <b>네이버 매매 호가</b>(또는 <b>투자금</b>) 억대 칸이에요. 호가는 올린 <b>달별로 기록</b>돼서 🗓 기준 달로 지난 판을 볼 수 있어요. 호가가 없는 카드는 맨 아래 <b>호가 없음</b> 줄에 모여요. 카드를 누르면 평형 넣기/빼기·네이버 페이지·빼기를 할 수 있어요.
       <br>호가 넣기: <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 <a href="#atlas-collector">아틀라스 수집 버튼</a> <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. 이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요.</p>
       <div class="opwrap" id="opWrap"></div>`;
     Finder.attach(document.getElementById('opFind'), (x) => { document.getElementById('opFind').value = ''; addFound(x); });
@@ -243,6 +338,13 @@ const OnePan = (() => {
     $('opCmpOnly').onchange = () => { opts.cmpOnly = $('opCmpOnly').checked; saveOpts(); render(); };
     $('opTrk').onchange = () => { opts.trk = $('opTrk').checked; saveOpts(); syncFilters(); render(); };
     $('opTrkF').onchange = () => { opts.trkF = $('opTrkF').value; saveOpts(); render(); };
+    $('opVm').onchange = () => { opts.vm = +$('opVm').value || 0; saveOpts(); syncFilters(); render(); };
+    $('opCm').onchange = () => { opts.cm = $('opCm').value; opts.cmp = true; saveOpts(); syncFilters(); render(); };
+    $('opHist').onclick = histDlg;
+    $('opAxis').onclick = (e) => { const b = e.target.closest('button[data-ax]'); if (!b) return; opts.axis = b.dataset.ax; saveOpts(); syncFilters(); render(); };
+    $('opSort').onchange = () => { opts.sort = $('opSort').value; saveOpts(); render(); };
+    $('opInv').onchange = () => { const v = $('opInv').value.trim(); opts.invMax = v === '' ? 0 : Math.max(0, +v); saveOpts(); syncFilters(); render(); };
+    $('opInvNa').onchange = () => { opts.invNa = $('opInvNa').checked; saveOpts(); render(); };
     $('opXls').onclick = exportXls;
     $('opRegion').onclick = regionDlg;
     $('opSet').onclick = settingsDlg;
@@ -272,30 +374,67 @@ const OnePan = (() => {
       $('opTrkF').value = fs.includes(opts.trkF) ? opts.trkF : '';
     }
     root.classList.toggle('trkmode', trk);
+    // 기준 달 · 비교 달 (기록이 있는 달만)
+    const ms = monthsAll();
+    if (opts.vm && !ms.includes(opts.vm)) opts.vm = 0;
+    $('opVm').innerHTML = `<option value="0">최신 (카드마다 가장 최근)</option>${ms.map(y => `<option value="${y}">${ymLabel(y)}</option>`).join('')}`;
+    $('opVm').value = String(opts.vm || 0);
+    const base = opts.vm || ms[0] || 0;
+    $('opCm').innerHTML = [['auto', '바로 전 기록 달'], ['m1', '1개월 전'], ['m3', '3개월 전'], ['m6', '6개월 전'], ['m12', '1년 전']].map(([v, t]) => `<option value="${v}">${t}</option>`).join('')
+      + ms.filter(y => !base || y < base).map(y => `<option value="${y}">${ymLabel(y)}</option>`).join('');
+    if (![...$('opCm').options].some(o => o.value === String(opts.cm))) opts.cm = 'auto';
+    $('opCm').value = String(opts.cm);
+    $('opAxis').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ax === (opts.axis || 'sale')));
+    $('opSort').value = SORTS[opts.sort] ? opts.sort : 'sd';
+    $('opInv').value = opts.invMax || ''; $('opInvNa').checked = !!opts.invNa; $('opInvNaL').hidden = !(opts.invMax > 0);
   }
-  /** 지난 호가와 비교: { d(만원), kind: up|dn|same|new|none, prevBand } */
+  /** 기록이 있는 달들 (최근부터) */
+  function monthsAll() {
+    const set = new Set();
+    if (opts.trk && typeof Tracking !== 'undefined') Tracking.all().forEach(t => Object.keys(t.quotes || {}).forEach(y => { const v = t.quotes[y]; if (v && (v.s != null || v.r != null)) set.add(+y); }));
+    else Object.values(items).forEach(it => Object.values(it.h || {}).forEach(H => Object.keys(H || {}).forEach(y => set.add(+y))));
+    return [...set].filter(Boolean).sort((a, b) => b - a);
+  }
+  const cmpName = () => { const c = String(opts.cm || 'auto'); return c === 'auto' ? '바로 전 기록' : /^m\d+$/.test(c) ? (c === 'm12' ? '1년 전' : `${c.slice(1)}개월 전`) : ymLabel(+c); };
+  /** 비교 달과 비교: { d(만원), kind: up|dn|same|new|gone|none, prev, moved } — 투자금 기준이면 투자금 변동 */
   function cmpOf(c, bs) {
-    const p = c.q && c.q.prev;
-    if (!p || p.s == null) return { kind: c.s != null && p ? 'new' : 'none' };
-    if (c.s == null) return { kind: 'gone', prev: p };
-    const d = c.s - p.s, bi = bandIdx(bs, c.s), pi = bandIdx(bs, p.s);
-    return { d, kind: d > 0 ? 'up' : d < 0 ? 'dn' : 'same', prev: p, moved: bi !== pi ? (bi < pi ? 'up' : 'dn') : '' };
+    const p = c.q && c.q.prev, inv = opts.axis === 'inv';
+    const pv = !p ? null : inv ? (p.s != null && p.r != null ? p.s - p.r : null) : p.s;
+    const cv = inv ? c.inv : c.s;
+    if (!p || pv == null) return { kind: cv != null && p ? 'new' : 'none' };
+    if (cv == null) return { kind: 'gone', prev: p, pv };
+    const d = cv - pv, bi = bandIdx(bs, cv), pi = bandIdx(bs, pv);
+    return { d, kind: d > 0 ? 'up' : d < 0 ? 'dn' : 'same', prev: p, pv, moved: bi !== pi ? (bi < pi ? 'up' : 'dn') : '' };
+  }
+  /* 칸 안 정렬 */
+  const SORTS = { sd: ['매매 높은 순', c => c.s, -1], sa: ['매매 낮은 순', c => c.s, 1], inv: ['투자금 적은 순', c => c.inv, 1], rate: ['전세가율 높은 순', c => c.rate, -1],
+    hh: ['세대수 많은 순', c => +c.it.hh || null, -1], yr: ['신축 순', c => +c.it.yr || null, -1] };
+  function sortCards(arr) {
+    const [, f, dir] = SORTS[opts.sort] || SORTS.sd;
+    const k = (a, b) => { const x = f(a), y = f(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); };
+    return arr.sort((a, b) => k(a, b) || (b.s || 0) - (a.s || 0) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
   }
   const eokD = (d) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d) >= 10000 ? (Math.abs(d) / 10000).toFixed(2).replace(/\.?0+$/, '') + '억' : Math.abs(d).toLocaleString() + '만'}`;
   function cardHtml(c) {
     const it = c.it, q = c.q || {}, yy = it.yr ? `’${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}세대` : '';
-    const rent = opts.rent && q.r != null ? ` · 전세 ${eok(q.r)}` : '';
+    const inv = opts.axis === 'inv';
+    const altTxt = c.rAlt ? `(${q.rAltYm % 100}월)` : '';
+    const rentV = q.r != null ? eok(q.r) : c.rAlt ? `${eok(q.rAlt)}<small class="alt" title="이번 달 전세 호가가 없어 ${ymLabel(q.rAltYm)} 전세 호가를 썼어요">${altTxt}</small>` : '';
+    const rent = opts.rent && rentV ? ` · 전세 ${rentV}` : '';
     let cmp = '';
     if (opts.cmp && c.cmp) {
-      const k = c.cmp.kind, pv = c.cmp.prev;
-      cmp = k === 'up' || k === 'dn' ? ` <span class="dl ${k}" title="${esc(pv.at ? String(pv.at).slice(0, 10) : '')} ${eok(pv.s)} → ${eok(c.s)}">${k === 'up' ? '▲' : '▼'}${eokD(c.cmp.d)}${c.cmp.moved ? (c.cmp.moved === 'up' ? ' ⇡칸' : ' ⇣칸') : ''}</span>`
-        : k === 'same' ? ' <span class="dl same">→ 그대로</span>' : k === 'new' ? ' <span class="dl nw">새 호가</span>' : k === 'gone' ? ` <span class="dl" title="지난 호가 ${eok(pv.s)}">호가 사라짐</span>` : '';
+      const k = c.cmp.kind, pv = c.cmp.prev, what = inv ? '투자금' : '매매';
+      cmp = k === 'up' || k === 'dn' ? ` <span class="dl ${k}" title="${what} ${esc(pv.at || '')} ${eok(c.cmp.pv)} → ${eok(inv ? c.inv : c.s)}">${k === 'up' ? '▲' : '▼'}${eokD(c.cmp.d).replace(/^[+−]/, '')}${c.cmp.moved ? (c.cmp.moved === 'up' ? ' ⇡칸' : ' ⇣칸') : ''}</span>`
+        : k === 'same' ? ' <span class="dl same">→ 그대로</span>' : k === 'new' ? ' <span class="dl nw">새 호가</span>' : k === 'gone' ? ` <span class="dl" title="${esc(pv.at || '')} ${what} ${eok(c.cmp.pv)}">호가 사라짐</span>` : '';
     }
-    const price = c.s != null ? `매매 <em>${eok(c.s)}</em>${q.sk ? '<span class="tg" title="세입자 없는 매물이 없어 세 낀 매물 최저가">세낀</span>' : ''}${rent}` : `호가 없음${rent}`;
-    const old = !it.trk && q.at && (Date.now() - new Date(String(q.at).replace(' ', 'T')).getTime()) > 30 * 864e5;
-    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${q.atText ? ` · ${esc(q.atText)}` : ''}${old ? ' (30일 넘은 호가)' : ''} · 눌러서 메뉴">` +
-      `<b>${esc(it.nm)}</b>${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>` +
-      `<span class="p">${c.g}㎡ · ${price}${cmp}</span>` +
+    const skTag = q.sk ? '<span class="tg" title="세입자 없는 매물이 없어 세 낀 매물 최저가">세낀</span>' : '';
+    let line;
+    if (!inv) line = `<span class="p">${c.g}㎡ · ${c.s != null ? `매매 <em>${eok(c.s)}</em>${skTag}${rent}` : `호가 없음${rent}`}${cmp}</span>`;
+    else if (c.inv != null) line = `<span class="p">${c.g}㎡ · 투자금 <em>${eok(c.inv)}${c.rAlt ? '*' : ''}</em> · 전세가율 <em>${c.rate}%${c.rAlt ? '*' : ''}</em>${cmp}</span><span class="p2">매매 ${eok(c.s)}${skTag} · 전세 ${rentV}</span>`;
+    else line = `<span class="p">${c.g}㎡ · ${c.s != null ? `매매 <em>${eok(c.s)}</em>${skTag} · 전세 호가 없음` : '호가 없음'}${cmp}</span>`;
+    const old = !it.trk && !opts.vm && q.at && (Date.now() - new Date(String(q.at).replace(' ', 'T')).getTime()) > 30 * 864e5;
+    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.ym ? ` · ${ymLabel(q.ym)} 기록` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${q.atText ? ` · ${esc(q.atText)}` : ''}${old ? ' (30일 넘은 호가)' : ''}${c.rAlt ? ` · * 전세는 ${ymLabel(q.rAltYm)} 호가로 계산` : ''} · 눌러서 메뉴">` +
+      `<b>${esc(it.nm)}</b>${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>` + line +
       (opts.ls !== false && q.ls != null && (c.s == null || q.ls < c.s) ? `<span class="lx" title="세 낀 매물까지 포함한 최저 호가${q.lsd ? ' · 그 매물 입주가능일: ' + esc(q.lsd) : ''}">세낀 최저 ${eok(q.ls)}${q.lsd ? ` · ${esc(String(q.lsd).replace(/\s*이후.*$/, '').slice(0, 14))}` : ''}</span>` : '') + `</button>`;
   }
   function render() {
@@ -309,11 +448,10 @@ const OnePan = (() => {
     const cell = new Map();          // `${code}|${band idx or 'none'}` → [card]
     const used = new Set();
     for (const c of list) {
-      const bi = c.s != null ? bandIdx(bs, c.s) : -1;
-      const k = `${c.it.code}|${bi < 0 ? 'none' : bi}`;
+      const k = `${c.it.code}|${rowOf(bs, c)}`;
       if (!cell.has(k)) cell.set(k, []); cell.get(k).push(c); used.add(c.it.code);
     }
-    for (const arr of cell.values()) arr.sort((a, b) => (b.s || 0) - (a.s || 0) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
+    for (const arr of cell.values()) sortCards(arr);
     let all = columns();
     if (opts.trk) { const tc = new Set(typeof Tracking !== 'undefined' ? Tracking.all().map(t => t.code) : []); all = [...all, ...[...tc].filter(c => !all.includes(c) && regMap.has(c))].filter(c => tc.has(c)); }   // 시세트래킹에 있는 지역만
     let cols = opts.empty || !used.size ? all : all.filter(c => used.has(c));
@@ -328,23 +466,24 @@ const OnePan = (() => {
       cols = cols.slice(mPage * MPER, mPage * MPER + MPER);
     }
     const td = (code, k) => `<td>${(cell.get(`${code}|${k}`) || []).map(cardHtml).join('')}</td>`;
-    const head = `<tr><th class="band">억대</th>${cols.map(c => `<th data-code="${c}">${colName(c)}</th>`).join('')}</tr>`;
+    const inv = opts.axis === 'inv';
+    const head = `<tr><th class="band">${inv ? '투자금' : '억대'}</th>${cols.map(c => `<th data-code="${c}">${colName(c)}</th>`).join('')}</tr>`;
     // 카드가 없는 맨 위·맨 아래 억대 줄은 접음 (단지가 있을 때만)
     let top = 0, bot = bs.length - 1;
-    if (list.some(c => c.s != null)) {
-      const idx = list.filter(c => c.s != null).map(c => bandIdx(bs, c.s));
-      top = Math.max(0, Math.min(...idx)); bot = Math.min(bs.length - 1, Math.max(...idx));
-    }
+    const idx = list.map(c => bandIdx(bs, c.v)).filter(i => i >= 0);
+    if (idx.length) { top = Math.max(0, Math.min(...idx)); bot = Math.min(bs.length - 1, Math.max(...idx)); }
     const rows = bs.map((b, i) => (i < top || i > bot ? '' : `<tr><th class="band">${esc(b.label)}</th>${cols.map(c => td(c, i)).join('')}</tr>`)).join('');
+    const nor = inv && list.some(c => rowOf(bs, c) === 'nor') ? `<tr class="none"><th class="band" title="매매 호가는 있는데 전세 호가가 없어(최근 3개월에도 없음) 투자금을 계산하지 못한 카드">전세 호가 없음</th>${cols.map(c => td(c, 'nor')).join('')}</tr>` : '';
     const none = `<tr class="none"><th class="band">호가 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;
     root.dataset.size = opts.size || 'm';
-    wrap.innerHTML = pager + `<table class="opboard"><thead>${head}</thead><tbody>${rows}${none}</tbody></table>`;
+    wrap.innerHTML = pager + `<table class="opboard"><thead>${head}</thead><tbody>${rows}${nor}${none}</tbody></table>`;
     const nCx = opts.trk ? new Set(list.map(c => c.it.id)).size : Object.keys(items).length, nCard = list.length, nQ = list.filter(c => c.s != null).length;
     const last = (opts.log || [])[0];
-    document.getElementById('opUpd').textContent = opts.trk ? '📈 시세트래킹 단지를 보는 중 (각 단지의 가장 최근 달 호가 · 읽기만 해요)' : last ? `호가 업데이트: ${String(last.at).slice(0, 16)} (${last.n}장)` : '아직 올린 호가가 없어요';
+    document.getElementById('opUpd').textContent = opts.vm ? `🗓 ${ymLabel(opts.vm)} 기록으로 보는 중${opts.trk ? ' (시세트래킹)' : ''}` : opts.trk ? '📈 시세트래킹 단지를 보는 중 (각 단지의 가장 최근 달 호가 · 읽기만 해요)' : last ? `호가 업데이트: ${String(last.at).slice(0, 16)} (${last.n}장)` : '아직 올린 호가가 없어요';
     const cc = (k) => list.filter(c => c.cmp && c.cmp.kind === k).length;
-    const cmpTxt = opts.cmp ? ` · 지난 호가 대비 오름 ${cc('up')} · 내림 ${cc('dn')} · 그대로 ${cc('same')}${cc('new') ? ` · 새 호가 ${cc('new')}` : ''}${cmpHid ? ` · 그대로이거나 비교할 호가가 없는 카드 ${cmpHid}장 숨김` : ''}` : '';
-    document.getElementById('opSum').textContent = `${opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${cmpTxt}`;
+    const nAlt = list.filter(c => c.rAlt).length;
+    const cmpTxt = opts.cmp ? ` · ${cmpName()} 대비${inv ? ' 투자금' : ''} 오름 ${cc('up')} · 내림 ${cc('dn')} · 그대로 ${cc('same')}${cc('new') ? ` · 새 호가 ${cc('new')}` : ''}${cmpHid ? ` · 그대로이거나 비교할 호가가 없는 카드 ${cmpHid}장 숨김` : ''}` : '';
+    document.getElementById('opSum').textContent = `${opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${nAlt && (inv || opts.rent) ? ` · *지난 전세로 계산 ${nAlt}장` : ''}${cmpTxt}`;
   }
 
   /* ── 단지 넣기 · 평형 넣고 빼기 ── */
@@ -406,10 +545,11 @@ const OnePan = (() => {
   /** 카드를 눌렀을 때 */
   function cardMenu(n, g) {
     const it = items[n]; if (!it) return;
-    const m = modal(), q = (it.q || {})[g] || {};
+    const m = modal(), q = (it.q || {})[g] || {}, H = hist(it, g), hy = ymsOf(H).slice(0, 6);
+    const hrows = hy.length ? `<table style="margin:6px 0;font-size:12.5px"><tr><th>달</th><th>매매</th><th>전세</th><th>투자금</th><th>매물(매/전)</th></tr>${hy.map(y => { const v = H[y]; return `<tr><td>${ymLabel(y)}</td><td>${v.s != null ? eok(v.s) : '-'}${v.sk ? ' <span class="tg">세낀</span>' : ''}</td><td>${v.r != null ? eok(v.r) : '-'}</td><td>${v.s != null && v.r != null ? eok(v.s - v.r) : '-'}</td><td>${v.sn ?? '-'} / ${v.rn ?? '-'}</td></tr>`; }).join('')}</table>` : '';
     m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>${esc(it.nm)} ${g}㎡</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:0">${esc(regMap.get(it.code) ? regMap.get(it.code)[2] : '')} ${esc(it.dn || '')}${it.yr ? ` · ${it.yr}년` : ''}${it.hh ? ` · ${(+it.hh).toLocaleString()}세대` : ''}<br>
-      ${q.s != null ? `매매 ${eok(q.s)}${q.sn != null ? ` (${q.sn}개)` : ''}${q.r != null ? ` · 전세 ${eok(q.r)}` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 10))} 수집` : ''}` : '아직 호가가 없어요.'}${q.prev && q.prev.s != null ? `<br>지난 호가: 매매 ${eok(q.prev.s)}${q.prev.r != null ? ` · 전세 ${eok(q.prev.r)}` : ''}${q.prev.at ? ` · ${esc(String(q.prev.at).slice(0, 10))}` : ''}` : ''}</p>
+      ${q.s != null ? `매매 ${eok(q.s)}${q.sn != null ? ` (${q.sn}개)` : ''}${q.r != null ? ` · 전세 ${eok(q.r)}` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 10))} 수집` : ''}` : '아직 호가가 없어요.'}</p>${hrows}
       <button id="opMPs">평형 넣기/빼기</button>
       <button id="opMNv">네이버 단지 페이지 열기</button>
       <button id="opMDelG">이 평형(${g}㎡)만 빼기</button>
@@ -444,7 +584,7 @@ const OnePan = (() => {
       return list;
     }
     const keep = opts;                                // 필터를 잠깐 끄고 모든 카드
-    opts = { ...opts, f: { ...DEF_OPTS.f, hh: 0, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, cmpOnly: false };
+    opts = { ...opts, f: { ...DEF_OPTS.f, hh: 0, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, cmpOnly: false, invMax: 0 };
     try { const bs = bands(), list = cards().list; list.forEach(c => { c.cmp = cmpOf(c, bs); }); return list; }
     finally { opts = keep; }
   }
@@ -512,13 +652,14 @@ const OnePan = (() => {
     try { await needXLSX(); } catch (e) { return U.toast(e.message); }
     const bs = bands(), cols0 = columns();
     const sgg = (c) => String((regMap.get(c) || [])[2] || c);
-    const bi = (c) => (c.s != null ? bandIdx(bs, c.s) : -1);
-    const bandLab = (c) => { const i = bi(c); return i < 0 ? (c.s == null ? '호가 없음' : '') : bs[i].label; };
+    const inv = opts.axis === 'inv';
+    const bi = (c) => bandIdx(bs, c.v);
+    const bandLab = (c) => { const r = rowOf(bs, c); return r === 'none' ? '호가 없음' : r === 'nor' ? '전세 호가 없음' : bs[r].label; };
     const used = [...new Set(list.map(c => c.it.code))];
     let cols = cols0.filter(c => used.includes(c)).concat(used.filter(c => !cols0.includes(c)));
     if (opts.empty && !isAll && !opts.trk) cols = cols0.slice();
     const ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
-    const sorted = list.slice().sort((a, b) => ord(a.it.code) - ord(b.it.code) || (b.s ?? -1) - (a.s ?? -1) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
+    const sorted = sortCards(list.slice()).sort((a, b) => ord(a.it.code) - ord(b.it.code));   // 지역 순 (같은 지역 안은 칸 안 정렬 순서 — 정렬은 순서를 지켜요)
     const cmpTxt = (c) => {
       const k = c.cmp && c.cmp.kind;
       if (k === 'up' || k === 'dn') return `${k === 'up' ? '▲' : '▼'}${eokD(c.cmp.d).replace(/^[+−]/, '')}${c.cmp.moved ? ' (칸 이동)' : ''}`;
@@ -527,8 +668,10 @@ const OnePan = (() => {
     const lsOk = (c) => c.q && c.q.ls != null && (c.s == null || c.q.ls < c.s);
     const cellText = (c) => {
       const q = c.q || {};
-      let t = `${c.it.nm} ${c.g}㎡ ${c.s != null ? eok(c.s) : '호가 없음'}${q.sk ? ' 세낀' : ''}`;
-      if (opts.rent && q.r != null) t += ` / 전세 ${eok(q.r)}`;
+      const rr = c.rr != null ? `${eok(c.rr)}${c.rAlt ? `(${q.rAltYm % 100}월)` : ''}` : '';
+      let t = inv && c.inv != null ? `${c.it.nm} ${c.g}㎡ 투자금 ${eok(c.inv)}${c.rAlt ? '*' : ''} (매매 ${eok(c.s)} / 전세 ${rr} · ${c.rate}%)`
+        : `${c.it.nm} ${c.g}㎡ ${c.s != null ? eok(c.s) : '호가 없음'}${q.sk ? ' 세낀' : ''}`;
+      if (!inv && opts.rent && rr) t += ` / 전세 ${rr}`;
       if (opts.ls !== false && lsOk(c)) t += ` (세낀 최저 ${eok(q.ls)})`;
       if (opts.cmp) { const x = cmpTxt(c); if (x && x !== '그대로') t += ` ${x}`; }
       return t;
@@ -537,18 +680,19 @@ const OnePan = (() => {
     const W = cols.length + 1;
     // 시트 ① 한판: 억대 칸마다 카드 수만큼 줄을 써요 (한 칸에 카드 한 장)
     const prTxt = pr && (pr.lo !== '' || pr.hi !== '') ? ` · 가격대 ${pr.lo === '' ? '' : pr.lo + '억 이상'}${pr.lo !== '' && pr.hi !== '' ? ' ~ ' : ''}${pr.hi === '' ? '' : pr.hi + '억 미만'}` : '';
-    const title = `한판정리 · ${ymd} · ${isAll ? '전체' : '보이는 카드'} ${list.length}장${prTxt} · 세로 기준: ${opts.trk ? '시세트래킹 최근 달 매매 호가' : '네이버 매매 호가'} · 금액은 억 원`;
-    const A = [[title, ...Array(W - 1).fill('')], ['억대', ...cols.map(sgg)]];
+    const title = `한판정리 · ${ymd}${opts.vm ? ` · ${ymLabel(opts.vm)} 기록` : ''} · ${isAll ? '전체' : '보이는 카드'} ${list.length}장${prTxt} · 세로 기준: ${inv ? '투자금(매매−전세)' : opts.trk ? '시세트래킹 매매 호가' : '네이버 매매 호가'} · 금액은 억 원${list.some(c => c.rAlt) ? ' · * = 지난 달 전세로 계산' : ''}`;
+    const A = [[title, ...Array(W - 1).fill('')], [inv ? '투자금' : '억대', ...cols.map(sgg)]];
     const merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(0, W - 1) } }];
-    const idxs = list.filter(c => c.s != null).map(bi).filter(i => i >= 0);
+    const idxs = list.map(bi).filter(i => i >= 0);
     const top = idxs.length ? Math.min(...idxs) : 0, bot = idxs.length ? Math.max(...idxs) : -1;
     const blocks = [];
     for (let i = top; i <= bot; i++) blocks.push({ lab: bs[i].label, pick: (c) => bi(c) === i });
-    blocks.push({ lab: '호가 없음', pick: (c) => c.s == null || bi(c) < 0 });
+    if (inv) blocks.push({ lab: '전세 호가 없음', pick: (c) => rowOf(bs, c) === 'nor', opt: 1 });
+    blocks.push({ lab: '호가 없음', pick: (c) => rowOf(bs, c) === 'none', opt: 1 });
     for (const b of blocks) {
       const per = cols.map(code => sorted.filter(c => c.it.code === code && b.pick(c)));
       const n = Math.max(1, ...per.map(a => a.length));
-      if (b.lab === '호가 없음' && per.every(a => !a.length)) continue;
+      if (b.opt && per.every(a => !a.length)) continue;
       const r0 = A.length;
       for (let k = 0; k < n; k++) A.push([k ? '' : b.lab, ...per.map(a => (a[k] ? cellText(a[k]) : ''))]);
       if (n > 1) merges.push({ s: { r: r0, c: 0 }, e: { r: r0 + n - 1, c: 0 } });
@@ -557,14 +701,14 @@ const OnePan = (() => {
     ws1['!merges'] = merges;
     ws1['!cols'] = [{ wch: 11 }, ...cols.map((_, j) => ({ wch: Math.min(48, Math.max(12, ...A.slice(1).map(r => String(r[j + 1] || '').length * 1.6))) }))];
     // 시트 ② 목록: 카드 한 장 = 한 줄 (금액은 만원 숫자)
-    const head = ['지역', '단지명', '동', '종류', '연식', '세대수', '전용㎡', '매매(만원)', '매매 개수', '전세(만원)', '전세 개수', '매-전(만원)', '전세가율(%)', '세낀', '세낀 최저(만원)', '세낀 입주', '억대 칸',
-      '지난 매매(만원)', '변동(만원)', '비교', '지난 수집일', '수집일', '네이버번호'];
+    const head = ['지역', '단지명', '동', '종류', '연식', '세대수', '전용㎡', '매매(만원)', '매매 개수', '전세(만원)', '전세 개수', '투자금(만원)', '전세가율(%)', '투자금 계산 방법', '세낀', '세낀 최저(만원)', '세낀 입주', inv ? '투자금 칸' : '억대 칸',
+      '기록 달', inv ? '비교 달 투자금(만원)' : '비교 달 매매(만원)', '변동(만원)', '비교', '비교 달', '수집일', '네이버번호'];
     const B = [head, ...sorted.map(c => {
       const it = c.it, q = c.q || {}, pv = q.prev || {};
-      const gap = c.s != null && q.r != null ? c.s - q.r : '', rate = c.s && q.r != null ? Math.round(q.r / c.s * 1000) / 10 : '';
+      const how = c.inv == null ? (c.s == null ? '' : '계산 불가 (전세 없음)') : c.rAlt ? `${ymLabel(q.rAltYm)} 전세 사용` : '이번 달';
       return [sgg(it.code), it.nm, it.dn || '', KIND[it.kind] || (it.trk ? '' : '아파트'), it.yr || '', it.hh || '', c.g,
-        c.s ?? '', q.sn ?? '', q.r ?? '', q.rn ?? '', gap, rate, q.sk ? '세낀' : '', lsOk(c) ? q.ls : '', lsOk(c) ? (q.lsd || '') : '', bandLab(c),
-        pv.s ?? '', c.cmp && c.cmp.d != null ? c.cmp.d : '', cmpTxt(c), pv.at ? String(pv.at).slice(0, 16) : '', it.trk ? (q.atText || '') : (q.at ? String(q.at).slice(0, 16) : ''), it.trk ? '' : (it.n ?? '')];
+        c.s ?? '', q.sn ?? '', c.rr ?? '', q.r != null ? (q.rn ?? '') : '', c.inv ?? '', c.rate ?? '', how, q.sk ? '세낀' : '', lsOk(c) ? q.ls : '', lsOk(c) ? (q.lsd || '') : '', bandLab(c),
+        q.ym ? ymLabel(q.ym) : '', c.cmp && c.cmp.pv != null ? c.cmp.pv : '', c.cmp && c.cmp.d != null ? c.cmp.d : '', cmpTxt(c), pv.at ? String(pv.at).slice(0, 16) : '', it.trk ? (q.atText || '') : (q.at ? String(q.at).slice(0, 16) : ''), it.trk ? '' : (it.n ?? '')];
     })];
     const ws2 = XLSX.utils.aoa_to_sheet(B);
     ws2['!cols'] = head.map((h, i) => ({ wch: Math.min(30, Math.max(String(h).length * 2 + 1, ...B.slice(1, 300).map(r => String(r[i] ?? '').length * 1.4)) + 1) }));
@@ -572,7 +716,7 @@ const OnePan = (() => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws1, '한판');
     XLSX.utils.book_append_sheet(wb, ws2, '목록');
-    const tag = `${opts.trk ? '시세트래킹_' : ''}${isAll ? '전체_' : ''}${ptag ? ptag + '_' : ''}`;
+    const tag = `${opts.trk ? '시세트래킹_' : ''}${inv ? '투자금기준_' : ''}${opts.vm ? opts.vm + '기록_' : ''}${isAll ? '전체_' : ''}${ptag ? ptag + '_' : ''}`;
     XLSX.writeFile(wb, `한판정리_${tag}${ymd.replace(/-/g, '')}.xlsx`);
     U.toast(`한판 엑셀을 받았어요 (${list.length}장 · 시트 한판 · 목록)`);
   }
@@ -634,19 +778,26 @@ const OnePan = (() => {
     let res;
     try { res = await readResult(f); } catch (e) { return U.toast('읽지 못했어요: ' + (e.message || e)); }
     if (!res.rows.length) return U.toast(res.miss.length ? '이 파일의 단지가 한판정리에 없어요. 한판정리에서 받은 수집용 엑셀로 수집한 결과인지 확인해 주세요.' : '파일에 단지가 없어요.');
-    const bs = bands(), lab = (s) => { if (s == null) return '호가 없음'; const i = bandIdx(bs, s); return i < 0 ? '' : bs[i].label; };
+    const ym = ymOfAt(res.at) || (+res.ym > 190000 ? +res.ym : 0) || nowYm();
+    const keepAxis = opts.axis; opts.axis = 'sale';                       // 미리보기는 매매 호가 억대 기준
+    const bs = bands(); opts.axis = keepAxis;
+    const lab = (s) => { if (s == null) return '호가 없음'; const i = bandIdx(bs, s); return i < 0 ? '' : bs[i].label; };
+    const before = (it, g) => { const H = hist(it, g); if (H[ym]) return H[ym]; const y = ymsOf(H).find(v => v < ym); return y ? H[y] : ((it.q || {})[g] || {}); };
     const pl = res.rows.map(x => {
-      const it = items[x.n], old = ((it && it.q) || {})[x.g] || {};
+      const it = items[x.n], old = it ? before(it, x.g) : {};
       const kind = old.s == null && x.s != null ? 'nw' : old.s != null && x.s != null && x.s !== old.s ? (x.s > old.s ? 'up' : 'dn') : (old.s != null && x.s == null ? 'gone' : 'same');
       return { x, it, old, kind, move: lab(old.s) !== lab(x.s) };
     }).filter(p => p.it);
     const cnt = (k) => pl.filter(p => p.kind === k).length, moves = pl.filter(p => p.move).length;
+    const had = pl.filter(p => hist(p.it, p.x.g)[ym]).length;
+    const later = pl.filter(p => ymsOf(hist(p.it, p.x.g))[0] > ym).length;
     const fmtQ = (q) => (q.s != null ? eok(q.s) : '-');
     const body = pl.filter(p => p.kind !== 'same').slice(0, 400).map(p => `<tr><td>${esc(regName(p.it.code))} <b>${esc(p.it.nm)}</b> ${p.x.g}㎡${p.x.sk ? ' <span class="tg">세낀</span>' : ''}</td>
       <td class="${p.kind === 'gone' ? '' : p.kind}">${fmtQ(p.old)} → ${fmtQ(p.x)}</td><td>${p.move ? `${esc(lab(p.old.s))} → <b>${esc(lab(p.x.s))}</b>` : ''}</td></tr>`).join('');
     const m = modal();
     m.innerHTML = `<div class="modalbox" style="width:min(820px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>② 수집 결과 올리기 — 미리보기</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p style="margin:6px 0">수집 ${esc(String(res.at).slice(0, 16))} · 카드 ${pl.length}장 — 새로 생긴 호가 <b class="nw">${cnt('nw')}</b> · 오름 <b class="up">${cnt('up')}</b> · 내림 <b class="dn">${cnt('dn')}</b> · 같음 ${cnt('same')}${cnt('gone') ? ` · 호가 사라짐 ${cnt('gone')}` : ''} · 억대 칸이 바뀌는 카드 <b>${moves}</b>장${res.miss.length ? ` · 한판정리에 없는 줄 ${res.miss.length}개(건너뜀)` : ''}</p>
+      <p style="margin:0 0 6px">🗓 수집일 ${esc(String(res.at).slice(0, 10))} → <b>${ymLabel(ym)}</b> 기록으로 넣어요.${had ? ` 이 달 기록이 이미 있는 카드 ${had}장은 <b>새 것으로 바꿔요.</b>` : ''}${later ? ` (더 최근 달 기록이 있는 카드 ${later}장은 판의 '최신'이 그대로예요)` : ''}</p>
       <p class="hint" style="margin:0 0 6px">올리기 직전 상태는 <b>복구 지점</b>으로 자동 저장돼요. 다른 탭(시세트래킹·전수조사)의 기록은 바뀌지 않아요.</p>
       <div style="max-height:50vh;overflow:auto"><table><tr><th>단지 · 평형</th><th>매매 호가</th><th>억대 칸</th></tr>${body || '<tr><td colspan="3">바뀌는 호가가 없어요. (수집일만 새로 적어요)</td></tr>'}</table></div>
       <div class="oprow"><button class="primary" id="opApply">한판에 올리기</button><button data-close>취소</button></div></div>`;
@@ -657,15 +808,66 @@ const OnePan = (() => {
         const ok = await Safety.point('한판정리 호가 올리기 직전', `${f.name} · ${pl.length}장`);
         if (!ok && !confirm('복구 지점을 저장하지 못했어요. 그래도 올릴까요?')) { document.getElementById('opApply').disabled = false; return; }
       }
+      const cut = ymAdd(nowYm(), -Math.max(3, +opts.keep || 24));          // 보관 기간보다 오래된 달은 정리
       for (const p of pl) {
-        const it = p.it; it.q = it.q || {};
-        const prev = it.q[p.x.g];
-        it.q[p.x.g] = { s: p.x.s, sn: p.x.sn, r: p.x.r, rn: p.x.rn, sk: p.x.sk || undefined, ls: p.x.ls ?? undefined, lsd: p.x.ls != null && p.x.lsd ? p.x.lsd : undefined, at: res.at, ...(prev && prev.at && prev.at !== res.at ? { prev: { s: prev.s ?? null, r: prev.r ?? null, at: prev.at } } : prev && prev.prev ? { prev: prev.prev } : {}) };   // 같은 파일을 다시 올려도 지난 호가는 지킴
+        const it = p.it, g = p.x.g;
+        migrate(it); it.h = it.h || {};
+        const H = it.h[g] = it.h[g] || {};
+        H[ym] = recOf({ s: p.x.s, sn: p.x.sn, r: p.x.r, rn: p.x.rn, sk: p.x.sk || undefined, ls: p.x.ls ?? undefined, lsd: p.x.ls != null && p.x.lsd ? p.x.lsd : undefined, at: res.at });
+        Object.keys(H).forEach(y => { if (+y < cut) delete H[y]; });
+        syncQ(it, g);
       }
-      opts.log = [{ at: res.at, file: f.name, n: pl.length }, ...(opts.log || [])].slice(0, 30);
+      opts.log = [{ at: res.at, ym, file: f.name, n: pl.length }, ...(opts.log || [])].slice(0, 30);
       save(); saveOpts(); m.hidden = true; render();
-      U.toast(`호가를 올렸어요: ${pl.length}장 (억대 칸 바뀐 카드 ${moves}장) — 되돌리려면 가이드·설정 → 안전 보관 → 복구 지점`);
+      syncFilters(); U.toast(`${ymLabel(ym)} 호가를 올렸어요: ${pl.length}장 (억대 칸 바뀐 카드 ${moves}장) — 되돌리려면 가이드·설정 → 안전 보관 → 복구 지점`);
     };
+  }
+
+  /* ── 🗂 달별 기록 창: 달마다 카드 수 · 수집일 · 지우기 · 엑셀 ── */
+  function histDlg() {
+    if (opts.trk) return U.toast('시세트래킹 단지로 보는 중에는 시세트래킹 탭의 기록을 써요. 한판정리 달별 기록은 시세트래킹 보기를 끄고 열어 주세요.');
+    const stat = new Map();
+    for (const it of Object.values(items)) for (const g of it.sel || []) for (const [y, v] of Object.entries(hist(it, g))) {
+      const o = stat.get(+y) || { n: 0, q: 0, at: '' }; o.n++; if (v.s != null) o.q++; if (String(v.at || '') > o.at) o.at = String(v.at || ''); stat.set(+y, o);
+    }
+    const ys = [...stat.keys()].sort((a, b) => b - a);
+    const m = modal();
+    m.innerHTML = `<div class="modalbox" style="width:min(640px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>🗂 달별 호가 기록</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:6px 0">② 수집 결과를 올리면 <b>수집일이 속한 달</b>에 기록돼요. 같은 달에 다시 올리면 새 것으로 바뀌어요. 위쪽 🗓 기준 달로 그 달 판을 볼 수 있어요.</p>
+      ${ys.length ? `<table><tr><th>달</th><th>카드</th><th>호가 있음</th><th>마지막 수집</th><th></th></tr>${ys.map(y => { const o = stat.get(y); return `<tr><td><b>${ymLabel(y)}</b></td><td>${o.n}</td><td>${o.q}</td><td>${esc(o.at.slice(5, 16))}</td><td><button type="button" data-view="${y}">이 달 보기</button> <button type="button" data-del="${y}">지우기</button></td></tr>`; }).join('')}</table>` : '<p>아직 기록이 없어요. ② 수집 결과 올리기로 호가를 넣으면 달별로 쌓여요.</p>'}
+      <div class="oprow"><label>보관 기간 <select id="opKeep">${[12, 24, 36, 60].map(k => `<option value="${k}" ${(+opts.keep || 24) === k ? 'selected' : ''}>${k}개월</option>`).join('')}</select></label><span class="hint">이보다 오래된 달은 다음에 올릴 때 정리돼요</span></div>
+      <div class="oprow"><button id="opHistX" ${ys.length ? '' : 'disabled'}>📥 달별 기록 엑셀로 받기</button><button data-close>닫기</button></div></div>`;
+    m.hidden = false;
+    document.getElementById('opKeep').onchange = (e) => { opts.keep = +e.target.value; saveOpts(); };
+    document.getElementById('opHistX').onclick = () => histXls(ys);
+    m.querySelector('table') && (m.querySelector('table').onclick = async (e) => {
+      const v = e.target.closest('button[data-view]'), d = e.target.closest('button[data-del]');
+      if (v) { opts.vm = +v.dataset.view; saveOpts(); m.hidden = true; syncFilters(); render(); return; }
+      if (!d) return;
+      const y = +d.dataset.del;
+      if (!confirm(`${ymLabel(y)} 기록을 모든 카드에서 지울까요? (지우기 전 상태는 복구 지점으로 저장돼요)`)) return;
+      if (typeof Safety !== 'undefined' && Safety.point) await Safety.point(`한판정리 ${ymLabel(y)} 기록 지우기 직전`, '');
+      for (const it of Object.values(items)) for (const g of Object.keys(it.h || {})) if (it.h[g][y]) { delete it.h[g][y]; syncQ(it, g); }
+      if (opts.vm === y) opts.vm = 0;
+      save(); saveOpts(); syncFilters(); render(); histDlg(); U.toast(`${ymLabel(y)} 기록을 지웠어요`);
+    });
+  }
+  async function histXls(ys) {
+    try { await needXLSX(); } catch (e) { return U.toast(e.message); }
+    const asc = ys.slice().sort((a, b) => a - b), cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
+    const cardsAll = [];
+    for (const it of Object.values(items)) for (const g of it.sel || []) cardsAll.push({ it, g, H: hist(it, g) });
+    cardsAll.sort((a, b) => ord(a.it.code) - ord(b.it.code) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
+    const base = (c) => [regName(c.it.code), c.it.nm, c.it.dn || '', c.g];
+    const wide = (k) => [['지역', '단지명', '동', '전용㎡', ...asc.map(ymLabel)], ...cardsAll.map(c => [...base(c), ...asc.map(y => (c.H[y] && c.H[y][k] != null ? c.H[y][k] : ''))])];
+    const invW = [['지역', '단지명', '동', '전용㎡', ...asc.map(ymLabel)], ...cardsAll.map(c => [...base(c), ...asc.map(y => { const v = c.H[y]; return v && v.s != null && v.r != null ? v.s - v.r : ''; })])];
+    const long = [['지역', '단지명', '동', '전용㎡', '달', '매매(만원)', '매매 개수', '전세(만원)', '전세 개수', '투자금(만원)', '전세가율(%)', '세낀', '세낀 최저(만원)', '수집일', '네이버번호']];
+    for (const c of cardsAll) for (const y of asc) { const v = c.H[y]; if (!v) continue; long.push([...base(c), ymLabel(y), v.s ?? '', v.sn ?? '', v.r ?? '', v.rn ?? '', v.s != null && v.r != null ? v.s - v.r : '', v.s && v.r != null ? Math.round(v.r / v.s * 1000) / 10 : '', v.sk ? '세낀' : '', v.ls ?? '', String(v.at || '').slice(0, 16), c.it.n]); }
+    const wb = XLSX.utils.book_new(), add = (aoa, name, w) => { const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = aoa[0].map((h, i) => ({ wch: i === 1 ? 22 : w })); ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, aoa.length - 1), c: aoa[0].length - 1 } }) }; XLSX.utils.book_append_sheet(wb, ws, name); };
+    add(wide('s'), '매매 달별', 12); add(wide('r'), '전세 달별', 12); add(invW, '투자금 달별', 12); add(wide('sn'), '매매 개수 달별', 10); add(long, '전체 기록', 12);
+    const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    XLSX.writeFile(wb, `한판정리_달별기록_${ymd}.xlsx`);
+    U.toast('달별 기록 엑셀을 받았어요 (금액은 만원)');
   }
 
   /* ═════════ 3단계: 지역 전체 넣기 (네이버 단지 목록에서 단지만 — 호가는 모으지 않음) ═════════ */
@@ -777,13 +979,21 @@ const OnePan = (() => {
       <p class="hint" style="margin:0 0 6px">끌어서 옮기거나 ▲▼로 옮겨요. 맨 위가 판의 맨 왼쪽이에요. (✕ = 순서에서 빼기 — 단지가 있으면 맨 끝에 다시 나와요)</p>
       <div class="ordlist" id="opOrd"></div>
       <div class="oprow"><button type="button" id="opOrdDef">기본 순서로 되돌리기</button>${nvIndex ? '' : '<button type="button" id="opOrdMore">네이버 목록이 있는 지역 모두 불러오기</button>'}</div>
-      <h4 style="margin:14px 0 4px">세로 억대 칸</h4>
+      <h4 style="margin:14px 0 4px">세로 매매 호가 억대 칸</h4>
       <div class="oprow"><label><input type="radio" name="opBm" value="w" ${cutsTxt ? '' : 'checked'}> 같은 폭으로</label>
         <label>폭 <input type="number" id="opBw" min="0.5" step="0.5" style="width:70px" value="${b.w || 1}"> 억</label>
         <label>범위 <input type="number" id="opBlo" min="1" step="1" style="width:64px" value="${b.lo ?? 3}"> ~ <input type="number" id="opBhi" min="1" step="1" style="width:64px" value="${b.hi ?? 30}"> 억</label></div>
       <div class="oprow"><label><input type="radio" name="opBm" value="c" ${cutsTxt ? 'checked' : ''}> 경계 직접 입력</label>
         <input type="text" id="opBc" style="flex:1;min-width:220px" value="${esc(cutsTxt)}" placeholder="예: 3, 5, 6, 7, 8, 9, 10, 12, 15, 20, 30"></div>
       <p class="hint" style="margin:4px 0 0" id="opBprev"></p>
+      <h4 style="margin:14px 0 4px">세로 투자금 칸 <span class="hint" style="font-weight:400">(세로 기준 = 투자금일 때)</span></h4>
+      <div class="oprow"><label>폭 <input type="number" id="opIw" min="0.5" step="0.5" style="width:70px" value="${opts.ib.w || 1}"> 억</label>
+        <label>범위 <input type="number" id="opIlo" min="0.5" step="0.5" style="width:64px" value="${opts.ib.lo ?? 1}"> ~ <input type="number" id="opIhi" min="1" step="1" style="width:64px" value="${opts.ib.hi ?? 10}"> 억</label></div>
+      <p class="hint" style="margin:4px 0 0" id="opIprev"></p>
+      <h4 style="margin:14px 0 4px">전세 호가가 없을 때 (투자금·전세가율 계산)</h4>
+      <div class="oprow" style="flex-direction:column;align-items:flex-start;gap:4px">
+        <label><input type="radio" name="opRfb" value="m3" ${opts.rfb !== 'none' ? 'checked' : ''}> 최근 3개월 안의 전세 호가로 계산 (카드에 * 표시)</label>
+        <label><input type="radio" name="opRfb" value="none" ${opts.rfb === 'none' ? 'checked' : ''}> 계산하지 않고 "전세 호가 없음" 줄로</label></div>
       <h4 style="margin:14px 0 4px">카드 크기</h4>
       <div class="presets" id="opSz">${[['s', '작게'], ['m', '보통'], ['l', '크게']].map(([k, n]) => `<button type="button" data-sz="${k}" class="${(opts.size || 'm') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <div class="oprow" style="margin-top:14px"><button class="primary" id="opSetOk">저장</button><button data-close>취소</button></div></div>`;
@@ -822,18 +1032,23 @@ const OnePan = (() => {
         : { w: Math.max(0.5, +$('opBw').value || 1), lo: Math.max(1, +$('opBlo').value || 3), hi: Math.max(1, +$('opBhi').value || 30), cuts: null };
     };
     const prev = () => {
-      const keep = opts.band; opts.band = readBand(); const bs = bands(); opts.band = keep;
+      const keep = opts.band, ka = opts.axis; opts.band = readBand(); opts.axis = 'sale'; const bs = bands(); opts.band = keep; opts.axis = ka;
       $('opBprev').textContent = `칸 ${bs.length}개: ${bs.slice(0, 6).map(x => x.label).join(' · ')}${bs.length > 6 ? ' … ' + bs[bs.length - 1].label : ''}`;
     };
     ['opBw', 'opBlo', 'opBhi', 'opBc'].forEach(id => { $(id).oninput = prev; });
     m.querySelectorAll('input[name="opBm"]').forEach(x => { x.onchange = prev; });
     $('opBc').onfocus = () => { m.querySelector('input[name="opBm"][value="c"]').checked = true; prev(); };
     prev();
+    const readIb = () => ({ w: Math.max(0.5, +$('opIw').value || 1), lo: Math.max(0.5, +$('opIlo').value || 1), hi: Math.max(1, +$('opIhi').value || 10), cuts: null });
+    const iprev = () => { const k1 = opts.ib, k2 = opts.axis; opts.ib = readIb(); opts.axis = 'inv'; const bs = bands(); opts.ib = k1; opts.axis = k2; $('opIprev').textContent = `칸 ${bs.length}개: ${bs.slice(0, 5).map(x => x.label).join(' · ')}${bs.length > 5 ? ' … ' + bs[bs.length - 1].label : ''}`; };
+    ['opIw', 'opIlo', 'opIhi'].forEach(id => { $(id).oninput = iprev; }); iprev();
     $('opSz').onclick = (e) => { const bt = e.target.closest('button[data-sz]'); if (!bt) return; size = bt.dataset.sz; $('opSz').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === bt)); };
     $('opSetOk').onclick = () => {
       const band = readBand();
       if (band.cuts === null && band.hi <= band.lo) return U.toast('범위의 끝이 시작보다 커야 해요.');
-      opts.order = ord.slice(); opts.band = band; opts.size = size;
+      const ib = readIb(); if (ib.hi <= ib.lo) return U.toast('투자금 칸 범위의 끝이 시작보다 커야 해요.');
+      opts.order = ord.slice(); opts.band = band; opts.size = size; opts.ib = ib;
+      opts.rfb = (m.querySelector('input[name="opRfb"]:checked') || {}).value || 'm3';
       saveOpts(); m.hidden = true; render(); U.toast('설정을 저장했어요.');
     };
   }
