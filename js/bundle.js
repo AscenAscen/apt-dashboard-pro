@@ -24688,8 +24688,8 @@ const SiseMap2 = (() => {
   /* ── 평형 ── */
   const pOf = (cx, g) => (cx.ps || []).find(p => p.g === +g) || null;
   const pyOf = (cx, g) => { const p = pOf(cx, g); return p ? p.py : CONFIG.toPyeong(+g); };
-  /** 평형 표기 (🏷 표시 설정): 84 / 34평 / 84·34평 */
-  function gText(cx, g, mode = st.sh.py) { return mode === 'py' ? `${pyOf(cx, g)}평` : mode === 'both' ? `${g}·${pyOf(cx, g)}평` : `${g}`; }
+  /** 평형 표기 (🏷 표시 설정): 전용84 / 34평 / 전용84·34평 */
+  function gText(cx, g, mode = st.sh.py) { return mode === 'py' ? `${pyOf(cx, g)}평` : mode === 'both' ? `전용${g}·${pyOf(cx, g)}평` : `전용${g}`; }
   const unitVal = (cx, g) => (st.f.unit === 'py' ? pyOf(cx, g) : +g);
 
   /* ── 기록 → 화면에 보일 줄 ── */
@@ -25038,7 +25038,7 @@ const SiseMap2 = (() => {
     const band = PAL.map((c, i) => [c, i]).filter(([c, i]) => [...used].some(u => sameColor(u, c)) || used.size === 0 && i > 0 && i < 8).map(([c, i]) => `<i style="background:${c}"></i>${bandText(i)}`).join('');
     const showAge = mode !== 'dot' || st.sh.dot === 'age';
     $('sm2Lv').innerHTML = `<b>${esc(head)}</b><br>` + (showAge ? `연식 ${age}` : '') + (mode !== 'dot' || st.sh.dot !== 'age' ? `${showAge ? '<br>' : ''}매매 억대 ${band}` : '') +
-      `<br><span style="color:#666">칩 = 평형 매매/전세 (억) · 흐린 칩 = ${st.vm ? '기준 달보다 전 기록' : `${OLD_M}개월 넘은 기록`}</span>`;
+      `<br><span style="color:#666">칩 = 평형 · 매매/전세 (억) · 흐린 칩 = ${st.vm ? '기준 달보다 전 기록' : `${OLD_M}개월 넘은 기록`}</span>`;
   }
   function sameColor(a, b) {                     // style.background 는 rgb(…) 로 돌려줌 → #hex 와 비교
     const m = String(a).match(/\d+/g); if (!m) return a === b;
@@ -25181,7 +25181,7 @@ const SiseMap2 = (() => {
   function shPop() {
     const p = $('sm2ShPop'), s = st.sh, r = (name, v, t) => `<label><input type="radio" name="${name}" value="${v}" ${String(s[name]) === String(v) ? 'checked' : ''}> ${t}</label>`;
     p.innerHTML = `<div class="sm2bar" style="margin:0"><b>🏷 표시</b><span class="grow"></span><button class="mini" data-close="1">닫기 ✕</button></div>
-      <div class="row"><b>평형 표기</b>${r('py', 'm2', '전용㎡ (84)')}${r('py', 'py', '평 (34평)')}${r('py', 'both', '둘 다 (84·34평)')}</div>
+      <div class="row"><b>평형 표기</b>${r('py', 'm2', '전용 (전용84)')}${r('py', 'py', '평 (34평)')}${r('py', 'both', '둘 다 (전용84·34평)')}</div>
       <div class="row"><b>멀리 볼 때 점 색</b>${r('dot', 'price', '매매 억대')}${r('dot', 'age', '연식')}</div>
       <div class="row"><b>칩</b><label><input type="checkbox" data-sh="inv" ${s.inv ? 'checked' : ''}> 투자금도 보이기 (✎ = 직접 적은 값)</label>
         <label><input type="checkbox" data-sh="old" ${s.old ? 'checked' : ''}> ${OLD_M}개월 넘은 호가 흐리게 (최신 기록일 때)</label></div>
