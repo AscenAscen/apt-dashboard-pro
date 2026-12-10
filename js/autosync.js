@@ -31,7 +31,7 @@ const AutoSync = (() => {
   const IMM = 'apt.imjangMap.v1';                                                               // 임장지도: 그린 선(line)만 맞춤 — 지도 위치·지역·필터는 기기마다 따로 (js/imjangmap.js)
   const SUP = ['apt.supply.v1', 'apt.supplyPins.v1', 'apt.supplyStyles.v1'];                   // 공급지도 탭: 올린 입주물량 자료 · 직접 찍은 위치 · 내 스타일 (js/supplymap.js)
   const SUPO = 'apt.supplyOpts.v1';                                                             // 공급지도 설정: 라벨 모양(label)·적정 수요 비율(ratio)만 맞춤 — 지역·보기·지도 높이·정렬은 기기마다 따로
-  const SMP = ['apt.smap.v1', 'apt.smapStyle.v1', 'apt.smapPos.v1'];                                                                  // 새 시세지도: 단지별·달별 호가 (js/sisemap2.js) — 화면 설정(apt.smapOpts.v1)은 기기마다 따로
+  const SMP = ['apt.smap.v1', 'apt.smapStyle.v1', 'apt.smapPos.v1', 'apt.smapAdd.v1', 'apt.smapHide.v1'];                                                                  // 새 시세지도: 단지별·달별 호가 (js/sisemap2.js) — 화면 설정(apt.smapOpts.v1)은 기기마다 따로
   const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM, ...SUP, SUPO, ...OPN, ...SMP];
   const CV = 4;                                                                                  // 이 코드의 동기화 버전 (저장소 파일에 같이 적음 — 더 큰 값이 보이면 "새로고침하세요")
   const LEGACY = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL];                                  // 항목 목록(keys)이 없는 예전 기기가 맡았던 것 — 나머지는 "모르는 항목"으로 취급
@@ -40,7 +40,7 @@ const AutoSync = (() => {
     'apt.yard.v1': '1등뽑기 기록', 'apt.yardSurveys.v1': '1등뽑기 조사', 'apt.yardPicks.v1': '1등뽑기 선택', 'apt.yardOpts.v1': '1등뽑기 설정', 'apt.yardmap.v1': '앞마당 지역 판', 'apt.onepan.v1': '한판정리 단지', 'apt.onepanOpts.v1': '한판정리 설정',
     'apt.labels.v1': '지도 라벨 설정', 'apt.labelEdits.v1': '라벨 고친 이름', 'apt.labelPresets.v1': '라벨 프리셋', 'apt.olFix.v1': '단지 경계 고친 필지',
     'apt.onepage.v1': '원페이지 글', 'apt.cmp2.v1': '비교 탭 기록', 'apt.land.v1': '랜드마크 단지', 'apt.landMonths.v1': '랜드마크 시세 달', 'apt.landboard.v1': '랜드마크 판 설정', 'apt.imjangMap.v1': '임장지도 선',
-    'apt.supply.v1': '공급지도 자료', 'apt.supplyPins.v1': '공급지도 찍은 위치', 'apt.supplyStyles.v1': '공급지도 내 스타일', 'apt.supplyOpts.v1': '공급지도 라벨 모양', 'apt.smap.v1': '시세지도 호가', 'apt.smapStyle.v1': '시세지도 즐겨찾기·가격 색', 'apt.smapPos.v1': '시세지도 라벨 위치' };
+    'apt.supply.v1': '공급지도 자료', 'apt.supplyPins.v1': '공급지도 찍은 위치', 'apt.supplyStyles.v1': '공급지도 내 스타일', 'apt.supplyOpts.v1': '공급지도 라벨 모양', 'apt.smap.v1': '시세지도 호가', 'apt.smapStyle.v1': '시세지도 즐겨찾기·가격 색', 'apt.smapPos.v1': '시세지도 라벨 위치', 'apt.smapAdd.v1': '시세지도 직접 추가 단지', 'apt.smapHide.v1': '시세지도 숨긴 단지' };
   const nm = (k) => NAMES[k] || k;
   const cnt = (v) => (v == null ? 0 : Array.isArray(v) ? v.length : (v && typeof v === 'object' && Array.isArray(v.rows)) ? v.rows.length :   // 공급지도 자료는 단지(rows) 개수로 셈 → 통째로 비워지면 물어봄·되돌리기 보관
        (v && typeof v === 'object') ? Object.keys(v).length : 1);   // 항목 개수 (비었나 보려는 용도)
