@@ -25,7 +25,9 @@ const OnePan = (() => {
   const DEF_ORDER = [...SEOUL, ...GG];
   const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, ls: true, empty: false, rf: null, trk: false, trkF: '', cmp: false, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [],
     vm: 0, cm: 'auto', axis: 'sale', ib: { w: 1, lo: 1, hi: 10, cuts: null }, sort: 'sd', invMax: 0, invNa: false, rfb: 'm3', keep: 24,
-    fav: [], gv: { show: true, open: true, m: 's', rg: 12 }, rc: { show: true, open: true, k: 'sn', rg: 6, codes: null, fair: true } };
+    fav: [], notes: {}, tagList: ['관심', '학군', '역세권', '임장완료', '보류'], show: { star: true, tag: true, memo: true, surge: false, real: false, rateBar: false },
+    f2: { star: false, tag: '', surge: false }, colFold: [], colHide: [], remindOff: '',
+    gv: { show: true, open: true, m: 's', rg: 12 }, rc: { show: true, open: true, k: 'sn', rg: 6, codes: null, fair: true } };
 
   let items = {};                 // { 네이버번호: 단지 }
   let opts = { ...DEF_OPTS };
@@ -35,9 +37,11 @@ const OnePan = (() => {
   function load() {
     const v = Store.get(KEY, null); items = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
     const o = Store.get(OKEY, null) || {};
-    opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, ib: { ...DEF_OPTS.ib, ...(o.ib || {}) }, gv: { ...DEF_OPTS.gv, ...(o.gv || {}) }, rc: { ...DEF_OPTS.rc, ...(o.rc || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
+    opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, ib: { ...DEF_OPTS.ib, ...(o.ib || {}) }, gv: { ...DEF_OPTS.gv, ...(o.gv || {}) }, show: { ...DEF_OPTS.show, ...(o.show || {}) }, f2: { ...DEF_OPTS.f2, ...(o.f2 || {}) }, rc: { ...DEF_OPTS.rc, ...(o.rc || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
     if (!Array.isArray(opts.order) || !opts.order.length) opts.order = DEF_ORDER.slice();
     if (!Array.isArray(opts.fav)) opts.fav = [];
+    ['colFold', 'colHide', 'tagList'].forEach(k => { if (!Array.isArray(opts[k])) opts[k] = DEF_OPTS[k].slice(); });
+    if (!opts.notes || typeof opts.notes !== 'object') opts.notes = {};
     let moved = 0;
     for (const it of Object.values(items)) if (it && migrate(it)) moved++;      // 예전 "최신·지난 호가" → 달별 기록으로 (한 번만)
     if (moved) save();
@@ -89,7 +93,7 @@ const OnePan = (() => {
   function viewQ(map) {
     const vy = pickView(map); if (!vy) return { q: {}, vy: 0 };
     const q = { ...map[vy], ym: vy }, base = vy, py = pickCmp(map, base);
-    if (py) q.prev = { s: map[py].s ?? null, r: map[py].r ?? null, at: ymLabel(py), ym: py };
+    if (py) q.prev = { s: map[py].s ?? null, r: map[py].r ?? null, sn: map[py].sn ?? null, rn: map[py].rn ?? null, at: ymLabel(py), ym: py };
     if (q.r == null && q.s != null) { const a = rentAlt(map, base); if (a) { q.rAlt = a.r; q.rAltYm = a.ym; } }
     return { q, vy };
   }
@@ -100,7 +104,24 @@ const OnePan = (() => {
     c.inv = c.s != null && r != null ? c.s - r : null;
     c.rate = c.s && r != null ? Math.round(r / c.s * 1000) / 10 : null;
     c.v = opts.axis === 'inv' ? c.inv : c.s;
+    const p = q.prev, a = q.sn, b = p && p.sn;                        // 매물 급증·급감: 비교 달보다 ±30% 이상 (둘 다 3건 이상일 때)
+    c.surge = a != null && b != null && Math.max(a, b) >= 3 && b > 0 && Math.abs(a - b) / b >= 0.3 ? Math.round((a - b) / b * 100) : null;
+    c.note = noteOf(c.it.n);
     return c;
+  }
+  /* ── 별표 · 태그 · 메모 (단지마다 · 한판정리 설정에 저장) ── */
+  const noteOf = (n) => (opts.notes || {})[String(n)] || null;
+  function setNote(n, patch) {
+    const k = String(n), cur = { ...(opts.notes[k] || {}), ...patch };
+    if (!cur.star && !(cur.tags || []).length && !cur.memo) delete opts.notes[k]; else opts.notes[k] = cur;
+    saveOpts();
+  }
+  function passNote(c) {
+    const f = opts.f2 || {}, nt = c.note || {};
+    if (f.star && !nt.star) return false;
+    if (f.tag && !(nt.tags || []).includes(f.tag)) return false;
+    if (f.surge && c.surge == null) return false;
+    return true;
   }
   /** 투자금 필터 */
   function passInv(c) {
@@ -186,14 +207,14 @@ const OnePan = (() => {
       if (f && !(t.folders || []).includes(f)) continue;
       const qs0 = t.quotes || {}, qs = {};
       Object.keys(qs0).forEach(y => { const v = qs0[y]; if (v && (v.s != null || v.r != null)) qs[y] = { s: v.s ?? null, sn: v.sn ?? null, r: v.r ?? null, rn: v.rn ?? null, sk: !!((t.qs || {})[y]) }; });
-      const it = { n: 'trk:' + t.id, id: t.id, code: t.code, nm: t.name, dn: t.dong || '', yr: +t.buildYear || null, hh: +String(t.households || '').replace(/[^\d]/g, '') || null, kind: '', trk: true };
+      const it = { n: 'trk:' + t.id, id: t.id, code: t.code, key: t.key, nm: t.name, dn: t.dong || '', yr: +t.buildYear || null, hh: +String(t.households || '').replace(/[^\d]/g, '') || null, kind: '', trk: true };
       const g = +t.g;
       if (!passItem(it) || !passG(g)) { hid++; continue; }
       const { q, vy } = viewQ(qs);
       if (opts.vm && !vy) { hid++; continue; }                                    // 고른 달에 기록이 없는 단지
       q.atText = vy ? `${ymLabel(vy)}${(t.qt || {})[vy] ? ` · ${(t.qt || {})[vy]} 입력` : ''}` : '';
       const c = enrich({ it, g, s: q.s ?? null, q });
-      if (!passInv(c)) { hid++; continue; }
+      if (!passInv(c) || !passNote(c)) { hid++; continue; }
       out.push(c);
     }
     return { list: out, hid };
@@ -210,7 +231,7 @@ const OnePan = (() => {
         if (Object.keys(H).length) q = viewQ(H).q;
         else q = opts.vm ? {} : { ...((it.q || {})[g] || {}) };                   // 기록이 없는 카드 (예전 형식)
         const c = enrich({ it, g, s: q.s ?? null, q });
-        if (!passInv(c)) { hid++; continue; }
+        if (!passInv(c) || !passNote(c)) { hid++; continue; }
         out.push(c);
       }
     }
@@ -265,7 +286,7 @@ const OnePan = (() => {
 #tab-onepan .oppager{display:flex;gap:6px;align-items:center;padding:6px;position:sticky;left:0;background:var(--card,#161b22);border-bottom:1px solid var(--line,#30363d)}
 #tab-onepan .oppager select{flex:1;min-width:0}
 #tab-onepan .opmob{display:none}
-@media (max-width:700px){#tab-onepan .opmob{display:inline-flex}#tab-onepan #opFilters,#tab-onepan #opView{display:none}#tab-onepan.fopen #opFilters,#tab-onepan.fopen #opView{display:flex}#tab-onepan .opwrap{max-height:calc(100vh - 170px)}#tab-onepan .opboard thead th{min-width:0;width:45%}#tab-onepan .opboard th.band{min-width:54px;font-size:11px}#tab-onepan .opnote{display:none}#tab-onepan .opbar .fhost{flex-basis:100%;max-width:none}}
+@media (max-width:700px){#tab-onepan .opmob{display:inline-flex}#tab-onepan #opFilters,#tab-onepan #opView{display:none}#tab-onepan .opddm{position:fixed;left:8px;right:8px;top:auto}#tab-onepan.fopen #opFilters,#tab-onepan.fopen #opView{display:flex}#tab-onepan .opwrap{max-height:calc(100vh - 170px)}#tab-onepan .opboard thead th{min-width:0;width:45%}#tab-onepan .opboard th.band{min-width:54px;font-size:11px}#tab-onepan .opnote{display:none}#tab-onepan .opbar .fhost{flex-basis:100%;max-width:none}}
 #opSetDlg .ordlist{max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px}
 #opSetDlg .ordlist div{display:flex;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;cursor:grab;font-size:13px}
 #opSetDlg .ordlist div:hover{background:var(--hover)}#opSetDlg .ordlist div.drag{opacity:.4}#opSetDlg .ordlist div.over{box-shadow:inset 0 2px 0 var(--accent)}
@@ -281,6 +302,31 @@ const OnePan = (() => {
 #opModal table{width:100%;border-collapse:collapse;font-size:13px}#opModal td,#opModal th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 #opModal .up{color:#e5484d;font-weight:700}#opModal .dn{color:#3e8bff;font-weight:700}#opModal .nw{color:#16a34a;font-weight:700}
 #opModal .tg{display:inline-block;font-size:10px;padding:0 4px;border-radius:5px;background:rgba(234,179,8,.18);color:#d97706}
+#tab-onepan .opcard .st{color:#eab308;margin-right:2px}
+#tab-onepan .opcard .tgu{display:inline-block;font-size:10px;padding:0 5px;border-radius:999px;background:rgba(88,166,255,.15);color:var(--accent,#58a6ff);margin-left:3px;vertical-align:1px}
+#tab-onepan .opcard .sg{font-size:10.5px;font-weight:700}#tab-onepan .opcard .sg.up{color:#e5484d}#tab-onepan .opcard .sg.dn{color:#3e8bff}
+#tab-onepan .opcard .rl{display:block;font-size:10.5px;color:var(--sub,#8b949e)}#tab-onepan .opcard .rl b.up{color:#e5484d}#tab-onepan .opcard .rl b.dn{color:#3e8bff}
+#tab-onepan .opcard .mm{display:block;font-size:10.5px;color:var(--sub,#8b949e);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tab-onepan .opdd{position:relative}
+#tab-onepan .opddm{position:absolute;z-index:20;top:100%;left:0;margin-top:4px;background:var(--card,#161b22);border:1px solid var(--line,#30363d);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;min-width:250px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+#tab-onepan .opddm[hidden]{display:none}
+#tab-onepan .opddm button{padding:3px 8px;font-size:12px}
+#tab-onepan .opremind{background:rgba(234,179,8,.12);border:1px solid rgba(234,179,8,.45);border-radius:10px;padding:7px 10px;margin:4px 0 6px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#tab-onepan .opremind[hidden]{display:none}
+#tab-onepan .opremind button{padding:3px 9px;font-size:12px}
+#tab-onepan .opboard thead th[data-code]{cursor:pointer}
+#tab-onepan .opboard th.fold{min-width:34px!important;max-width:40px;writing-mode:vertical-rl;padding:6px 2px;font-size:11px}
+#tab-onepan .opboard td.fold{min-width:34px;max-width:40px;text-align:center;color:var(--sub);font-size:11px;cursor:pointer}
+#tab-onepan .opcapbar,#tab-onepan .opcaptitle{display:none}
+#tab-onepan.capmode .opcapbar{display:block;position:sticky;top:0;z-index:30;text-align:right;margin-bottom:4px}
+#tab-onepan.capmode .opcaptitle{display:inline;font-weight:700;font-size:15px}
+#tab-onepan.capmode .opbar,#tab-onepan.capmode .opnote,#tab-onepan.capmode #opSum,#tab-onepan.capmode .opremind,#tab-onepan.capmode .oppanel{display:none!important}
+#tab-onepan.capmode .opwrap{max-height:none}
+#opModal .opnoteui{display:flex;flex-direction:column;gap:6px;margin:8px 0;padding:8px;border:1px dashed var(--line);border-radius:8px}
+#opModal .opnoteui #opNStar.on{color:#eab308;font-weight:700}
+#opModal .optags{display:flex;flex-wrap:wrap;gap:4px}#opModal .optags button{padding:2px 8px;font-size:12px;border-radius:999px;width:auto}
+#opModal .optags button.on{background:rgba(88,166,255,.18);border-color:var(--accent);color:var(--accent);font-weight:700}
+#opModal .opnoteui textarea{width:100%;font-size:13px;resize:vertical}
 #tab-onepan .oppanel{margin-top:12px;border:1px solid var(--line,#30363d);border-radius:10px;padding:8px 10px;background:var(--card,#161b22)}
 #tab-onepan .oppanel[hidden]{display:none}
 #tab-onepan .oppanel .ph{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
@@ -306,7 +352,9 @@ const OnePan = (() => {
     document.head.appendChild(s);
   }
   function shell() {
-    root.innerHTML = `<div class="ophead"><h2>한판정리</h2><span class="hint" id="opSum"></span></div>
+    root.innerHTML = `<div class="opcapbar"><button type="button" id="opCapEnd" class="primary">✕ 캡처 모드 끝내기</button></div>
+      <div class="ophead"><h2>한판정리</h2><span class="opcaptitle" id="opCapT"></span><span class="hint" id="opSum"></span></div>
+      <div class="opremind" id="opRemind" hidden></div>
       <div class="opbar">
         <span class="fhost"><input type="search" id="opFind" placeholder="🔎 단지 검색해서 넣기 (네이버 단지 이름, 예: 헬리오시티)" autocomplete="off"></span>
         <button type="button" id="opRegion" title="지역을 골라 그 지역 네이버 단지를 조건에 맞게 한꺼번에 넣어요 (호가는 모으지 않아요)">🗺 지역 전체 넣기</button>
@@ -315,6 +363,8 @@ const OnePan = (() => {
         <button type="button" id="opBoardX" title="호가가 채워진 지금 한판을 엑셀로 받아요 (시트 두 장: 한판 · 목록). 내 컴퓨터에만 저장돼요">📥 한판 엑셀</button>
         <input type="file" id="opFile" accept=".xlsx,.json" hidden>
         <button type="button" id="opFTog" class="opmob" title="평형·세대수·연식 필터 열기/닫기">필터 ▾</button>
+        <button type="button" id="opImg" title="표 전체를 그림(PNG)으로 저장해요">🖼 한판 이미지</button>
+        <button type="button" id="opCap" title="버튼·필터를 숨기고 제목과 판만 남겨요 (보고서용 캡처)">📷 캡처 모드</button>
         <button type="button" id="opSet" title="지역 순서 · 억대 칸 · 카드 크기">⚙ 설정</button>
         <span class="hint" id="opUpd"></span>
       </div>
@@ -324,8 +374,22 @@ const OnePan = (() => {
         <label>전용 <input type="number" id="opGmin" min="0" placeholder="㎡~"> ~ <input type="number" id="opGmax" min="0" placeholder="~㎡"></label>
         <label>세대수 <input type="number" id="opHh" min="0" step="50" placeholder="전체"> 이상</label>
         <label>연식 <input type="number" id="opYr" min="1970" max="2035" placeholder="전체"> 년 이후</label>
-        <label><input type="checkbox" id="opRent"> 전세 표시</label>
-        <label title="세 낀 매물까지 포함한 최저 호가가 매매 호가보다 쌀 때 카드 아래에 작게 보여 줘요 (수집 버튼 v3.4 결과부터)"><input type="checkbox" id="opLs"> 세낀 최저</label>
+        <span class="opdd" id="opShowDD"><button type="button" id="opShowB" title="카드에 보일 항목을 켜고 꺼요 (기록은 그대로)">🏷 카드 표시 ▾</button>
+          <span class="opddm" id="opShowM" hidden>
+            <label><input type="checkbox" id="opRent"> 전세</label>
+            <label title="세 낀 매물까지 포함한 최저 호가가 매매 호가보다 쌀 때 (수집 버튼 v3.4 결과부터)"><input type="checkbox" id="opLs"> 세낀 최저</label>
+            <label><input type="checkbox" data-shc="1"> 지난 호가와 비교 (▲▼)</label>
+            <label><input type="checkbox" data-sh="star"> ★ 별표</label>
+            <label><input type="checkbox" data-sh="tag"> 태그</label>
+            <label><input type="checkbox" data-sh="memo"> 📝 메모</label>
+            <label title="비교 달보다 매물 수가 30% 넘게 늘거나 줄면"><input type="checkbox" data-sh="surge"> 🔺🔻 매물 급증·급감</label>
+            <label title="국토부 최근 매매 실거래와 비교 (처음 켤 때 실거래 자료를 불러와요)"><input type="checkbox" data-sh="real"> 실거래 대비 호가 %</label>
+            <label title="전세가율이 높을수록 카드 왼쪽 띠가 진한 초록"><input type="checkbox" data-sh="rateBar"> 전세가율 색 띠</label>
+            <span class="oprow" style="margin:4px 0 0"><button type="button" data-sha="1">모두 켜기</button><button type="button" data-sha="0">모두 끄기</button><button type="button" data-sha="d">기본값</button></span>
+          </span></span>
+        <label><input type="checkbox" id="opStarOnly"> ★만 보기</label>
+        <label>태그 <select id="opTagF"></select></label>
+        <label title="비교 달보다 매물 수가 30% 넘게 늘거나 줄어든 카드만"><input type="checkbox" id="opSurgeOnly"> 매물 급증·급감만</label>
         <label><input type="checkbox" id="opEmpty"> 빈 지역도 보기</label>
         <label title="비교 달(아래 줄에서 고름)의 호가와 비교해 오름·내림을 카드에 표시해요"><input type="checkbox" id="opCmp"> 📊 지난 호가와 비교</label>
         <label id="opCmpOnlyL" hidden><input type="checkbox" id="opCmpOnly"> 바뀐 카드만</label>
@@ -373,6 +437,33 @@ const OnePan = (() => {
     $('opSort').onchange = () => { opts.sort = $('opSort').value; saveOpts(); render(); };
     $('opInv').onchange = () => { const v = $('opInv').value.trim(); opts.invMax = v === '' ? 0 : Math.max(0, +v); saveOpts(); syncFilters(); render(); };
     $('opInvNa').onchange = () => { opts.invNa = $('opInvNa').checked; saveOpts(); render(); };
+    // 🏷 카드 표시
+    $('opShowB').onclick = (e) => { e.stopPropagation(); $('opShowM').hidden = !$('opShowM').hidden; };
+    document.addEventListener('click', (e) => { const mm = document.getElementById('opShowM'); if (mm && !mm.hidden && !e.target.closest('#opShowDD')) mm.hidden = true; });
+    $('opShowM').onchange = (e) => {
+      const k = e.target.dataset.sh;
+      if (k) { opts.show[k] = e.target.checked; if (k === 'real' && e.target.checked) Real.load(); }
+      if (e.target.dataset.shc) opts.cmp = e.target.checked;
+      saveOpts(); syncFilters(); render();
+    };
+    $('opShowM').onclick = (e) => {
+      const b = e.target.closest('button[data-sha]'); if (!b) return;
+      const v = b.dataset.sha, on = v === '1';
+      if (v === 'd') { opts.show = { ...DEF_OPTS.show }; opts.rent = true; opts.ls = true; }
+      else { Object.keys(DEF_OPTS.show).forEach(k => { opts.show[k] = on; }); opts.rent = on; opts.ls = on; opts.cmp = on; }
+      if (opts.show.real) Real.load();
+      saveOpts(); syncFilters(); render();
+    };
+    $('opStarOnly').onchange = () => { opts.f2.star = $('opStarOnly').checked; saveOpts(); render(); };
+    $('opTagF').onchange = () => { opts.f2.tag = $('opTagF').value; saveOpts(); render(); };
+    $('opSurgeOnly').onchange = () => { opts.f2.surge = $('opSurgeOnly').checked; if (opts.f2.surge && !opts.cmp) { opts.cmp = true; } saveOpts(); syncFilters(); render(); };
+    $('opCap').onclick = () => capture(true);
+    $('opCapEnd').onclick = () => capture(false);
+    $('opImg').onclick = imgDlg;
+    $('opRemind').onclick = (e) => {
+      if (e.target.closest('[data-rx]')) exportXls();
+      if (e.target.closest('[data-rclose]')) { opts.remindOff = new Date().toISOString().slice(0, 10); saveOpts(); $('opRemind').hidden = true; }
+    };
     $('opGoFav').onclick = () => G.jump('gv');
     $('opGoCnt').onclick = () => G.jump('rc');
     $('opFavP').onclick = (e) => G.favClick(e);
@@ -388,6 +479,8 @@ const OnePan = (() => {
     $('opWrap').onchange = (e) => { if (e.target.id === 'opPgSel') { mPage = +e.target.value; render(); } };
     $('opWrap').onclick = (e) => {
       const pg = e.target.closest('button[data-pg]'); if (pg) { mPage += +pg.dataset.pg; render(); return; }
+      const th = e.target.closest('thead th[data-code]'); if (th) { colMenu(th.dataset.code); return; }
+      const fc = e.target.closest('td.fold'); if (fc) { colMenu(fc.dataset.code); return; }
       const c = e.target.closest('.opcard'); if (!c) return; if (opts.trk) trkMenu(c.dataset.n, +c.dataset.g); else cardMenu(c.dataset.n, +c.dataset.g); };
     syncFilters();
   }
@@ -418,7 +511,17 @@ const OnePan = (() => {
     $('opCm').value = String(opts.cm);
     $('opAxis').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ax === (opts.axis || 'sale')));
     $('opSort').value = SORTS[opts.sort] ? opts.sort : 'sd';
+    m3sync();
     $('opInv').value = opts.invMax || ''; $('opInvNa').checked = !!opts.invNa; $('opInvNaL').hidden = !(opts.invMax > 0);
+  }
+  function m3sync() {
+    const $ = (id) => document.getElementById(id);
+    $('opShowM').querySelectorAll('input[data-sh]').forEach(x => { x.checked = !!opts.show[x.dataset.sh]; });
+    $('opShowM').querySelector('input[data-shc]').checked = !!opts.cmp;
+    $('opStarOnly').checked = !!opts.f2.star; $('opSurgeOnly').checked = !!opts.f2.surge;
+    const tags = new Set(opts.tagList || []); Object.values(opts.notes || {}).forEach(n => (n.tags || []).forEach(t => tags.add(t)));
+    $('opTagF').innerHTML = `<option value="">전체</option>${[...tags].map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}`;
+    $('opTagF').value = tags.has(opts.f2.tag) ? opts.f2.tag : '';
   }
   /** 기록이 있는 달들 (최근부터) */
   function monthsAll() {
@@ -464,9 +567,17 @@ const OnePan = (() => {
     if (!inv) line = `<span class="p">${c.g}㎡ · ${c.s != null ? `매매 <em>${eok(c.s)}</em>${skTag}${rent}` : `호가 없음${rent}`}${cmp}</span>`;
     else if (c.inv != null) line = `<span class="p">${c.g}㎡ · 투자금 <em>${eok(c.inv)}${c.rAlt ? '*' : ''}</em> · 전세가율 <em>${c.rate}%${c.rAlt ? '*' : ''}</em>${cmp}</span><span class="p2">매매 ${eok(c.s)}${skTag} · 전세 ${rentV}</span>`;
     else line = `<span class="p">${c.g}㎡ · ${c.s != null ? `매매 <em>${eok(c.s)}</em>${skTag} · 전세 호가 없음` : '호가 없음'}${cmp}</span>`;
+    const nt = c.note || {}, sh = opts.show || {};
+    const star = sh.star && nt.star ? '<span class="st" title="별표">★</span>' : '';
+    const tags = sh.tag && (nt.tags || []).length ? nt.tags.map(t => `<span class="tgu">${esc(t)}</span>`).join('') : '';
+    const surge = sh.surge && c.surge != null ? ` <span class="sg ${c.surge > 0 ? 'up' : 'dn'}" title="매물 수 ${esc(q.prev && q.prev.at || '')} ${q.prev && q.prev.sn}개 → ${q.sn}개">${c.surge > 0 ? '🔺' : '🔻'}매물 ${c.surge > 0 ? '+' : ''}${c.surge}%</span>` : '';
+    const rl = sh.real && c.s != null ? Real.of(it, c.g) : null;
+    const real = rl ? `<span class="rl" title="국토부 최근 매매 실거래 ${String(rl.d).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')} · ${rl.floor}층">실거래 ${eok(rl.price)}(${String(rl.d).slice(2, 4)}.${+String(rl.d).slice(4, 6)}) 대비 호가 <b class="${c.s >= rl.price ? 'up' : 'dn'}">${c.s >= rl.price ? '+' : ''}${((c.s / rl.price - 1) * 100).toFixed(1)}%</b></span>` : '';
+    const memo = sh.memo && nt.memo ? `<span class="mm" title="${esc(nt.memo)}">📝 ${esc(String(nt.memo).slice(0, 40))}${String(nt.memo).length > 40 ? '…' : ''}</span>` : '';
+    const bar = sh.rateBar && c.rate != null ? ` style="border-left-color:rgba(48,164,108,${Math.min(1, Math.max(.15, (c.rate - 40) / 40)).toFixed(2)})"` : '';
     const old = !it.trk && !opts.vm && q.at && (Date.now() - new Date(String(q.at).replace(' ', 'T')).getTime()) > 30 * 864e5;
-    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.ym ? ` · ${ymLabel(q.ym)} 기록` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${q.atText ? ` · ${esc(q.atText)}` : ''}${old ? ' (30일 넘은 호가)' : ''}${c.rAlt ? ` · * 전세는 ${ymLabel(q.rAltYm)} 호가로 계산` : ''} · 눌러서 메뉴">` +
-      `<b>${esc(it.nm)}</b>${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>` + line +
+    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}"${bar} data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.ym ? ` · ${ymLabel(q.ym)} 기록` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${q.atText ? ` · ${esc(q.atText)}` : ''}${old ? ' (30일 넘은 호가)' : ''}${c.rAlt ? ` · * 전세는 ${ymLabel(q.rAltYm)} 호가로 계산` : ''} · 눌러서 메뉴">` +
+      `${star}<b>${esc(it.nm)}</b>${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>${tags}` + line.replace(/<\/span>$/, `${surge}</span>`) + real + memo +
       (opts.ls !== false && q.ls != null && (c.s == null || q.ls < c.s) ? `<span class="lx" title="세 낀 매물까지 포함한 최저 호가${q.lsd ? ' · 그 매물 입주가능일: ' + esc(q.lsd) : ''}">세낀 최저 ${eok(q.ls)}${q.lsd ? ` · ${esc(String(q.lsd).replace(/\s*이후.*$/, '').slice(0, 14))}` : ''}</span>` : '') + `</button>`;
   }
   function render() {
@@ -487,6 +598,8 @@ const OnePan = (() => {
     let all = columns();
     if (opts.trk) { const tc = new Set(typeof Tracking !== 'undefined' ? Tracking.all().map(t => t.code) : []); all = [...all, ...[...tc].filter(c => !all.includes(c) && regMap.has(c))].filter(c => tc.has(c)); }   // 시세트래킹에 있는 지역만
     let cols = opts.empty || !used.size ? all : all.filter(c => used.has(c));
+    const hidCols = cols.filter(c => (opts.colHide || []).includes(c));
+    cols = cols.filter(c => !(opts.colHide || []).includes(c));
     // 휴대폰: 지역 2곳씩 넘겨 보기
     lastMobile = isMobile();
     let pager = '';
@@ -497,9 +610,10 @@ const OnePan = (() => {
       void opt;
       cols = cols.slice(mPage * MPER, mPage * MPER + MPER);
     }
-    const td = (code, k) => `<td>${(cell.get(`${code}|${k}`) || []).map(cardHtml).join('')}</td>`;
+    const folded = new Set(opts.colFold || []);
+    const td = (code, k) => { const arr = cell.get(`${code}|${k}`) || []; return folded.has(code) ? `<td class="fold" data-code="${code}" title="접힌 지역 — 눌러서 펴기">${arr.length ? arr.length + '장' : ''}</td>` : `<td>${arr.map(cardHtml).join('')}</td>`; };
     const inv = opts.axis === 'inv';
-    const head = `<tr><th class="band">${inv ? '투자금' : '억대'}</th>${cols.map(c => `<th data-code="${c}">${colName(c)}</th>`).join('')}</tr>`;
+    const head = `<tr><th class="band">${inv ? '투자금' : '억대'}</th>${cols.map(c => `<th data-code="${c}" class="${folded.has(c) ? 'fold' : ''}" title="눌러서 이 지역 열 접기 · 숨기기">${folded.has(c) ? esc(regName(c).replace(/^\S+시\s+/, '')) : colName(c)}</th>`).join('')}</tr>`;
     // 카드가 없는 맨 위·맨 아래 억대 줄은 접음 (단지가 있을 때만)
     let top = 0, bot = bs.length - 1;
     const idx = list.map(c => bandIdx(bs, c.v)).filter(i => i >= 0);
@@ -516,7 +630,12 @@ const OnePan = (() => {
     const nAlt = list.filter(c => c.rAlt).length;
     const cmpTxt = opts.cmp ? ` · ${cmpName()} 대비${inv ? ' 투자금' : ''} 오름 ${cc('up')} · 내림 ${cc('dn')} · 그대로 ${cc('same')}${cc('new') ? ` · 새 호가 ${cc('new')}` : ''}${cmpHid ? ` · 그대로이거나 비교할 호가가 없는 카드 ${cmpHid}장 숨김` : ''}` : '';
     G.draw();
-    document.getElementById('opSum').textContent = `${opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${nAlt && (inv || opts.rent) ? ` · *지난 전세로 계산 ${nAlt}장` : ''}${cmpTxt}`;
+    remind();
+    document.getElementById('opCapT').textContent = `· ${opts.vm ? ymLabel(opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장`;
+    const hc = document.getElementById('opHidCols');
+    document.getElementById('opSum').innerHTML = esc(`${opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳`) + (hidCols.length ? ` · <a href="#" id="opHidCols" title="숨긴 지역 다시 보이기">숨긴 지역 ${hidCols.length}곳 (다시 보이기)</a>` : '') + esc(`${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${nAlt && (inv || opts.rent) ? ` · *지난 전세로 계산 ${nAlt}장` : ''}${cmpTxt}`);
+    void hc;
+    const hl = document.getElementById('opHidCols'); if (hl) hl.onclick = (e) => { e.preventDefault(); opts.colHide = []; saveOpts(); render(); };
   }
 
   /* ── 단지 넣기 · 평형 넣고 빼기 ── */
@@ -563,6 +682,23 @@ const OnePan = (() => {
       U.toast(pick.length ? `${it.nm}: ${pick.map(g => g + '㎡').join(', ')} ${isNew ? '넣었어요' : '로 바꿨어요'}${hidden ? ' — 지금 필터(세대수·연식·평형) 때문에 판에는 안 보여요' : ''}` : `${it.nm}을(를) 뺐어요`);
     };
   }
+  /** 카드 메뉴 안 ★ · 태그 · 메모 */
+  function noteUi(n) {
+    const nt = noteOf(n) || {}, tags = [...new Set([...(opts.tagList || []), ...(nt.tags || [])])];
+    return `<div class="opnoteui"><button type="button" id="opNStar" class="${nt.star ? 'on' : ''}">${nt.star ? '★ 별표 빼기' : '☆ 별표 달기'}</button>
+      <div class="optags">${tags.map(t => `<button type="button" data-tag="${esc(t)}" class="${(nt.tags || []).includes(t) ? 'on' : ''}">#${esc(t)}</button>`).join('')}<button type="button" data-newtag="1" title="새 태그 만들기">＋ 태그</button></div>
+      <textarea id="opNMemo" rows="2" maxlength="200" placeholder="📝 메모 (예: 동 간 거리 좁음, 104동 뷰 좋음)">${esc(nt.memo || '')}</textarea></div>`;
+  }
+  function noteBind(m, n) {
+    const re = () => { render(); const box = m.querySelector('.opnoteui'); if (box) box.outerHTML = noteUi(n); noteBind(m, n); };
+    document.getElementById('opNStar').onclick = () => { setNote(n, { star: !(noteOf(n) || {}).star }); re(); };
+    m.querySelector('.optags').onclick = (e) => {
+      const b = e.target.closest('button[data-tag]');
+      if (b) { const t = b.dataset.tag, cur = new Set((noteOf(n) || {}).tags || []); cur.has(t) ? cur.delete(t) : cur.add(t); setNote(n, { tags: [...cur] }); syncFilters(); re(); return; }
+      if (e.target.closest('button[data-newtag]')) { const t = (prompt('새 태그 이름 (예: 초품아)') || '').trim().replace(/^#/, '').slice(0, 12); if (!t) return; if (!opts.tagList.includes(t)) opts.tagList.push(t); const cur = new Set((noteOf(n) || {}).tags || []); cur.add(t); setNote(n, { tags: [...cur] }); syncFilters(); re(); }
+    };
+    const ta = document.getElementById('opNMemo'); ta.onchange = () => { setNote(n, { memo: ta.value.trim() }); render(); };
+  }
   /** 시세트래킹 보기에서 카드를 눌렀을 때 — 보기만 */
   function trkMenu(n, g) {
     const c = trkCards().list.find(x => x.it.n === n && x.g === g); if (!c) return;
@@ -571,11 +707,13 @@ const OnePan = (() => {
       <p class="hint" style="margin:0">${esc(regName(it.code))} ${esc(it.dn || '')}${it.yr ? ` · ${it.yr}년` : ''}${it.hh ? ` · ${(+it.hh).toLocaleString()}세대` : ''}<br>
       ${q.s != null || q.r != null ? `매매 ${q.s != null ? eok(q.s) : '-'}${q.r != null ? ` · 전세 ${eok(q.r)}` : ''} · ${esc(q.atText || '')}` : '시세트래킹에 적힌 호가가 없어요.'}<br>
       시세트래킹 단지는 여기서 볼 수만 있어요. 호가를 고치려면 시세트래킹 탭에서 해 주세요.</p>
+      ${noteUi(n)}
       <button id="opTGr" class="primary">📈 호가 그래프</button>
       <button id="opTFav">${G.isFav(n, g) ? '➖ 관심 그래프에서 빼기' : '➕ 관심 그래프에 담기'}</button>
       <button id="opTGo">시세트래킹 탭으로 가기</button></div>`;
     m.hidden = false;
     document.getElementById('opTGr').onclick = () => G.cardDlg(n, g);
+    noteBind(m, n);
     document.getElementById('opTFav').onclick = () => { m.hidden = true; G.toggleFav(n, g); };
     document.getElementById('opTGo').onclick = () => { m.hidden = true; const b = document.querySelector('#tabs button[data-tab="tracking"]'); if (b) b.click(); };
   }
@@ -587,6 +725,7 @@ const OnePan = (() => {
     m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>${esc(it.nm)} ${g}㎡</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:0">${esc(regMap.get(it.code) ? regMap.get(it.code)[2] : '')} ${esc(it.dn || '')}${it.yr ? ` · ${it.yr}년` : ''}${it.hh ? ` · ${(+it.hh).toLocaleString()}세대` : ''}<br>
       ${q.s != null ? `매매 ${eok(q.s)}${q.sn != null ? ` (${q.sn}개)` : ''}${q.r != null ? ` · 전세 ${eok(q.r)}` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 10))} 수집` : ''}` : '아직 호가가 없어요.'}</p>${hrows}
+      ${noteUi(n)}
       <button id="opMGr" class="primary">📈 호가 그래프</button>
       <button id="opMFav">${G.isFav(n, g) ? '➖ 관심 그래프에서 빼기' : '➕ 관심 그래프에 담기'}</button>
       <button id="opMPs">평형 넣기/빼기</button>
@@ -596,6 +735,7 @@ const OnePan = (() => {
     m.hidden = false;
     document.getElementById('opMPs').onclick = () => pickPyeong(it, false);
     document.getElementById('opMGr').onclick = () => G.cardDlg(n, g);
+    noteBind(m, n);
     document.getElementById('opMFav').onclick = () => { m.hidden = true; G.toggleFav(n, g); };
     document.getElementById('opMNv').onclick = () => { window.open(nvLink(it.n), '_blank', 'noopener'); };
     document.getElementById('opMDelG').onclick = () => {
@@ -625,7 +765,7 @@ const OnePan = (() => {
       return list;
     }
     const keep = opts;                                // 필터를 잠깐 끄고 모든 카드
-    opts = { ...opts, f: { ...DEF_OPTS.f, hh: 0, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, cmpOnly: false, invMax: 0 };
+    opts = { ...opts, f: { ...DEF_OPTS.f, hh: 0, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, cmpOnly: false, invMax: 0, f2: { star: false, tag: '', surge: false } };
     try { const bs = bands(), list = cards().list; list.forEach(c => { c.cmp = cmpOf(c, bs); }); return list; }
     finally { opts = keep; }
   }
@@ -714,6 +854,9 @@ const OnePan = (() => {
         : `${c.it.nm} ${c.g}㎡ ${c.s != null ? eok(c.s) : '호가 없음'}${q.sk ? ' 세낀' : ''}`;
       if (!inv && opts.rent && rr) t += ` / 전세 ${rr}`;
       if (opts.ls !== false && lsOk(c)) t += ` (세낀 최저 ${eok(q.ls)})`;
+      const nt = c.note || {};
+      if (opts.show.star && nt.star) t = '★ ' + t;
+      if (opts.show.tag && (nt.tags || []).length) t += ' ' + nt.tags.map(x => '#' + x).join(' ');
       if (opts.cmp) { const x = cmpTxt(c); if (x && x !== '그대로') t += ` ${x}`; }
       return t;
     };
@@ -743,13 +886,15 @@ const OnePan = (() => {
     ws1['!cols'] = [{ wch: 11 }, ...cols.map((_, j) => ({ wch: Math.min(48, Math.max(12, ...A.slice(1).map(r => String(r[j + 1] || '').length * 1.6))) }))];
     // 시트 ② 목록: 카드 한 장 = 한 줄 (금액은 만원 숫자)
     const head = ['지역', '단지명', '동', '종류', '연식', '세대수', '전용㎡', '매매(만원)', '매매 개수', '전세(만원)', '전세 개수', '투자금(만원)', '전세가율(%)', '투자금 계산 방법', '세낀', '세낀 최저(만원)', '세낀 입주', inv ? '투자금 칸' : '억대 칸',
-      '기록 달', inv ? '비교 달 투자금(만원)' : '비교 달 매매(만원)', '변동(만원)', '비교', '비교 달', '수집일', '네이버번호'];
+      '기록 달', inv ? '비교 달 투자금(만원)' : '비교 달 매매(만원)', '변동(만원)', '비교', '비교 달', '매물 증감(%)', '최근 실거래(만원)', '실거래일', '실거래 대비 호가(%)', '별표', '태그', '메모', '수집일', '네이버번호'];
     const B = [head, ...sorted.map(c => {
       const it = c.it, q = c.q || {}, pv = q.prev || {};
+      const rl = Real.of(it, c.g), nt = c.note || {};
       const how = c.inv == null ? (c.s == null ? '' : '계산 불가 (전세 없음)') : c.rAlt ? `${ymLabel(q.rAltYm)} 전세 사용` : '이번 달';
       return [sgg(it.code), it.nm, it.dn || '', KIND[it.kind] || (it.trk ? '' : '아파트'), it.yr || '', it.hh || '', c.g,
         c.s ?? '', q.sn ?? '', c.rr ?? '', q.r != null ? (q.rn ?? '') : '', c.inv ?? '', c.rate ?? '', how, q.sk ? '세낀' : '', lsOk(c) ? q.ls : '', lsOk(c) ? (q.lsd || '') : '', bandLab(c),
-        q.ym ? ymLabel(q.ym) : '', c.cmp && c.cmp.pv != null ? c.cmp.pv : '', c.cmp && c.cmp.d != null ? c.cmp.d : '', cmpTxt(c), pv.at ? String(pv.at).slice(0, 16) : '', it.trk ? (q.atText || '') : (q.at ? String(q.at).slice(0, 16) : ''), it.trk ? '' : (it.n ?? '')];
+        q.ym ? ymLabel(q.ym) : '', c.cmp && c.cmp.pv != null ? c.cmp.pv : '', c.cmp && c.cmp.d != null ? c.cmp.d : '', cmpTxt(c), pv.at ? String(pv.at).slice(0, 16) : '',
+        c.surge ?? '', rl ? rl.price : '', rl ? String(rl.d).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') : '', rl && c.s != null ? Math.round((c.s / rl.price - 1) * 1000) / 10 : '', nt.star ? '★' : '', (nt.tags || []).join(', '), nt.memo || '', it.trk ? (q.atText || '') : (q.at ? String(q.at).slice(0, 16) : ''), it.trk ? '' : (it.n ?? '')];
     })];
     const ws2 = XLSX.utils.aoa_to_sheet(B);
     ws2['!cols'] = head.map((h, i) => ({ wch: Math.min(30, Math.max(String(h).length * 2 + 1, ...B.slice(1, 300).map(r => String(r[i] ?? '').length * 1.4)) + 1) }));
@@ -1094,6 +1239,153 @@ const OnePan = (() => {
     };
   }
 
+  /* ═════════ 3단계: 편의 기능 ═════════ */
+  /** 수집 알림: 마지막 호가 올린 지 30일이 지나면 */
+  function remind() {
+    const el = document.getElementById('opRemind'); if (!el) return;
+    const last = (opts.log || [])[0], today = new Date().toISOString().slice(0, 10);
+    const days = last ? Math.floor((Date.now() - new Date(String(last.at).replace(' ', 'T')).getTime()) / 864e5) : null;
+    const show = !opts.trk && days != null && days >= 30 && opts.remindOff !== today && Object.keys(items).length;
+    el.hidden = !show; if (!show) return;
+    el.innerHTML = `🔔 마지막 호가 수집이 <b>${days}일 전</b>이에요 (${esc(String(last.at).slice(0, 10))}). 이번 달 호가를 모을 때예요.
+      <button type="button" data-rx="1">⬇ ① 수집용 엑셀 받기</button><button type="button" data-rclose="1">오늘은 닫기</button>`;
+  }
+  /** 📷 캡처 모드 */
+  function capture(on) {
+    root.classList.toggle('capmode', on);
+    if (on) { window.scrollTo({ top: root.getBoundingClientRect().top + window.scrollY - 70 }); U.toast('캡처 모드: 버튼·필터를 숨겼어요. 표 전체가 필요하면 🖼 한판 이미지를 쓰세요.'); }
+  }
+  /** 지역 열 메뉴: 접기 · 숨기기 */
+  function colMenu(code) {
+    const m = modal(), fold = (opts.colFold || []).includes(code);
+    m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>${esc(regName(code))} 열</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:0">접으면 좁은 열에 카드 수만 보여요. 숨기면 판에서 빠지고, 위 요약 줄의 "숨긴 지역 (다시 보이기)"로 되돌려요. (단지·기록은 그대로)</p>
+      <button class="primary" id="opCF">${fold ? '펴기' : '접기'}</button><button id="opCH">숨기기</button>
+      <button id="opCFA">${(opts.colFold || []).length ? '모든 열 펴기' : '이 열만 빼고 모두 접기'}</button></div>`;
+    m.hidden = false;
+    document.getElementById('opCF').onclick = () => { opts.colFold = fold ? opts.colFold.filter(c => c !== code) : [...(opts.colFold || []), code]; saveOpts(); m.hidden = true; render(); };
+    document.getElementById('opCH').onclick = () => { opts.colHide = [...new Set([...(opts.colHide || []), code])]; saveOpts(); m.hidden = true; render(); };
+    document.getElementById('opCFA').onclick = () => { opts.colFold = (opts.colFold || []).length ? [] : columns().filter(c => c !== code); saveOpts(); m.hidden = true; render(); };
+  }
+  /** 실거래 대비 호가: 국토부 최근 매매 실거래 (직거래 제외 · 최근 2년) — 지역마다 한 번 불러와 기억 */
+  const Real = (() => {
+    const byCode = new Map(), busy = new Set();
+    let pending = null;
+    function of(it, g) { const m = byCode.get(it.code); return m && it.key ? m.get(`${it.key}#${g}`) || null : null; }
+    async function load() {
+      if (typeof Data === 'undefined' || !Data.loadYears) return;
+      const codes = [...new Set((opts.trk && typeof Tracking !== 'undefined' ? Tracking.all() : Object.values(items)).map(it => it.code))].filter(c => c && !byCode.has(c) && !busy.has(c));
+      if (!codes.length) return;
+      const y = new Date().getFullYear();
+      U.toast(`실거래 자료를 불러오는 중… (${codes.length}개 지역)`);
+      for (const code of codes) {
+        busy.add(code);
+        try {
+          const data = await Data.loadYears(code, y - 1, y), mm = new Map();
+          Data.eachTrade(data.sale || {}, null, (key, t) => { if (t.direct) return; const k = `${key}#${t.g}`, o = mm.get(k); if (!o || t.d > o.d) mm.set(k, t); });
+          byCode.set(code, mm);
+        } catch (e) { console.warn('[onepan] 실거래', code, e); byCode.set(code, new Map()); }
+        busy.delete(code);
+        clearTimeout(pending); pending = setTimeout(() => { if (opts.show.real) render(); }, 300);
+      }
+    }
+    return { of, load };
+  })();
+
+  /* ── 🖼 한판 이미지 저장 (표 전체를 그림으로 — 직접 그려요) ── */
+  function imgDlg() {
+    const m = modal(), b = opts.bx || {};
+    m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>🖼 한판 이미지 저장</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:0">지금 화면의 판(필터·세로 기준·카드 표시 그대로)을 스크롤 없이 <b>그림 한 장</b>으로 만들어요. 너무 길면 여러 장으로 나눠요.</p>
+      <div class="oprow"><b style="font-size:13px">범위</b><label><input type="radio" name="opIr" value="all" checked> 보이는 카드 전체</label>
+        <label><input type="radio" name="opIr" value="pr"> ${opts.axis === 'inv' ? '투자금' : '가격대'} <input type="number" id="opIlo2" style="width:56px" step="0.5" value="${b.lo ?? ''}">~<input type="number" id="opIhi2" style="width:56px" step="0.5" value="${b.hi ?? ''}">억</label></div>
+      <div class="oprow"><b style="font-size:13px">지역</b>${[['all', '전체'], ['11', '서울만'], ['41', '경기만']].map(([v, t], i) => `<label><input type="radio" name="opIg" value="${v}" ${i ? '' : 'checked'}> ${t}</label>`).join('')}</div>
+      <div class="oprow"><b style="font-size:13px">크기</b><label><input type="radio" name="opIs" value="1"> 보통</label><label><input type="radio" name="opIs" value="2" checked> 크게 (글씨 선명)</label>
+        <label><input type="checkbox" id="opIt" checked> 맨 위에 제목 넣기</label></div>
+      <p class="hint" id="opIinfo" style="margin:6px 0"></p>
+      <button class="primary" id="opIgo">🖼 이미지 받기</button></div>`;
+    m.hidden = false;
+    const $ = (id) => document.getElementById(id), val = (n) => (m.querySelector(`input[name="${n}"]:checked`) || {}).value;
+    const plan = () => {
+      const bs = bands(); let list = boardCards(false);
+      if (val('opIr') === 'pr') { const lo = $('opIlo2').value.trim(), hi = $('opIhi2').value.trim(); list = list.filter(c => c.v != null && (lo === '' || c.v / 10000 >= +lo) && (hi === '' || c.v / 10000 < +hi)); }
+      const g = val('opIg'); if (g !== 'all') list = list.filter(c => String(c.it.code).startsWith(g));
+      return { bs, list };
+    };
+    const info = () => { const { list } = plan(); $('opIinfo').textContent = `카드 ${list.length}장 · 지역 ${new Set(list.map(c => c.it.code)).size}곳`; };
+    m.onchange = info; m.oninput = info; info();
+    $('opIgo').onclick = () => { const { bs, list } = plan(); if (!list.length) return U.toast('그릴 카드가 없어요.'); m.hidden = true; drawImage(list, bs, +val('opIs') || 2, $('opIt').checked); };
+  }
+  function drawImage(list, bs, scale, withTitle) {
+    const inv = opts.axis === 'inv', cs = getComputedStyle(document.documentElement), cv = (n, d) => cs.getPropertyValue(n).trim() || d;
+    const COL = { bg: cv('--card', '#161b22'), card: cv('--panel2', '#1c2128'), line: cv('--line', '#30363d'), text: cv('--text', '#e6edf3'), sub: cv('--sub', '#8b949e'), acc: cv('--accent', '#58a6ff') };
+    const cols0 = columns().filter(c => !(opts.colHide || []).includes(c)), used = new Set(list.map(c => c.it.code));
+    const cols = cols0.filter(c => used.has(c)).concat([...used].filter(c => !cols0.includes(c)));
+    const rowKeys = [], idx = list.map(c => bandIdx(bs, c.v)).filter(i => i >= 0);
+    if (idx.length) for (let i = Math.min(...idx); i <= Math.max(...idx); i++) rowKeys.push(i);
+    if (inv && list.some(c => rowOf(bs, c) === 'nor')) rowKeys.push('nor');
+    if (list.some(c => rowOf(bs, c) === 'none')) rowKeys.push('none');
+    const cellOf = new Map(); for (const c of list) { const k = `${c.it.code}|${rowOf(bs, c)}`; if (!cellOf.has(k)) cellOf.set(k, []); cellOf.get(k).push(c); }
+    for (const a of cellOf.values()) sortCards(a);
+    const linesOf = (c) => {
+      const q = c.q || {}, nt = c.note || {}, sh = opts.show || {}, L = [];
+      L.push({ t: `${sh.star && nt.star ? '★ ' : ''}${c.it.nm}${c.it.yr ? `  ’${String(c.it.yr).slice(2)}` : ''}${c.it.hh ? ` · ${(+c.it.hh).toLocaleString()}세대` : ''}`, b: 1 });
+      const ch = opts.cmp && c.cmp && (c.cmp.kind === 'up' || c.cmp.kind === 'dn') ? ` ${c.cmp.kind === 'up' ? '▲' : '▼'}${eokD(c.cmp.d).replace(/^[+−]/, '')}` : '';
+      if (inv && c.inv != null) { L.push({ t: `${c.g}㎡ · 투자금 ${eok(c.inv)}${c.rAlt ? '*' : ''} · ${c.rate}%${ch}`, b: 1, k: c.cmp && c.cmp.kind }); L.push({ t: `매매 ${eok(c.s)} · 전세 ${eok(c.rr)}${c.rAlt ? `(${q.rAltYm % 100}월)` : ''}`, s: 1 }); }
+      else L.push({ t: `${c.g}㎡ · ${c.s != null ? `매매 ${eok(c.s)}${q.sk ? ' 세낀' : ''}` : '호가 없음'}${opts.rent && c.rr != null ? ` · 전세 ${eok(c.rr)}${c.rAlt ? `(${q.rAltYm % 100}월)` : ''}` : ''}${ch}`, k: c.cmp && c.cmp.kind });
+      if (opts.ls !== false && q.ls != null && (c.s == null || q.ls < c.s)) L.push({ t: `세낀 최저 ${eok(q.ls)}`, s: 1, o: 1 });
+      if (sh.surge && c.surge != null) L.push({ t: `매물 ${c.surge > 0 ? '+' : ''}${c.surge}%`, s: 1 });
+      if (sh.tag && (nt.tags || []).length) L.push({ t: nt.tags.map(t => '#' + t).join(' '), s: 1, o: 1 });
+      if (sh.memo && nt.memo) L.push({ t: '📝 ' + String(nt.memo).slice(0, 26), s: 1 });
+      return L;
+    };
+    const W0 = 90, CW = 270, LH = 15, PAD = 5, GAP = 4;
+    const cardH = (c) => linesOf(c).length * LH + PAD * 2;
+    const rowH = rowKeys.map(k => Math.max(30, ...cols.map(code => (cellOf.get(`${code}|${k}`) || []).reduce((a, c) => a + cardH(c) + GAP, 8))));
+    const TH = withTitle ? 40 : 0, HH = 30, width = W0 + cols.length * CW;
+    const labOf = (k) => (k === 'none' ? '호가 없음' : k === 'nor' ? '전세 호가 없음' : bs[k].label);
+    // 높이가 너무 크면 여러 장으로
+    const MAXH = Math.floor(15000 / scale), pages = []; let cur = [], h = TH + HH;
+    rowKeys.forEach((k, i) => { if (cur.length && h + rowH[i] > MAXH) { pages.push(cur); cur = []; h = TH + HH; } cur.push(i); h += rowH[i]; });
+    if (cur.length) pages.push(cur);
+    const font = (px, bold) => `${bold ? '700 ' : ''}${px}px Pretendard, 'Noto Sans KR', system-ui, sans-serif`;
+    const fit = (x, t, w) => { if (x.measureText(t).width <= w) return t; while (t.length > 1 && x.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…'; };
+    const d = new Date(), ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    pages.forEach((rows, pi) => {
+      const H = TH + HH + rows.reduce((a, i) => a + rowH[i], 0) + 2;
+      const cvs = document.createElement('canvas'); cvs.width = width * scale; cvs.height = H * scale;
+      const x = cvs.getContext('2d'); x.scale(scale, scale);
+      x.fillStyle = COL.bg; x.fillRect(0, 0, width, H); x.textBaseline = 'middle';
+      if (withTitle) { x.fillStyle = COL.text; x.font = font(16, 1); x.fillText(`한판정리 · ${opts.vm ? ymLabel(opts.vm) : '최신'} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장${pages.length > 1 ? ` (${pi + 1}/${pages.length})` : ''}`, 10, 20); }
+      let y = TH;
+      x.strokeStyle = COL.line; x.lineWidth = 1;
+      x.fillStyle = COL.sub; x.font = font(12, 1); x.textAlign = 'right'; x.fillText(inv ? '투자금' : '억대', W0 - 8, y + HH / 2);
+      x.textAlign = 'center'; x.fillStyle = COL.text;
+      cols.forEach((code, j) => { x.fillText(fit(x, regName(code), CW - 10), W0 + j * CW + CW / 2, y + HH / 2); x.beginPath(); x.moveTo(W0 + j * CW, y); x.lineTo(W0 + j * CW, H); x.stroke(); });
+      y += HH; x.beginPath(); x.moveTo(0, y); x.lineTo(width, y); x.stroke();
+      for (const i of rows) {
+        const k = rowKeys[i], rh = rowH[i];
+        if (k === 'none' || k === 'nor') { x.fillStyle = 'rgba(139,148,158,.08)'; x.fillRect(0, y, width, rh); }
+        x.textAlign = 'right'; x.fillStyle = COL.text; x.font = font(12, 1); x.fillText(labOf(k), W0 - 8, y + 14);
+        cols.forEach((code, j) => {
+          let cy = y + 4; const cx = W0 + j * CW + 4;
+          for (const c of cellOf.get(`${code}|${k}`) || []) {
+            const L = linesOf(c), ch = L.length * LH + PAD * 2;
+            x.fillStyle = COL.card; x.fillRect(cx, cy, CW - 8, ch);
+            x.fillStyle = opts.show.rateBar && c.rate != null ? `rgba(48,164,108,${Math.min(1, Math.max(.15, (c.rate - 40) / 40)).toFixed(2)})` : c.s == null ? COL.sub : COL.acc; x.fillRect(cx, cy, 3, ch);
+            x.textAlign = 'left';
+            L.forEach((l, li) => { x.font = font(l.s ? 10.5 : 11.5, l.b); x.fillStyle = l.o ? '#d97706' : l.s ? COL.sub : COL.text; x.fillText(fit(x, l.t, CW - 20), cx + 9, cy + PAD + LH * li + LH / 2); });
+            cy += ch + GAP;
+          }
+        });
+        y += rh; x.beginPath(); x.moveTo(0, y); x.lineTo(width, y); x.stroke();
+      }
+      const a = document.createElement('a'); a.href = cvs.toDataURL('image/png');
+      a.download = `한판정리_${inv ? '투자금기준_' : ''}${ymd}${pages.length > 1 ? '_' + (pi + 1) : ''}.png`; document.body.appendChild(a); a.click(); a.remove();
+    });
+    U.toast(`한판 이미지를 ${pages.length}장 받았어요 (카드 ${list.length}장)`);
+  }
+
   /* ═════════ 그래프 (표 아래): 단지 호가 그래프 · 관심 단지 겹쳐 보기 · 지역별 매물 개수 ═════════ */
   const G = (() => {
     const PAL = ['#e5484d', '#3e8bff', '#30a46c', '#f5a524', '#a855f7', '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#64748b', '#14b8a6', '#eab308'];
@@ -1293,6 +1585,7 @@ const OnePan = (() => {
       try { regMap = await Kit.regions(); } catch (e) { console.warn('[onepan] 지역 목록', e); }
       shell();
     }
+    if (opts.show && opts.show.real) Real.load();
     render();
   }
   /** 다른 기기·백업에서 값이 바뀌었을 때 */
