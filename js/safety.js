@@ -20,7 +20,7 @@ const Safety = (() => {
   const NAMES = {
     'apt.tracking.v1': ['시세트래킹 단지', '개'], 'apt.folders.v1': ['트래킹 폴더', '개'], 'apt.survey.v1': ['전수조사 값', '개'], 'apt.trkPins.v1': ['고정한 폴더', '개'],
     'apt.land.v1': ['랜드마크 단지', '개'], 'apt.landMonths.v1': ['랜드마크 시세 달', '개'], 'apt.landboard.v1': ['랜드마크 판 설정', '개'],
-    'apt.yard.v1': ['1등뽑기 기록', '개'], 'apt.yardSurveys.v1': ['1등뽑기 조사', '개'], 'apt.yardPicks.v1': ['1등뽑기 선택', '개'], 'apt.yardmap.v1': ['앞마당 지역 판', '개'], 'apt.onepan.v1': ['한판정리 단지', '개'],
+    'apt.yard.v1': ['1등뽑기 기록', '개'], 'apt.yardSurveys.v1': ['1등뽑기 조사', '개'], 'apt.yardPicks.v1': ['1등뽑기 선택', '개'], 'apt.yardmap.v1': ['앞마당 지역 판', '개'], 'apt.onepan.v1': ['한판정리 단지', '개'], 'apt.smap.v1': ['시세지도 호가 단지', '개'],
     'apt.onepage.v1': ['원페이지 글', '개'], 'apt.cmp2.v1': ['비교 탭 기록', '개'], 'apt.labelEdits.v1': ['라벨 고친 이름', '개'], 'apt.labelPresets.v1': ['라벨 프리셋', '개'], 'apt.olFix.v1': ['단지 경계 고친 필지', '개'],
     'apt.grouping.v1': ['시세그룹핑 표', '개'], 'apt.loc.v1': ['입지 메모', '개'], 'apt.imjang.v1': ['임장 기록', '개'], 'apt.my.v1': ['내 분석', '개'], 'apt.eval.v1': ['비교평가 기록', '개'], 'apt.evalTables.v1': ['비교평가 표', '개'],
     'apt.alias.v1': ['단지 별칭', '개'], 'apt.pins.v1': ['고정 핀', '개'], 'apt.surveyMeta.v1': ['조사 이름·메모', '개'], 'apt.imjangMap.v1': ['임장지도 설정·선', '개'], 'apt.homePresets.v1': ['홈 프리셋', '개'], 'apt.naverLink.v1': ['네이버 연결 직접 정한 것', '개'],
