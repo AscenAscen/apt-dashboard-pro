@@ -47,7 +47,7 @@ const LabelKit = (() => {
     supply: { name: '공급', kind: 'sup', edit: 1 },
     infra: { name: '입지 분석', kind: 'poi' },
     migration: { name: '인구이동', kind: 'bubble' },
-    map: { name: '시세지도', kind: 'ext' },
+    map: { name: '트래킹지도', kind: 'ext' },
     land: { name: '랜드마크', kind: 'ext' },
   };
   const DEF = { ds: 'tag', it: ['yr', 'hh'], cm: 'age', oc: '#2563eb', s: 1, f: 13, ff: 'pretendard', zm: 1, du: 300, lg: 1, mv: 'now' };   // mv: 라벨 옮기는 방법 — now 바로 끌기 · hold 꾹 눌러 끌기 · off 끄기

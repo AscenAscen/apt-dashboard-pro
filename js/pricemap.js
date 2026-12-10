@@ -422,7 +422,7 @@ const PriceMap = (() => {
     $('pmPop').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('#ppS, #ppR')) $('pmPop').querySelector('[data-pp="save"]')?.click(); });
     document.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || document.querySelector('.ml-capturing')) return; if (!$('pmPop').hidden) closePop(); else if (!$('pmDrawer').hidden) drawer(false); });
     // 저장함: 라벨 위치·모양·메모 라벨·표시 설정을 통째로 (예: "2026-11 평촌 지도")
-    Saves.register('map', { name: '시세지도', hint: '라벨 위치·크기·글씨체·모양, 직접 추가한 메모 라벨, 표시 설정(폴더·권역·기준 달)을 저장합니다. 달마다 한 번씩 저장해 두면 그때의 지도를 다시 볼 수 있습니다.',
+    Saves.register('map', { name: '트래킹지도', hint: '라벨 위치·크기·글씨체·모양, 직접 추가한 메모 라벨, 표시 설정(폴더·권역·기준 달)을 저장합니다. 달마다 한 번씩 저장해 두면 그때의 지도를 다시 볼 수 있습니다.',
       note: () => `${$('pmZone').value ? $('pmZone').value + ' · ' : ''}${$('pmFolder').value || '전체'} · ${$('pmMonth').selectedOptions[0]?.text || '최신 호가'} ${$('pmCount').textContent}`,
       get: () => { const all = Store.get('apt.mapLabel.v1', {}), mine = {}; Object.keys(all).filter(k => k.startsWith('map:')).forEach(k => { mine[k] = all[k]; });
         return { opts: Store.get(SKEY, {}), labels: mine, user: Store.get(UKEY, []), size: Store.get(SIZE, {}), hid: Store.get(HKEY, []) }; },

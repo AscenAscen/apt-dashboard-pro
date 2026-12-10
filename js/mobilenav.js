@@ -26,12 +26,12 @@ const MobileNav = (() => {
   const GROUPS = [
     ['시세 · 단지', ['start', 'yardmap', 'yard', 'tracking', 'onepan', 'alerts', 'land', 'survey', 'grouping']],
     ['비교 · 분석', ['onepage', 'cmp2', 'compare', 'eval', 'infra', 'my', 'invest']],
-    ['지도 · 현장', ['imjangmap', 'imjang', 'cxmap', 'map', 'supplymap', 'sat', 'v3d']],
+    ['지도 · 현장', ['smap', 'imjangmap', 'imjang', 'cxmap', 'map', 'supplymap', 'sat', 'v3d']],
     ['시장 · 통계', ['home', 'search', 'trends', 'supply', 'migration', 'market', 'count']],
     ['설정', ['guide']],
   ];
-  const ICON = { start: '🏠', yardmap: '🌱', onepan: '🧮', yard: '🏆', tracking: '📈', alerts: '🔔', land: '🏙', onepage: '📄', cmp2: '⚖️', survey: '📋', cxmap: '🗺', map: '💰', supplymap: '🏗', v3d: '🧊', sat: '🛰', count: '🔢', imjang: '📝', imjangmap: '📍', home: '🕒', search: '🔍', compare: '🆚', eval: '✅', infra: '🧭', grouping: '🗂', trends: '📊', supply: '🧱', migration: '🚚', invest: '💵', market: '📡', my: '👤', guide: '⚙️' };
-  const SHORT = { tracking: '트래킹', yardmap: '앞마당', onepan: '한판', land: '랜드마크', imjangmap: '임장지도', imjang: '임장', search: '실거래', compare: '단지비교', eval: '비교평가', infra: '입지분석', cmp2: '비교', start: '홈', map: '시세지도', cxmap: '단지지도', supplymap: '공급지도', yard: '1등뽑기', onepage: '원페이지', survey: '전수조사', grouping: '그룹핑', home: '최근거래', trends: '지역동향', migration: '인구이동', market: '시장신호', invest: '투자금', my: '내분석', guide: '설정', alerts: '알림', sat: '위성', v3d: '3D', count: '단지수', supply: '공급' };
+  const ICON = { start: '🏠', yardmap: '🌱', onepan: '🧮', smap: '💹', yard: '🏆', tracking: '📈', alerts: '🔔', land: '🏙', onepage: '📄', cmp2: '⚖️', survey: '📋', cxmap: '🗺', map: '💰', supplymap: '🏗', v3d: '🧊', sat: '🛰', count: '🔢', imjang: '📝', imjangmap: '📍', home: '🕒', search: '🔍', compare: '🆚', eval: '✅', infra: '🧭', grouping: '🗂', trends: '📊', supply: '🧱', migration: '🚚', invest: '💵', market: '📡', my: '👤', guide: '⚙️' };
+  const SHORT = { tracking: '트래킹', yardmap: '앞마당', onepan: '한판', land: '랜드마크', imjangmap: '임장지도', imjang: '임장', search: '실거래', compare: '단지비교', eval: '비교평가', infra: '입지분석', cmp2: '비교', start: '홈', map: '트래킹지도', smap: '시세지도', cxmap: '단지지도', supplymap: '공급지도', yard: '1등뽑기', onepage: '원페이지', survey: '전수조사', grouping: '그룹핑', home: '최근거래', trends: '지역동향', migration: '인구이동', market: '시장신호', invest: '투자금', my: '내분석', guide: '설정', alerts: '알림', sat: '위성', v3d: '3D', count: '단지수', supply: '공급' };
 
   let st = null, view = 'menu', q = '', inited = false;
   const nav = () => $('tabs');

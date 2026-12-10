@@ -92,7 +92,7 @@ const AtlasUI = (() => {
 
   /* ───────────── 하단 둥근 메뉴 ───────────── */
   /* 아래 메뉴 4칸 (가운데 ＋ 는 고정) — 칸마다 어떤 탭이든 넣을 수 있음 (☰ → 홈 화면 꾸미기, 또는 메뉴에서 탭을 길게 누르기) */
-  const ICON_OF = { today: 'home', start: 'pin', tracking: 'star', survey: 'clip', alerts: 'bell', land: 'building', yard: 'building', yardmap: 'pin', onepan: 'bars', imjangmap: 'pin', cxmap: 'pin', map: 'pin', supplymap: 'pin', infra: 'pin',
+  const ICON_OF = { today: 'home', start: 'pin', tracking: 'star', survey: 'clip', alerts: 'bell', land: 'building', yard: 'building', yardmap: 'pin', onepan: 'bars', smap: 'pin', imjangmap: 'pin', cxmap: 'pin', map: 'pin', supplymap: 'pin', infra: 'pin',
     imjang: 'clip', onepage: 'clip', eval: 'clip', cmp2: 'bars', compare: 'bars', trends: 'bars', market: 'bars', invest: 'bars', supply: 'building', count: 'bars', guide: 'gear', search: 'search', my: 'star' };
   const iconOf = (id) => ICON_OF[id] || 'grid';
   const slotId = (i) => { const nm = tabNames(), id = st.nav[i]; return id === 'today' || nm.has(id) ? id : DEF_NAV[i]; };
@@ -230,7 +230,7 @@ const AtlasUI = (() => {
   const GROUPS = [
     ['시세 · 단지', ['today', 'start', 'yardmap', 'yard', 'tracking', 'onepan', 'alerts', 'land', 'survey', 'grouping']],
     ['비교 · 분석', ['onepage', 'cmp2', 'compare', 'eval', 'infra', 'my', 'invest']],
-    ['지도 · 현장', ['imjangmap', 'imjang', 'cxmap', 'map', 'supplymap', 'sat', 'v3d']],
+    ['지도 · 현장', ['smap', 'imjangmap', 'imjang', 'cxmap', 'map', 'supplymap', 'sat', 'v3d']],
     ['시장 · 통계', ['home', 'search', 'trends', 'supply', 'migration', 'market', 'count']],
     ['설정', ['guide']],
   ];

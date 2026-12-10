@@ -17,11 +17,11 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <script>
   /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
-  var BUILD = '38dec53c';
+  var BUILD = 'e17aa490';
   var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css', 'css/mobilenav.css', 'css/atlasui.css'];
   var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
   function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
-  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=38dec53c' + BUILD + '" onerror="cssRaw()">');
+  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=e17aa490' + BUILD + '" onerror="cssRaw()">');
 </script>
 </head>
 <body>
@@ -34,13 +34,14 @@
     <button data-tab="yard">1등뽑기</button>
     <button data-tab="tracking">시세트래킹 <span class="badge" id="trackCount">0</span></button>
     <button data-tab="onepan">한판정리</button>
+    <button data-tab="smap">시세지도</button>
     <button data-tab="alerts">🔔 알림</button>
     <button data-tab="land">랜드마크</button>
     <button data-tab="onepage">원페이지</button>
     <button data-tab="cmp2">비교</button>
     <button data-tab="survey">전수조사</button>
     <button data-tab="cxmap" data-more>단지 지도</button>
-    <button data-tab="map" data-more>시세지도</button>
+    <button data-tab="map" data-more>트래킹지도</button>
     <button data-tab="supplymap" data-more>공급지도</button>
     <button data-tab="v3d" data-more>3D</button>
     <button data-tab="sat" data-more>위성지도</button>
@@ -203,7 +204,7 @@
       <span class="grow"></span>
       <label class="inline">담을 폴더 <select id="hmFolder"></select></label>
       <button id="hmAddSel" class="mini">선택 단지 담기</button>
-      <button id="hmMapSel" class="mini">시세지도에서 보기</button>
+      <button id="hmMapSel" class="mini">트래킹지도에서 보기</button>
       <button id="hmExcel" class="mini">엑셀</button>
     </div>
     <div id="hmCfBar" class="cfbar"></div>
@@ -455,6 +456,7 @@
 
 <!-- ═══════════════ 한판정리 (지역 × 억대 판) — 화면은 js/onepan.js 가 만듭니다 ═══════════════ -->
 <main id="tab-onepan" class="tab" hidden></main>
+<main id="tab-smap" class="tab" hidden></main>
 <!-- ═══════════════ 임장지도 (현장용 지도: 단지·학교·마트 표시, 선 그리기, GPX) — 화면은 js/imjangmap.js 가 만듭니다 ═══════════════ -->
 <main id="tab-imjangmap" class="tab" hidden></main>
 <main id="tab-onepage" class="tab" hidden></main>
@@ -1429,11 +1431,11 @@
       <li><b>시세트래킹</b>에서 달마다 [시세 추가] → 매매·전세·매물 수를 적으면 전월 대비 변화가 자동으로 나옵니다.</li>
       <li><b>내 분석</b>에서 전세가율·갭·호가 괴리율을 한 표로 보고, <b>가용 자금 필터</b>로 내 돈에 맞는 단지만 추립니다.</li>
       <li><b>랜드마크</b> 탭에 지역 대표 단지를 등록하고 달마다 호가를 적으면, 내 단지가 랜드마크보다 얼마나 싼지 볼 수 있습니다. (시세트래킹과는 따로 기록)</li>
-      <li><b>시세지도</b>에서 시세트래킹에 담은 단지를 지도 위 가격 라벨로 봅니다. 임장 보고서용으로 라벨을 정리하려면 <b>라벨 편집 모드</b>로 끌어서 옮기고, <b>📷 깔끔하게 캡처 모드</b>로 지도만 남긴 뒤 화면을 캡처하세요.</li>
+      <li><b>트래킹지도</b>에서 시세트래킹에 담은 단지를 지도 위 가격 라벨로 봅니다. 임장 보고서용으로 라벨을 정리하려면 <b>라벨 편집 모드</b>로 끌어서 옮기고, <b>📷 깔끔하게 캡처 모드</b>로 지도만 남긴 뒤 화면을 캡처하세요.</li>
       <li><b>시장 신호</b>에서 신고가·급락 거래와 지역 온도 점수, 히트맵을 봅니다.</li>
       <li>현장에 나갈 때는 <b>임장</b> 탭의 [임장 모드]로 점수와 메모를 남깁니다.</li>
       <li>기록은 이 브라우저에만 저장됩니다. <b>시세트래킹 → 관리</b>에서 백업 파일이나 코드로 자주 옮겨 두세요.</li>
-      <li><b>💾 저장함</b>: 단지 비교·비교 평가·입지 분석·전수조사·시세지도·시세그룹핑 탭 맨 위의 [💾 저장함]에서 지금 화면을 이름 붙여 저장하고, 폴더로 나눠 두었다가 다시 불러옵니다.</li>
+      <li><b>💾 저장함</b>: 단지 비교·비교 평가·입지 분석·전수조사·트래킹지도·시세그룹핑 탭 맨 위의 [💾 저장함]에서 지금 화면을 이름 붙여 저장하고, 폴더로 나눠 두었다가 다시 불러옵니다.</li>
       <li><b>📥 엑셀</b>: 탭 맨 위 [📥 이 탭 엑셀]은 화면에 보이는 표를 그대로 받습니다. 한 번에 모두 받으려면 이 탭 아래 [전체 내보내기]를 누르세요.</li>
       <li><b>🚇 역 관리</b>: 직선거리를 잴 역을 추가·숨김·삭제합니다. 단지 비교·비교 평가·입지 분석이 같은 목록을 씁니다.</li>
       </ol>
@@ -1551,7 +1553,7 @@
    · 지금: 모든 파일을 "동시에" 받기 시작하고, 실행은 목록 순서대로 (async=false)
    · 엑셀 라이브러리(lib/xlsx.full.min.js)는 엑셀 버튼을 누를 때 needXLSX() 로 불러옵니다 */
 (function () {
-  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landboard.js', 'js/land.js', 'js/imjang.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/alerts.js', 'js/compact.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/mobilenav.js', 'js/atlasui.js', 'js/naverlink.js', 'js/naverquote.js', 'js/onepan.js', 'js/app.js'];
+  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landboard.js', 'js/land.js', 'js/imjang.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/alerts.js', 'js/compact.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/mobilenav.js', 'js/atlasui.js', 'js/naverlink.js', 'js/naverquote.js', 'js/onepan.js', 'js/sisemap2.js', 'js/app.js'];
   var RAWJS = FILES.filter(function (f) { return f.indexOf('js/') === 0; });
   var LIBS = FILES.filter(function (f) { return f.indexOf('js/') !== 0; });
   function add(src, async, onerror) {

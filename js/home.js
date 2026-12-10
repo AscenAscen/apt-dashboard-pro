@@ -592,7 +592,7 @@ const Home = (() => {
     $('hmMapSel').onclick = () => {
       if (!sel.size) return U.toast('표에서 지도로 볼 단지를 체크하세요.');
       Tracking.add(toTrack(rowsByRid([...sel])), '지도 추가', true);
-      U.toast(`${sel.size}곳을 [지도 추가] 폴더에 담고 시세지도로 이동합니다.`);
+      U.toast(`${sel.size}곳을 [지도 추가] 폴더에 담고 트래킹지도로 이동합니다.`);
       App.showTab('map');
       setTimeout(() => document.querySelector('#pmFolders button[data-pf="지도 추가"]')?.click(), 400);
     };
