@@ -6,7 +6,7 @@ on:
   workflow_dispatch:         # Actions 화면에서 [Run workflow] 로 직접 실행
   push:
     branches: [main]         # 화면 파일을 고쳐 올리면 사이트만 다시 배포
-    paths-ignore: ['kb/**']  # kb 폴더(KB 엑셀)만 바뀌면 kb.yml 이 변환·배포를 맡음
+    paths-ignore: ['kb/**', 'kapt/**']  # kapt 폴더(엑셀)만 바뀌면 kapt.yml 이 변환·배포를 맡음 · kb 폴더는 안내문만 둠(KB 는 사이트에서 변환 → data/kb_weekly.json 만 올림)
 
 permissions:
   contents: write
@@ -55,6 +55,21 @@ jobs:
         continue-on-error: true
         run: python scripts/monthly_summary.py
 
+      - name: 시군구 인구 (공급 탭 적정 수요선, 한 달에 한 번만 받음, 실패해도 계속 진행)
+        if: always()
+        continue-on-error: true
+        env:
+          MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
+          POP_API_KEY: ${{ secrets.POP_API_KEY }}
+        run: python scripts/population.py
+
+      - name: 단지 수 탭 자료 (K-apt + 실거래 평형 + 분양권, 실패해도 계속 진행)
+        if: always()
+        continue-on-error: true
+        run: |
+          pip install -q openpyxl
+          python scripts/count_summary.py
+
       - name: 바뀐 데이터 저장(커밋)
         if: always()
         run: |
@@ -74,6 +89,9 @@ jobs:
 
   deploy:
     name: 사이트 배포
+    concurrency:
+      group: pages-deploy      # 수집·변환 작업들이 동시에 배포하면 서로 부딪힘 → 한 번에 하나씩
+      cancel-in-progress: false
     needs: collect
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -89,5 +107,20 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
+      # GitHub 쪽이 잠깐 불안정하면 "No artifacts named github-pages" 오류가 날 수 있어 → 1분 쉬고 한 번, 3분 쉬고 한 번 더 시도
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: 배포 실패 → 1분 뒤 다시 시도
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+      - id: deployment2
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: 또 실패 → 3분 뒤 마지막 시도
+        if: steps.deployment.outcome == 'failure' && steps.deployment2.outcome == 'failure'
+        run: sleep 180
+      - id: deployment3
+        if: steps.deployment.outcome == 'failure' && steps.deployment2.outcome == 'failure'
         uses: actions/deploy-pages@v4
