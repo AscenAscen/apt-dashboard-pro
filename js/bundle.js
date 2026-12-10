@@ -25395,7 +25395,27 @@ const SiseMap2 = (() => {
     if (!root.querySelector('.sm2box.cap')) out.push({ x0: W - 46, y0: Hh / 2 - 90, x1: W, y1: Hh / 2 + 90 });     // 카카오 확대·축소 버튼 (오른쪽 가운데)
     return out;
   }
-  /** opt.deep = ✨ 펼치기(더 넓게 찾고 옮긴 위치는 무시) · opt.ret = 위치만 돌려줌 */
+  /* 선(점 → 라벨) 계산: 라벨 상자에서 점에 가장 가까운 곳까지. 12px 안이면 선 없음 */
+  function segOf(p, r) {
+    const tx = Math.max(r.x0, Math.min(p.x, r.x1)), ty = Math.max(r.y0, Math.min(p.y, r.y1));
+    return Math.hypot(tx - p.x, ty - p.y) < 12 ? null : { x1: p.x, y1: p.y, x2: tx, y2: ty };
+  }
+  function segX(a, b) {                                            // 두 선이 서로 교차하는지 (끝점이 닿는 것은 빼고)
+    const o = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const d1 = o(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1), d2 = o(a.x1, a.y1, a.x2, a.y2, b.x2, b.y2), d3 = o(b.x1, b.y1, b.x2, b.y2, a.x1, a.y1), d4 = o(b.x1, b.y1, b.x2, b.y2, a.x2, a.y2);
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  }
+  function segR(s, r) {                                            // 선이 다른 라벨 상자를 지나가는지
+    if (!s) return false;
+    const x0 = r.x0 + 2, x1 = r.x1 - 2, y0 = r.y0 + 2, y1 = r.y1 - 2;
+    if (Math.max(s.x1, s.x2) < x0 || Math.min(s.x1, s.x2) > x1 || Math.max(s.y1, s.y2) < y0 || Math.min(s.y1, s.y2) > y1) return false;
+    const inR = (x, y) => x > x0 && x < x1 && y > y0 && y < y1;
+    if (inR(s.x1, s.y1) || inR(s.x2, s.y2)) return true;
+    const e = [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
+    return e.some(([a, b, c, d]) => segX(s, { x1: a, y1: b, x2: c, y2: d }));
+  }
+  /** opt.deep = ✨ 펼치기(더 넓게 찾고 옮긴 위치는 무시) · opt.ret = 위치만 돌려줌
+   *  자리 고르는 기준: 라벨끼리 겹침 · 다른 점 가림 · 버튼·범례 자리 · 화면 밖 · 선끼리 교차 · 선이 다른 라벨을 지나감 · 점에서 먼 거리 */
   function layout(opt = {}) {
     if (!map || !map.getProjection) return new Map();
     const res = new Map();
@@ -25410,10 +25430,28 @@ const SiseMap2 = (() => {
       items.push({ o, p, w, h, man, pri: (cur && cur.id === o.cx.id ? 1e7 : 0) + (man ? 5e6 : 0) + (o.el.classList.contains('has') ? 1e6 : 0) + (o.cx.hh || 0) });
     }
     items.sort((a, b) => b.pri - a.pri);
-    const placed = [], obst = zones(W, Hh);
+    const obst = zones(W, Hh);
     const pts = items.map(it => ({ x0: it.p.x - 5, y0: it.p.y - 5, x1: it.p.x + 5, y1: it.p.y + 5, it }));
     const rectAt = (it, d) => { const x0 = it.p.x - it.w / 2 + d[0], y1 = it.p.y - 9 + d[1]; return { x0, x1: x0 + it.w, y0: y1 - it.h, y1 }; };
     const many = !opt.deep && items.length > 220, autoOn = opt.deep || st.sh.autoWhen === 'move';
+    const XP = 1000, RP = 400;                                     // 선 교차 · 선이 라벨을 지나감 벌점 (라벨 겹침 넓이와 같은 단위)
+    const done = [];                                                // 놓은 것: { it, r, s }
+    /** 한 라벨을 r 자리에 둘 때의 벌점 (skip = 비교에서 뺄 라벨들) */
+    const costAt = (it, d, r, s, skip, bestC = Infinity) => {
+      let c = 0;
+      c += (Math.max(0, 4 - r.x0) * it.h + Math.max(0, r.x1 - (W - 4)) * it.h + Math.max(0, 4 - r.y0) * it.w + Math.max(0, r.y1 - (Hh - 4)) * it.w) * 3;
+      for (const z of obst) c += ovl(r, z) * 4;
+      for (const q of done) {
+        if (skip && skip.has(q.it)) continue;
+        c += ovl(r, q.r) * 2;
+        if (s && q.s && segX(s, q.s)) c += XP;
+        if (s && segR(s, q.r)) c += RP;
+        if (q.s && segR(q.s, r)) c += RP;
+        if (c >= bestC) return c;
+      }
+      for (const q of pts) if (q.it !== it) { c += ovl(r, q) * 6; if (c >= bestC) return c; }
+      return c + Math.hypot(d[0], d[1]) * (s ? 0.06 : 0.02);           // 선이 생기면 짧을수록 좋게
+    };
     for (const it of items) {
       let best = null, bestC = Infinity;
       if (it.man && !opt.deep) best = it.man;
@@ -25422,21 +25460,35 @@ const SiseMap2 = (() => {
         const w = it.w, h = it.h, cands = [[0, 0], [w / 2 + 12, 9 + h / 2], [-(w / 2 + 12), 9 + h / 2], [0, h + 18], [w / 2 + 8, 0], [-(w / 2 + 8), 0], [w / 2 + 8, h + 18], [-(w / 2 + 8), h + 18]];
         if (!many) for (let k = 1; k <= (opt.deep ? 6 : 3); k += (opt.deep ? 0.5 : 1)) for (const [a, b] of [[0, -1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, 1]]) cands.push([a * (w * 0.55 + 10) * k, b * (h + 8) * k]);
         for (const d of cands) {
-          const r = rectAt(it, d);
-          let c = 0;
-          const oob = Math.max(0, 4 - r.x0) * it.h + Math.max(0, r.x1 - (W - 4)) * it.h + Math.max(0, 4 - r.y0) * it.w + Math.max(0, r.y1 - (Hh - 4)) * it.w;
-          c += oob * 3;
-          for (const z of obst) c += ovl(r, z) * 4;
-          for (const q of placed) { c += ovl(r, q) * 2; if (c >= bestC) break; }
-          if (c < bestC) for (const q of pts) if (q.it !== it) { c += ovl(r, q) * 6; if (c >= bestC) break; }
-          c += Math.hypot(d[0], d[1]) * 0.02;
+          const r = rectAt(it, d), c = costAt(it, d, r, segOf(it.p, r), null, bestC);
           if (c < bestC) { bestC = c; best = d; }
           if (c < 1) break;
         }
       }
-      placed.push(rectAt(it, best));
-      if (opt.ret) res.set(it.o.cx.id, best); else setOff(it.o, best);
+      const r = rectAt(it, best);
+      done.push({ it, d: best, r, s: segOf(it.p, r) });
     }
+    /* 풀기: 선이 서로 교차하는 두 라벨은 자리를 맞바꿔 보고, 벌점이 줄면 바꿈 (몇 번 반복) */
+    if (autoOn) {
+      const at = (q, d) => { const r = rectAt(q.it, d); return { d, r, s: segOf(q.it.p, r) }; };
+      for (let pass = 0; pass < 3; pass++) {
+        let changed = false;
+        for (let i = 0; i < done.length; i++) for (let j = i + 1; j < done.length; j++) {
+          const A = done[i], B = done[j];
+          if (!A.s || !B.s || !segX(A.s, B.s) || (A.it.man && !opt.deep) || (B.it.man && !opt.deep)) continue;
+          // A를 B 라벨 자리로, B를 A 라벨 자리로 (상자 왼쪽 위를 맞춤)
+          const dA = [B.r.x0 + A.it.w / 2 - A.it.p.x, B.r.y1 - (A.it.p.y - 9)], dB = [A.r.x0 + B.it.w / 2 - B.it.p.x, A.r.y1 - (B.it.p.y - 9)];
+          const skip = new Set([A.it, B.it]);
+          const before = costAt(A.it, A.d, A.r, A.s, skip) + costAt(B.it, B.d, B.r, B.s, skip) + XP;
+          const nA = at(A, dA), nB = at(B, dB);
+          const after = costAt(A.it, dA, nA.r, nA.s, skip) + costAt(B.it, dB, nB.r, nB.s, skip) + ovl(nA.r, nB.r) * 2 + (nA.s && nB.s && segX(nA.s, nB.s) ? XP : 0);
+          const ovB = done.reduce((t, q) => t + (skip.has(q.it) ? 0 : ovl(A.r, q.r) + ovl(B.r, q.r)), ovl(A.r, B.r)), ovA = done.reduce((t, q) => t + (skip.has(q.it) ? 0 : ovl(nA.r, q.r) + ovl(nB.r, q.r)), ovl(nA.r, nB.r));
+          if (after < before && ovA <= ovB + 1) { Object.assign(A, nA); Object.assign(B, nB); changed = true; }
+        }
+        if (!changed) break;
+      }
+    }
+    for (const q of done) { if (opt.ret) res.set(q.it.o.cx.id, q.d); else setOff(q.it.o, q.d); }
     return res;
   }
   /** 라벨을 점에서 (dx, dy)만큼 옮겨 그리고, 멀어지면 점과 라벨을 가는 선으로 이음 */
