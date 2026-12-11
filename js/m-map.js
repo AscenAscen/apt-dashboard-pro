@@ -1,0 +1,288 @@
+/* ─────────────────────────────────────────────────────────
+   m-map.js — 휴대폰 새 화면의 [지도] (2026.12 · M3-1)
+   · 카카오 지도 한 개를 화면 가득. 하단 메뉴는 지도에서만 작게 접힘
+   · 겹(위쪽 칩): 단지 · 내 호가 · 트래킹 · 공급(입주 예정) · 학교 · 마트
+     - 단지 위치는 네이버 단지 목록(data/naver)의 좌표를 씀 → 카카오 주소 찾기 호출이 거의 없어 빠름
+       (네이버 목록이 없는 지역의 트래킹 단지만 카카오로 위치를 찾음 · 좌표는 저장하지 않음 — 카카오 약관)
+     - 내 호가: 시세트래킹·한판정리에 적은 가장 최근 매매 호가를 라벨 아래 금색으로
+     - 겹치는 라벨은 작은 점으로 (트래킹 단지 · 세대수 큰 단지가 먼저)
+   · 오른쪽 도구: 내 위치 · 필터(세대수·연식·종류) · 임장 모드(M3-2)
+   · 라벨을 누르면 단지 상세 창 (실거래 그래프·전고점·내 호가 입력)
+   저장: apt.m.map (지도 위치·겹·필터 — 이 기기)
+   ───────────────────────────────────────────────────────── */
+(() => {
+  const { esc, I } = M;
+  const $ = (s, r = document) => r.querySelector(s);
+  const toast = (t) => U.toast(t);
+  const SK = 'apt.m.map';
+  const DEF = { view: null, ly: { cx: 1, my: 1, trk: 1, sup: 0, sch: 0, mart: 0 }, f: { hh: 300, age: 0, kinds: ['A01', 'A04', 'B01'] } };
+  const LAYERS = [['cx', '단지'], ['my', '내 호가'], ['trk', '트래킹'], ['sup', '공급'], ['sch', '학교'], ['mart', '마트']];
+  const KIND = { A04: '재건축', B01: '분양권' };
+  const NOW_Y = new Date().getFullYear(), NOW_YM = NOW_Y * 100 + new Date().getMonth() + 1;
+  const CX_LV = 6, POI_LV = 4, SUP_LV = 8, MAX_LABELS = 260;
+  let st = null, root = null, map = null, geocoder = null, places = null, idleT = null, seq = 0, myDot = null;
+  const ovs = new Map();          // id → { ov, el, x }
+  const geoPos = new Map();       // 네이버 좌표 없는 트래킹 단지의 위치 (이번 접속 동안만)
+  const lyOvs = { sup: new Map(), sch: new Map(), mart: new Map() };
+  let supItems = null; const supPos = new Map();
+
+  const load = () => { const v = Store.get(SK, null) || {}; st = { view: v.view || null, ly: Object.assign({}, DEF.ly, v.ly || {}), f: Object.assign({}, DEF.f, v.f || {}) }; };
+  const save = () => Store.set(SK, st);
+  const eok = (v) => (v == null ? '' : `${+(v / 10000).toFixed(2)}억`);
+
+  /* ── 내 기록 (트래킹 · 한판정리) → 단지별 가장 최근 매매 호가 ── */
+  let mine = new Map(), trkSet = new Set();
+  function refreshMine() {
+    mine = new Map(); trkSet = new Set();
+    const put = (id, s, ym, g, src) => { if (s == null) return; const o = mine.get(id); if (!o || ym > o.ym) mine.set(id, { s, ym, g, src }); };
+    try {
+      for (const it of Tracking.all()) {
+        const id = `${it.code}|${it.key}`; trkSet.add(id);
+        const ym = Object.keys(it.quotes || {}).map(Number).filter(y => it.quotes[y] && it.quotes[y].s != null).sort((a, b) => b - a)[0];
+        if (ym) put(id, it.quotes[ym].s, ym, it.g, '트래킹');
+      }
+    } catch (e) { /* 무시 */ }
+    try {
+      const items = Store.get('apt.onepan.v1', {}) || {};
+      for (const it of Object.values(items)) {
+        if (!it || !it.code || !it.key) continue;
+        for (const g of Object.keys(it.h || {})) { const H = it.h[g], ym = Object.keys(H || {}).map(Number).filter(y => H[y] && H[y].s != null).sort((a, b) => b - a)[0]; if (ym) put(`${it.code}|${it.key}`, H[ym].s, ym, +g, '한판'); }
+      }
+    } catch (e) { /* 무시 */ }
+  }
+
+  /* ── 지도 만들기 ── */
+  async function makeMap(el) {
+    await KMap.load();
+    const v = st.view || (() => { const t = Tracking.all().find(x => x.code); return null; })() || { lat: 37.3943, lng: 126.9568, level: 5 };     // 처음: 평촌
+    map = new kakao.maps.Map(el, { center: new kakao.maps.LatLng(v.lat, v.lng), level: v.level || 5 });
+    geocoder = new kakao.maps.services.Geocoder();
+    places = new kakao.maps.services.Places(map);
+    kakao.maps.event.addListener(map, 'idle', onIdle);
+    kakao.maps.event.addListener(map, 'zoom_changed', () => { if (root) root.dataset.lv = map.getLevel(); });
+    root.dataset.lv = map.getLevel();
+    onIdle();
+  }
+  function onIdle() {
+    if (!map) return;
+    const c = map.getCenter(); st.view = { lat: c.getLat(), lng: c.getLng(), level: map.getLevel() }; save();
+    clearTimeout(idleT); idleT = setTimeout(() => { drawCx(); drawLayers(); }, 250);
+  }
+  const bounds = () => { const b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast(); return { s: sw.getLat(), w: sw.getLng(), n: ne.getLat(), e: ne.getLng() }; };
+  const inB = (b, lat, lng, pad = 0) => lat >= b.s - pad && lat <= b.n + pad && lng >= b.w - pad && lng <= b.e + pad;
+
+  /* ── 단지 라벨 ── */
+  function passes(x, id) {
+    if (trkSet.has(id) && st.ly.trk) return true;                       // 트래킹 단지는 필터와 상관없이
+    const f = st.f;
+    if (f.kinds.length && !f.kinds.includes(x.kind || 'A01')) return false;
+    if (f.hh && (!x.hh || x.hh < f.hh)) return false;
+    if (f.age && (!x.yr || NOW_Y - x.yr > f.age)) return false;
+    return true;
+  }
+  function labelHtml(x, id) {
+    const my = st.ly.my ? mine.get(id) : null, trk = st.ly.trk && trkSet.has(id);
+    const yy = x.yr ? `'${String(x.yr).slice(2)}` : '', hh = x.hh ? (+x.hh).toLocaleString() : '';
+    return `<div class="mk${trk ? ' trk' : ''}${my ? ' my' : ''}"><b>${trk ? '★ ' : ''}${esc(x.nvName || x.name)}</b><span>${[yy, hh].filter(Boolean).join(' · ')}${KIND[x.kind] ? ` · ${KIND[x.kind]}` : ''}</span>${my ? `<i>${eok(my.s)}<small> ${my.ym % 100}월</small></i>` : ''}</div>`;
+  }
+  async function drawCx() {
+    const my = ++seq, lv = map.getLevel(), b = bounds();
+    refreshMine();
+    const want = new Map();
+    let list = [];
+    try { list = Finder.all(); } catch (e) { list = []; }
+    if (!list.length) { hint('단지 목록을 불러오는 중…'); try { await Finder.load(); } catch (e) { /* 무시 */ } if (my !== seq) return; list = Finder.all(); }
+    const showAll = st.ly.cx && lv <= CX_LV;
+    const pad = (b.n - b.s) * 0.1;
+    for (const x of list) {
+      if (!x.nlat || !x.nlng) continue;
+      const id = `${x.code}|${x.key}`, special = (st.ly.trk && trkSet.has(id)) || (st.ly.my && mine.has(id));
+      if (!showAll && !special) continue;
+      if (!inB(b, +x.nlat, +x.nlng, pad)) continue;
+      if (!passes(x, id) && !special) continue;
+      want.set(id, { x, lat: +x.nlat, lng: +x.nlng });
+    }
+    // 네이버 좌표가 없는 트래킹 단지: 카카오로 위치 찾기 (이번 접속 동안만 기억)
+    if (st.ly.trk) {
+      const missing = Tracking.all().filter(it => !want.has(`${it.code}|${it.key}`) && !list.some(x => x.code === it.code && x.key === it.key && x.nlat));
+      for (const it of missing.slice(0, 20)) {
+        const id = `${it.code}|${it.key}`;
+        let p = geoPos.get(id);
+        if (p === undefined) { p = await KMap.geocode({ code: it.code, sido: it.sido, sgg: it.sgg, dong: it.dong, jibun: it.jibun, name: it.name }).catch(() => null); geoPos.set(id, p || null); if (my !== seq) return; }
+        if (p && inB(b, p.lat, p.lng, pad)) want.set(id, { x: { code: it.code, key: it.key, name: it.name, sido: it.sido, sgg: it.sgg, dong: it.dong, jibun: it.jibun, yr: +it.buildYear || null, hh: +it.households || null }, lat: p.lat, lng: p.lng });
+      }
+    }
+    // 너무 많으면 세대수 큰 순으로 자름 (특별 단지는 늘 포함)
+    let ids = [...want.keys()];
+    if (ids.length > MAX_LABELS) ids = ids.sort((a, b2) => prio(want.get(b2).x, b2) - prio(want.get(a).x, a)).slice(0, MAX_LABELS);
+    const keep = new Set(ids);
+    for (const [id, o] of ovs) if (!keep.has(id)) { o.ov.setMap(null); ovs.delete(id); }
+    for (const id of ids) {
+      const w = want.get(id); let o = ovs.get(id);
+      if (!o) {
+        const el = document.createElement('div'); el.className = 'mkw';
+        el.addEventListener('click', (e) => { e.stopPropagation(); openCx(w.x); });
+        const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(w.lat, w.lng), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: 3 });
+        ov.setMap(map); o = { ov, el, x: w.x }; ovs.set(id, o);
+      }
+      o.el.innerHTML = labelHtml(w.x, id);
+    }
+    hint(!st.ly.cx ? '' : lv > CX_LV ? (ids.length ? '확대하면 모든 단지 라벨이 보여요' : '지도를 확대하면 단지가 보여요') : !ids.length ? '이 근처는 네이버 단지 목록이 없거나 필터에 맞는 단지가 없어요' : '');
+    declutter();
+  }
+  const prio = (x, id) => (trkSet.has(id) ? 1e7 : 0) + (mine.has(id) ? 5e6 : 0) + (+x.hh || 0);
+  function declutter() {
+    const box = $('#mMap') && $('#mMap').getBoundingClientRect(); if (!box) return;
+    const items = [...ovs.entries()].map(([id, o]) => ({ id, o })).sort((a, b) => prio(b.o.x, b.id) - prio(a.o.x, a.id));
+    const placed = [];
+    for (const { id, o } of items) {
+      o.el.classList.remove('mini');
+      const r = o.el.getBoundingClientRect();
+      if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) continue;
+      const hit = placed.some(q => !(r.right < q.left + 2 || r.left > q.right - 2 || r.bottom < q.top + 2 || r.top > q.bottom - 2));
+      if (hit) o.el.classList.add('mini'); else placed.push(r);
+      o.ov.setZIndex(hit ? 1 : trkSet.has(id) ? 6 : mine.has(id) ? 5 : 3);
+    }
+  }
+  function openCx(x) {
+    M.openComplex({ code: x.code, key: x.key, name: x.name, nvName: x.nvName, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, yr: x.yr, hh: x.hh, nv: x.nv, kind: x.kind, g: (mine.get(`${x.code}|${x.key}`) || {}).g });
+  }
+
+  /* ── 겹: 공급(입주 예정) · 학교 · 마트 ── */
+  function poi(p, cls, title, sub) {
+    const el = document.createElement('div'); el.className = 'poi ' + cls;
+    el.innerHTML = `<span class="poi-ic">${cls === 'p-sup' ? '🏗' : cls === 'p-mart' ? '🛒' : /초등/.test(title) ? '초' : /중학/.test(title) ? '중' : /고등/.test(title) ? '고' : '학'}</span><span class="poi-tx"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>`;
+    el.addEventListener('click', (e) => { e.stopPropagation(); el.classList.toggle('open'); });
+    const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(p.lat, p.lng), content: el, yAnchor: 0.5, xAnchor: 0.5, clickable: true, zIndex: 2 });
+    ov.setMap(map); return ov;
+  }
+  function lySync(k, list) {
+    const M2 = lyOvs[k], want = new Set(list.map(x => x.id));
+    for (const [id, ov] of M2) if (!want.has(id)) { ov.setMap(null); M2.delete(id); }
+    for (const x of list) if (!M2.has(x.id)) M2.set(x.id, x.make());
+  }
+  const lyClear = (k) => lySync(k, []);
+  function catAll(code) {
+    return new Promise((res) => {
+      const out = [];
+      places.categorySearch(code, (data, status, pg) => {
+        if (status === kakao.maps.services.Status.OK) out.push(...data);
+        if (status === kakao.maps.services.Status.OK && pg && pg.hasNextPage && pg.current < 3) pg.nextPage(); else res(out);
+      }, { useMapBounds: true });
+    });
+  }
+  function regionCode(lat, lng) {
+    return new Promise((res) => geocoder.coord2RegionCode(lng, lat, (rs, s) => { if (s !== kakao.maps.services.Status.OK) return res(null); const b = rs.find(x => x.region_type === 'B') || rs[0]; res(b ? String(b.code || '').slice(0, 5) : null); }));
+  }
+  async function drawLayers() {
+    const my = seq, lv = map.getLevel();
+    try {
+      if (st.ly.sch && lv <= POI_LV) { const r = await catAll('SC4'); if (my !== seq) return; lySync('sch', r.filter(x => /초등|중학/.test(x.place_name)).map(x => ({ id: x.id, make: () => poi({ lat: +x.y, lng: +x.x }, 'p-sch', x.place_name, '') }))); } else lyClear('sch');
+      if (st.ly.mart && lv <= POI_LV) { const r = await catAll('MT1'); if (my !== seq) return; lySync('mart', r.filter(x => /대형마트|이마트|홈플러스|롯데마트|코스트코|트레이더스/.test((x.category_name || '') + x.place_name)).map(x => ({ id: x.id, make: () => poi({ lat: +x.y, lng: +x.x }, 'p-mart', x.place_name, '') }))); } else lyClear('mart');
+      if (st.ly.sup && lv <= SUP_LV) await supLayer(my); else lyClear('sup');
+    } catch (e) { console.error(e); }
+  }
+  async function supLayer(my) {
+    if (!supItems) { const d = await Data.json('supply.json', null); supItems = ((d && d.items) || []).filter(it => it.mv && it.mv >= NOW_YM && it.ad); }
+    const c = map.getCenter(), code = await regionCode(c.getLat(), c.getLng()); if (my !== seq || !code) return;
+    const b = bounds(), out = [];
+    for (const it of supItems.filter(x => x.c === code).slice(0, 60)) {
+      let p = supPos.get(it.id);
+      if (p === undefined) { p = await new Promise(res => geocoder.addressSearch(it.ad, (r, s) => res(s === kakao.maps.services.Status.OK && r.length ? { lat: +r[0].y, lng: +r[0].x } : null))); supPos.set(it.id, p); if (my !== seq) return; }
+      if (p && inB(b, p.lat, p.lng)) out.push({ id: it.id, make: () => poi(p, 'p-sup', it.nm, `${String(it.mv).slice(2, 4)}.${String(it.mv).slice(4)} 입주${it.hh ? ' · ' + it.hh.toLocaleString() + '세대' : ''}`) });
+    }
+    lySync('sup', out);
+  }
+
+  /* ── 내 위치 · 찾기 · 필터 ── */
+  function myLocation() {
+    if (!navigator.geolocation) return toast('이 브라우저는 위치 찾기를 지원하지 않아요.');
+    hint('📍 내 위치 찾는 중… (위치 허용을 물으면 "허용")');
+    navigator.geolocation.getCurrentPosition((p) => {
+      const ll = new kakao.maps.LatLng(p.coords.latitude, p.coords.longitude);
+      map.setLevel(Math.min(map.getLevel(), 4)); map.setCenter(ll);
+      if (!myDot) { const el = document.createElement('div'); el.className = 'me-dot'; myDot = new kakao.maps.CustomOverlay({ position: ll, content: el, zIndex: 9 }); }
+      myDot.setPosition(ll); myDot.setMap(map); hint('');
+    }, () => { hint(''); toast('위치를 가져오지 못했어요. 휴대폰 설정에서 위치 허용을 확인해 주세요.'); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  }
+  function openFind() {
+    const body = M.sheet(`<div class="sr-bar"><button class="m-icon" data-x aria-label="닫기">${I.back}</button><input class="m-input" id="mfQ" type="search" placeholder="지도에서 찾을 단지 이름" autocomplete="off"></div><div id="mfR" style="padding:0 4px"></div>`, { full: true });
+    const q = $('#mfQ', body), res = $('#mfR', body); let hits = [], t = null;
+    q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
+      const s = q.value.trim(); if (s.length < 2) { res.innerHTML = ''; return; }
+      try { await Finder.load(); } catch (e) { return; }
+      hits = Finder.find(s, 30);
+      res.innerHTML = hits.map((x, i) => `<button class="sr-item" data-i="${i}"><b>${esc(x.nvName || x.name)}</b><div class="m-sub">${esc([x.sido, x.sgg, x.dong].join(' '))}${x.nlat ? '' : ' · 지도 위치 없음'}</div></button>`).join('') || '<p class="m-empty">찾는 단지가 없어요.</p>';
+    }, 180); });
+    res.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-i]'); if (!b) return; const x = hits[+b.dataset.i];
+      let p = x.nlat ? { lat: +x.nlat, lng: +x.nlng } : await KMap.geocode(x).catch(() => null);
+      M.close();
+      if (!p) return toast('이 단지의 위치를 찾지 못했어요.');
+      map.setLevel(3); map.setCenter(new kakao.maps.LatLng(p.lat, p.lng));
+      setTimeout(() => openCx(x), 400);
+    });
+    setTimeout(() => q.focus(), 60);
+  }
+  function openFilter() {
+    const body = M.sheet('<div id="mfF"></div>');
+    const drawF = () => {
+      const f = st.f;
+      $('#mfF', body).innerHTML = `<div class="cx-head"><div class="cx-name">지도 필터</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        <p class="m-label" style="margin-top:12px">세대수</p><div class="m-chips">${[0, 200, 300, 500, 1000].map(v => `<button class="m-chip${f.hh === v ? ' on' : ''}" data-hh="${v}">${v ? v + '세대+' : '전체'}</button>`).join('')}</div>
+        <p class="m-label" style="margin-top:12px">연식</p><div class="m-chips">${[[0, '전체'], [5, '5년 이내'], [10, '10년 이내'], [20, '20년 이내'], [30, '30년 이내']].map(([v, t]) => `<button class="m-chip${f.age === v ? ' on' : ''}" data-age="${v}">${t}</button>`).join('')}</div>
+        <p class="m-label" style="margin-top:12px">종류</p><div class="m-chips">${[['A01', '아파트'], ['A04', '재건축'], ['B01', '분양권']].map(([k, t]) => `<button class="m-chip${f.kinds.includes(k) ? ' on' : ''}" data-kind="${k}">${t}</button>`).join('')}</div>
+        <p class="m-note" style="margin-top:12px">트래킹 단지와 내 호가가 있는 단지는 필터와 상관없이 늘 보여요.</p>`;
+    };
+    drawF();
+    body.addEventListener('click', (e) => {
+      const t = e.target; let b;
+      if ((b = t.closest('[data-hh]'))) st.f.hh = +b.dataset.hh;
+      else if ((b = t.closest('[data-age]'))) st.f.age = +b.dataset.age;
+      else if ((b = t.closest('[data-kind]'))) { const k = b.dataset.kind, s = new Set(st.f.kinds); if (s.has(k)) s.delete(k); else s.add(k); st.f.kinds = [...s]; }
+      else return;
+      save(); drawF(); drawCx(); paintTop();
+    });
+  }
+  function hint(t) { const h = $('#mMapHint'); if (!h) return; h.textContent = t || ''; h.hidden = !t; }
+  function paintTop() {
+    const c = $('#mMapLy'); if (!c) return;
+    c.innerHTML = LAYERS.map(([k, n]) => `<button class="m-chip${st.ly[k] ? ' on' : ''}" data-ly="${k}">${n}</button>`).join('');
+    const f = st.f, n = (f.hh ? 1 : 0) + (f.age ? 1 : 0) + (f.kinds.length < 3 ? 1 : 0), fb = $('#mMapFilt');
+    if (fb) { fb.classList.toggle('on', !!n); fb.dataset.n = n || ''; }
+  }
+
+  M.register('map', {
+    mount(el) {
+      load(); root = el;
+      el.innerHTML = `<div class="map-wrap"><div id="mMap" class="map-el"><p class="m-empty" style="padding-top:40vh">지도를 불러오는 중…</p></div>
+        <div class="map-top"><button class="m-search" data-find>${I.search}<span>지도에서 단지 찾기</span></button><div class="m-chips" id="mMapLy" style="margin-top:8px"></div></div>
+        <div class="map-tools">
+          <button class="map-tool" data-me aria-label="내 위치"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+          <button class="map-tool" id="mMapFilt" data-filt aria-label="필터"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></svg></button>
+          <button class="map-tool imj" data-imjang aria-label="임장 모드"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 19l5-12 4 8 5-10"/><circle cx="5" cy="19" r="1.5"/><circle cx="19" cy="5" r="1.5"/></svg><span>임장</span></button></div>
+        <div class="map-hint" id="mMapHint" hidden></div></div>`;
+      paintTop();
+      el.addEventListener('click', (e) => {
+        const t = e.target; let b;
+        if (t.closest('[data-find]')) return openFind();
+        if ((b = t.closest('[data-ly]'))) { const k = b.dataset.ly; st.ly[k] = st.ly[k] ? 0 : 1; save(); paintTop(); if (map) { drawCx(); drawLayers(); if ((k === 'sch' || k === 'mart') && st.ly[k] && map.getLevel() > POI_LV) toast('학교·마트는 더 확대하면 보여요'); } return; }
+        if (t.closest('[data-me]')) return map ? myLocation() : null;
+        if (t.closest('[data-filt]')) return openFilter();
+        if (t.closest('[data-imjang]')) return M.openImjang ? M.openImjang() : toast('임장 모드는 다음 단계(M3-2)에서 들어와요.');
+      });
+      if (!KMap.ready()) { $('#mMap', el).innerHTML = '<p class="m-empty" style="padding-top:40vh">카카오 지도 키가 없어요. (js/config.js)</p>'; return; }
+      makeMap($('#mMap', el)).catch((e) => { const m2 = $('#mMap', el); if (m2) m2.innerHTML = `<p class="m-empty" style="padding-top:40vh">${esc(e.message || '지도를 불러오지 못했어요.')}</p>`; });
+      window.addEventListener('resize', onResize);
+    },
+    leave() {
+      window.removeEventListener('resize', onResize);
+      for (const o of ovs.values()) o.ov.setMap(null); ovs.clear();
+      Object.keys(lyOvs).forEach(k => lyClear(k));
+      if (myDot) myDot.setMap(null); myDot = null;
+      map = null; root = null; seq++;
+    },
+  });
+  function onResize() { if (map) { map.relayout(); declutter(); } }
+  M.mapApi = () => (map ? { map, kakao: window.kakao, myLocation, openCx } : null);       // 임장 모드(M3-2)가 같은 지도를 씀
+})();

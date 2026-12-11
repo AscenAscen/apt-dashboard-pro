@@ -331,5 +331,5 @@ const Finder = (() => {
   const naver = (code, key) => nvMap.get(code + '|' + key) || null;
   /** 네이버 단지 번호 (목록을 아직 안 불러왔거나 없으면 null) */
   const nvNo = (code, key) => { const it = nvMap.get(code + '|' + key); return it ? it.n : null; };
-  return { attach, areas, find, load, naver, nvNo, nvReady: () => nvMap.size > 0 };
+  return { attach, areas, find, load, naver, nvNo, nvReady: () => nvMap.size > 0, all: () => list || [] };   // all: 휴대폰 지도(js/m-map.js)가 네이버 좌표로 단지를 찍을 때 씀
 })();
