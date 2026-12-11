@@ -31,6 +31,8 @@ STATE = os.path.join(DATA, "bldg_state.json")
 STATUS = os.path.join(DATA, "bldg_status.json")
 BASE = "https://apis.data.go.kr/1613000/BldRgstHubService/"
 MAX_CALLS = int(os.environ.get("BLDG_MAX_CALLS") or 9000)       # 이번 실행에서 쓸 최대 호출 수 (개발계정 하루 한도 안쪽)
+DAILY_MAX = int(os.environ.get("BLDG_DAILY_MAX") or 9500)       # 하루(한국 날짜) 전체 호출 상한 — 새벽·오후 두 번 돌아도 합쳐서 이 안쪽
+TEMP_STREAK = 15                                                  # 서버 일시 오류(503 등)가 이만큼 연달아 나면 오늘은 그만 (한두 번은 건너뛰고 계속)
 MAX_MINUTES = float(os.environ.get("BLDG_MAX_MINUTES") or 150)    # 너무 오래 돌지 않게
 RECHECK_DAYS = 365                                                # 받은 지번을 다시 확인하는 주기
 KST = dt.timezone(dt.timedelta(hours=9))
@@ -112,7 +114,7 @@ class Api:
             except (Quota, KeyProblem):
                 raise
             except (Temp, urllib.error.URLError, TimeoutError, ValueError, ConnectionError) as e:
-                last = e; self.errors += 1; time.sleep(1.5 * (i + 1))
+                last = e; self.errors += 1; time.sleep((2, 5, 10)[i])   # 서버가 잠깐 바쁠 때(503) 조금 더 기다렸다가
         raise Temp(str(last))
 
 
@@ -204,9 +206,15 @@ def main():
         len(order), sum(1 for j in order if j["need"]), MAX_CALLS))
 
     status = load(STATUS, {})
-    stop = ""; got = nores = skipped = 0; touched = {}
+    stop = ""; got = nores = skipped = 0; touched = {}; temp_skip = 0
+    daily = state.get("daily") or {}
+    if daily.get("d") != today.isoformat(): daily = {"d": today.isoformat(), "n": 0}
+    budget = min(MAX_CALLS, DAILY_MAX - daily["n"])
+    print("[건축물대장] 오늘 이미 %d회 사용 → 이번 실행 %d회까지" % (daily["n"], max(0, budget)))
+    if budget < 50:
+        print("[건축물대장] 오늘 호출 한도를 거의 다 써서 쉬어 갑니다."); return
     try:
-        api = Api(MAX_CALLS)
+        api = Api(budget)
     except KeyProblem as e:
         status.update({"updatedAt": dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "stop": "오류: " + str(e)})
         save(STATUS, status, False); print(e); return
@@ -232,12 +240,19 @@ def main():
             code = j["code"]; cands = tries(code, j["dong"])
             if not cands: skipped += 1; done[j["id"]] = today.isoformat(); continue
             res = None
-            for sgg, b in cands:
-                res = lookup(api, sgg, b, j["jb"], j["keys"][0].split("|", 2)[2])
-                if res:
-                    if sgg != code: mode[code] = "old"
-                    elif code in alias: mode[code] = "new"
-                    break
+            try:
+                for sgg, b in cands:
+                    res = lookup(api, sgg, b, j["jb"], j["keys"][0].split("|", 2)[2])
+                    if res:
+                        if sgg != code: mode[code] = "old"
+                        elif code in alias: mode[code] = "new"
+                        break
+            except Temp as e:                                     # 이 지번만 건너뛰고(받은 것으로 치지 않음) 잠깐 쉰 뒤 계속
+                temp_skip += 1; streak = getattr(api, "streak", 0) + 1; api.streak = streak
+                print("[건축물대장] 일시 오류 %d번째(연속 %d) — 건너뛰고 계속: %s" % (temp_skip, streak, e))
+                if streak >= TEMP_STREAK: raise Temp("서버 오류가 %d번 연달아 남(%s)" % (streak, e))
+                time.sleep(min(60, 10 * streak)); continue
+            api.streak = 0
             done[j["id"]] = today.isoformat()
             if not res: nores += 1; continue
             got += 1
@@ -250,6 +265,7 @@ def main():
     except Temp as e:
         stop = "일시 오류로 중단: %s" % e
 
+    daily["n"] += api.calls; state["daily"] = daily
     os.makedirs(OUT, exist_ok=True)
     for code, m in touched.items():
         save(os.path.join(OUT, code + ".json"), {"asOf": today.isoformat(), "m": m})
@@ -260,7 +276,7 @@ def main():
     left = sum(1 for j in order if j["id"] not in done or done[j["id"]] != today.isoformat())
     status = {"updatedAt": dt.datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "calls": api.calls, "errors": api.errors,
               "found": got, "noRecord": nores, "noCode": skipped, "left": max(0, left), "complexes": have,
-              "jibunsDone": len(done), "stop": stop}
+              "jibunsDone": len(done), "stop": stop, "tempSkipped": temp_skip, "usedToday": daily["n"]}
     save(STATUS, status, False)
     print("[건축물대장] 호출 %d회 · 찾음 %d · 대장 없음 %d · 동코드 없음 %d · 남은 지번 %d · 전체 %d개 단지%s" % (
         api.calls, got, nores, skipped, max(0, left), have, (" · " + stop) if stop else ""))

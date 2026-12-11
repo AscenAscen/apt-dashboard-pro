@@ -6403,13 +6403,14 @@ const Health = (() => {
     /* 6-2. 건축물대장 (매일 새벽, scripts/bldg.py) */
     const bs = await Data.bldgStatus().catch(() => null);
     if (bs) {
-      const h = hoursAgo(bs.updatedAt), bad = /인증키|오류/.test(bs.stop || '') && !/한도/.test(bs.stop || '');
+      const h = hoursAgo(bs.updatedAt), bad = /인증키/.test(bs.stop || '');            // 서버 일시 오류(503 등)는 다음 실행 때 저절로 이어 받으므로 빨간불 아님
+      const temp = !bad && /일시 오류/.test(bs.stop || '');
       add({ id: 'bldg', name: '세대수·용적률 (건축물대장)', every: '매일 새벽', wf: wf('bldg.yml'), when: bs.updatedAt,
-        lv: bad ? 'bad' : byAge(h, 30, 72),
+        lv: bad ? 'bad' : temp ? 'warn' : byAge(h, 30, 72),
         sum: `${ago(bs.updatedAt)} · ${(bs.complexes || 0).toLocaleString()}단지${bs.left ? ` · 남은 지번 ${bs.left.toLocaleString()}곳 (매일 조금씩 받는 중)` : ' · 전체 완료'}`,
         issues: bad ? [bs.stop] : (h != null && h > 30 ? [`마지막 수집이 ${ago(bs.updatedAt)}입니다 (보통 매일).`] : []),
         fix: bad ? ['공공데이터포털에서 "건축HUB_건축물대장정보 서비스" 활용신청이 승인 상태인지 확인', 'GitHub → Actions → 「건축물대장 세대수·용적률 수집」 실행 기록 확인'] : [],
-        notes: bs.stop && !bad ? [bs.stop] : [] });
+        notes: bs.stop && !bad ? [bs.stop + (temp ? ' — 공공데이터포털 서버가 잠깐 불안정했던 것이라 할 일은 없어요. 오후 2시 23분 실행이나 다음 날 새벽에 남은 만큼 자동으로 이어 받습니다.' : '')] : [] });
     } else add({ id: 'bldg', name: '세대수·용적률 (건축물대장)', every: '매일 새벽', wf: wf('bldg.yml'), lv: 'info', sum: '아직 첫 수집 전', notes: ['GitHub → Actions → 「건축물대장 세대수·용적률 수집」 → Run workflow 로 바로 시작할 수 있습니다.'] });
     if (ex) {
       const k = ex.kapt || {}, r = ex.rone || {};
@@ -6422,9 +6423,9 @@ const Health = (() => {
 
     /* 7. KB 주간 (엑셀 올릴 때) */
     const kbL = Store.get('apt.kbw.v1', null), kbU = kbL && kbL.weeks && (!kb || kbL.last > kb.last) ? kbL : kb;
-    add(kbU ? { id: 'kb', name: 'KB 주간 시계열', every: '엑셀 올릴 때', wf: wf('kb.yml'), when: kbU.last, lv: byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30),
-      sum: `${String(kbU.last).slice(0, 4)}-${String(kbU.last).slice(4, 6)}-${String(kbU.last).slice(6, 8)} 주 기준 (${ago(kbU.last)})`, fix: byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30) === 'ok' ? [] : ['KB부동산 데이터허브에서 주간 시계열 엑셀을 받아 저장소 kb 폴더에 올리기'] }
-      : { id: 'kb', name: 'KB 주간 시계열', every: '엑셀 올릴 때', wf: wf('kb.yml'), lv: 'warn', sum: '아직 없음' });
+    add(kbU ? { id: 'kb', name: 'KB 주간 시계열', every: '직접 올릴 때', when: kbU.last, lv: byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30),
+      sum: `${String(kbU.last).slice(0, 4)}-${String(kbU.last).slice(4, 6)}-${String(kbU.last).slice(6, 8)} 주 기준 (${ago(kbU.last)})`, fix: byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30) === 'ok' ? [] : ['KB부동산 데이터허브에서 주간 시계열 엑셀 받기', '시장 신호 탭에서 그 엑셀 고르기 → [저장소용 파일 받기]', '받은 kb_weekly.json 을 GitHub 저장소 data 폴더에 올리기(덮어쓰기) — 엑셀은 저장소에 올리지 않아요'] }
+      : { id: 'kb', name: 'KB 주간 시계열', every: '직접 올릴 때', lv: 'warn', sum: '아직 없음', fix: ['시장 신호 탭에서 KB 주간 엑셀 고르기 → [저장소용 파일 받기] → data 폴더에 kb_weekly.json 올리기'] });
 
     /* 8. 행정구역 개편 → 내 기록 코드 바꾸기 (js/regfix.js) */
     const rf = Store.get('apt.regfix.v1', null), rl = rf && rf.runs && rf.runs[rf.runs.length - 1];
