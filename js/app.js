@@ -16,7 +16,26 @@ const App = (() => {
     try { const p = LAZY[name](); if (p && p.catch) p.catch(e => console.error(e)); } catch (e) { console.error(e); }
   }
 
+  /* 묶음에서 뺀 큰 탭(index.html 의 LAZY_JS): 처음 열 때 그 탭 파일을 받고, 다 받으면 다시 열기 */
+  const jsDone = new Set(), jsLoading = new Map();
+  function lazyJs(name) {
+    const map = window.LAZY_JS || {};
+    if (window.LAZY_RAW || !map[name] || jsDone.has(name)) return null;
+    if (!jsLoading.has(name)) jsLoading.set(name, new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = `js/lazy-${name}.js?v=${window.BUILD || ''}`; s.async = false;
+      s.onload = () => { jsDone.add(name); res(); };
+      s.onerror = () => { jsLoading.delete(name); rej(new Error(`js/lazy-${name}.js 파일을 읽지 못했습니다`)); };
+      document.body.appendChild(s);
+    }));
+    return jsLoading.get(name);
+  }
+
   function showTab(name) {
+    const wait = lazyJs(name);
+    if (wait) {                                      // 탭 파일을 받는 동안에도 화면은 먼저 바꿔 두고, 다 받으면 다시 열어 채움
+      wait.then(() => { const el = document.getElementById('tab-' + name); if (el && !el.hidden) showTab(name); })
+        .catch(e => { console.error(e); if (typeof U !== 'undefined' && U.toast) U.toast('이 탭 파일을 읽지 못했어요. 새로고침해 주세요.'); });
+    }
     lazyOpen(name);
     document.querySelectorAll('.tab').forEach(el => { el.hidden = el.id !== 'tab-' + name; });
     TabTools.open(name);
@@ -187,6 +206,10 @@ const App = (() => {
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   // 휴대폰 홈 화면에 앱처럼 설치할 수 있게 (PWA)
-  if ('serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+  /* 서비스 워커 등록 — 이 파일은 페이지가 다 열린 뒤(load 뒤)에 실행되는 경우가 많아서, 이미 열렸으면 바로 등록 (2026.12 고침: 예전엔 등록이 안 되던 문제) */
+  if ('serviceWorker' in navigator) {
+    const reg = () => navigator.serviceWorker.register('sw.js').catch(() => {});
+    if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
+  }
   return { showMap, showTab };
 })();

@@ -16,7 +16,7 @@ const SchoolKit = (() => {
   function load() {
     if (ST) return;
     ST = 1;
-    fetch(`${CONFIG.DATA_URL}/mid_school.json`, { cache: 'no-cache' })
+    Data.verUrl('mid_school.json').then(u => fetch(u))
       .then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
       .then((d) => {
         MID = new Map();

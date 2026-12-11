@@ -217,7 +217,7 @@ const Migration = (() => {
       : `<div class="bar"><strong>인구이동 자료가 아직 없습니다</strong></div>
         <ol class="spsteps">
           <li>KOSIS 공유서비스에서 인증키 발급 (마이페이지 → 활용신청현황)</li>
-          <li>GitHub 저장소 → <b>Settings → Secrets and variables → Actions → New repository secret</b> → 이름 <b>KOSIS_API_KEY</b>, 값에 인증키</li>
+          <li>자료 저장소(apt-data) → <b>Settings → Secrets and variables → Actions → New repository secret</b> → 이름 <b>KOSIS_API_KEY</b>, 값에 인증키</li>
           <li>GitHub → <b>Actions</b> → <b>인구이동 수집 (KOSIS)</b> → <b>Run workflow</b> (처음엔 3년 치를 받느라 몇 분 걸립니다)</li>
           <li>초록 체크가 뜨면 이 화면을 새로고침 (Ctrl+Shift+R)</li>
         </ol>${err ? `<p class="hint">마지막 수집 기록 (${U.esc(status.asOf || '')}): ${err.map(U.esc).join('<br>')}</p>` : ''}`;

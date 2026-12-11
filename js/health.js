@@ -18,7 +18,8 @@ const Health = (() => {
     const seg = location.pathname.split('/').filter(Boolean)[0];
     return `https://github.com/${h.split('.')[0]}/${seg || h}`;
   }
-  const wf = (file) => (repo() ? `${repo()}/actions/workflows/${file}` : null);
+  const wf = (file) => (CONFIG.DATA_REPO ? `https://github.com/${CONFIG.DATA_REPO}/actions/workflows/${file}`      // 자동 수집은 자료 저장소에서 돎
+    : repo() ? `${repo()}/actions/workflows/${file}` : null);
 
   /* 시각 → 몇 시간/일 전 */
   function parseTime(t) {
@@ -115,7 +116,7 @@ const Health = (() => {
     /* 6. 단지 세대수 (K-apt 엑셀 · 올릴 때) / K-apt API · R-ONE (실거래 수집 때) */
     add(kf ? { id: 'kaptf', name: '세대수 (K-apt 엑셀)', every: '엑셀 올릴 때', wf: wf('kapt.yml'), when: kf.updated, lv: kf.matched ? 'ok' : 'warn',
       sum: `${kf.file} · 세대수 연결 ${(kf.matched || 0).toLocaleString()}단지`, notes: kf.unmatched ? [`짝을 못 지은 엑셀 ${kf.unmatched.toLocaleString()}행 (빌라·임대 등이 많음)`] : [] }
-      : { id: 'kaptf', name: '세대수 (K-apt 엑셀)', every: '엑셀 올릴 때', wf: wf('kapt.yml'), lv: 'warn', sum: '아직 없음', fix: ['공공데이터포털에서 K-apt 단지 기본정보 엑셀을 받아 저장소 kapt 폴더에 올리기'] });
+      : { id: 'kaptf', name: '세대수 (K-apt 엑셀)', every: '엑셀 올릴 때', wf: wf('kapt.yml'), lv: 'warn', sum: '아직 없음', fix: ['공공데이터포털에서 K-apt 단지 기본정보 엑셀을 받아 자료 저장소(apt-data)의 kapt 폴더에 올리기'] });
     /* 6-2. 건축물대장 (매일 새벽, scripts/bldg.py) */
     const bs = await Data.bldgStatus().catch(() => null);
     if (bs) {
@@ -140,8 +141,8 @@ const Health = (() => {
     /* 7. KB 주간 (엑셀 올릴 때) */
     const kbL = Store.get('apt.kbw.v1', null), kbU = kbL && kbL.weeks && (!kb || kbL.last > kb.last) ? kbL : kb;
     add(kbU ? { id: 'kb', name: 'KB 주간 시계열', every: '직접 올릴 때', when: kbU.last, lv: byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30),
-      sum: `${String(kbU.last).slice(0, 4)}-${String(kbU.last).slice(4, 6)}-${String(kbU.last).slice(6, 8)} 주 기준 (${ago(kbU.last)})`, fix: byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30) === 'ok' ? [] : ['KB부동산 데이터허브에서 주간 시계열 엑셀 받기', '시장 신호 탭에서 그 엑셀 고르기 → [저장소용 파일 받기]', '받은 kb_weekly.json 을 GitHub 저장소 data 폴더에 올리기(덮어쓰기) — 엑셀은 저장소에 올리지 않아요'] }
-      : { id: 'kb', name: 'KB 주간 시계열', every: '직접 올릴 때', lv: 'warn', sum: '아직 없음', fix: ['시장 신호 탭에서 KB 주간 엑셀 고르기 → [저장소용 파일 받기] → data 폴더에 kb_weekly.json 올리기'] });
+      sum: `${String(kbU.last).slice(0, 4)}-${String(kbU.last).slice(4, 6)}-${String(kbU.last).slice(6, 8)} 주 기준 (${ago(kbU.last)})`, fix: byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30) === 'ok' ? [] : ['KB부동산 데이터허브에서 주간 시계열 엑셀 받기', '시장 신호 탭에서 그 엑셀 고르기 → [저장소용 파일 받기]', '받은 kb_weekly.json 을 자료 저장소(apt-data)의 data 폴더에 올리기(덮어쓰기) — 엑셀은 저장소에 올리지 않아요'] }
+      : { id: 'kb', name: 'KB 주간 시계열', every: '직접 올릴 때', lv: 'warn', sum: '아직 없음', fix: ['시장 신호 탭에서 KB 주간 엑셀 고르기 → [저장소용 파일 받기] → 자료 저장소(apt-data) data 폴더에 kb_weekly.json 올리기'] });
 
     /* 8. 행정구역 개편 → 내 기록 코드 바꾸기 (js/regfix.js) */
     const rf = Store.get('apt.regfix.v1', null), rl = rf && rf.runs && rf.runs[rf.runs.length - 1];

@@ -210,7 +210,7 @@ const Supply = (() => {
       : `<div class="bar"><strong>공급 자료가 아직 없습니다</strong></div>
         <ol class="spsteps">
           <li>공공데이터포털에서 <b>청약홈 분양정보 조회 서비스</b>, <b>청약홈 청약접수 경쟁률 조회 서비스</b> 활용 신청 (실거래와 같은 키)</li>
-          <li>GitHub 저장소 → <b>Actions</b> → <b>공급 자료 수집 (청약홈)</b> → <b>Run workflow</b></li>
+          <li>자료 저장소(apt-data) → <b>Actions</b> → <b>공급 자료 수집 (청약홈)</b> → <b>Run workflow</b></li>
           <li>처음에는 2020년 이후 공고를 모두 받느라 수십 분 걸립니다. 초록 체크가 뜨면 이 화면을 새로고침(Ctrl+Shift+R)</li>
         </ol>${err ? `<p class="hint">마지막 수집 기록 (${U.esc(status.asOf || '')}): ${err.map(U.esc).join('<br>')}</p>` : ''}`;
   }

@@ -260,7 +260,7 @@ const NaverLink = (() => {
           <li>네이버부동산에서 <a href="${COLLECTOR}">아틀라스 수집 버튼</a>의 <b>[단지 목록]</b>으로 지역을 모아 파일을 받아요.</li>
           <li>아래 <b>[네이버 목록 파일 열기]</b>로 그 파일을 열어요. (여러 개 한꺼번에 가능)</li>
           <li><b>확인 필요</b> 칸에서 맞는 단지를 골라요. 나머지는 확인만 해도 돼요.</li>
-          <li><b>[GitHub용 파일 받기]</b>를 눌러 받은 파일(지역코드.json, index.json)을 GitHub 저장소의 <b>data/naver</b> 폴더에 올려요.</li>
+          <li><b>[GitHub용 파일 받기]</b>를 눌러 받은 파일(지역코드.json, index.json)을 자료 저장소(<b>apt-data</b>)의 <b>data/naver</b> 폴더에 올려요.</li>
         </ol>
         <div class="nlrow"><input type="file" id="nlFile" accept=".json,application/json" multiple hidden><button class="primary" data-openfile>📂 네이버 목록 파일 열기</button>
           <button data-export ${work.size ? '' : 'disabled'}>⬇ GitHub용 파일 받기 (${work.size}개 지역)</button></div>

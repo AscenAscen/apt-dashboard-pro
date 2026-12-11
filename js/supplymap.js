@@ -600,7 +600,7 @@ const SupplyMap = (() => {
       more: () => { const d = $('smDrawer'); d.hidden = false; renderDrawer(); $('btnSmDrawer').classList.add('on'); } });
     LabelKit.on('supplymap', () => { if (map) drawOverlays(); });
     regions = await Data.regions();
-    fetch(`${CONFIG.DATA_URL}/population.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).then(d => { pop = d; if (data.rows.length && !$('tab-supplymap').hidden) { const rows = rowsF(); renderCards(rows); renderChart(rows); } }).catch(() => {});
+    Data.verUrl('population.json').then(u => fetch(u)).then(r => (r.ok ? r.json() : null)).then(d => { pop = d; if (data.rows.length && !$('tab-supplymap').hidden) { const rows = rowsF(); renderCards(rows); renderChart(rows); } }).catch(() => {});
     $('smFile').onchange = onFiles;
     $('btnSmUpload').onclick = () => $('smFile').click();
     $('btnSmUpload2').onclick = () => $('smFile').click();

@@ -63,7 +63,7 @@ const Cmp2 = (() => {
   let MID = null, MIDST = 0;                                          // 0 아직 · 1 받는 중 · 2 완료 · 3 실패
   const loadMid = () => {
     if (MIDST) return; MIDST = 1;
-    fetch(`${CONFIG.DATA_URL}/mid_school.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))).then((d) => {
+    Data.verUrl('mid_school.json').then(u => fetch(u)).then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))).then((d) => {
       MID = new Map(); (d.s || []).forEach(o => { if (!MID.has(o[2])) MID.set(o[2], []); MID.get(o[2]).push(o); }); MIDST = 2;
     }).catch(() => { MIDST = 3; }).then(() => { if (typeof redraw === 'function') redraw(); });
   };

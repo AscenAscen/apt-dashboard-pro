@@ -13,7 +13,7 @@ const Alerts = (() => {
   if (!root) return {};
   const $ = (id) => document.getElementById(id);
   const esc = (s) => U.esc(s);
-  const ACTIONS_URL = 'https://github.com/AscenAscen/apt-dashboard-pro/actions/workflows/alerts.yml';
+  const ACTIONS_URL = `https://github.com/${CONFIG.DATA_REPO || 'AscenAscen/apt-dashboard-pro'}/actions/workflows/alerts.yml`;      // 알림은 자료 저장소(apt-data)에서 돎
   const MAX_ITEMS = 300;
 
   let doc = { v: 1, on: 1, items: [] };       // 내가 등록한 단지

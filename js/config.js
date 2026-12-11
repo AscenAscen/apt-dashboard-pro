@@ -11,8 +11,11 @@ const CONFIG = {
   // 자료를 훑기 시작하는 날짜 (YYYYMMDD) — 이 날 이후 거래로 "📈 기간 밖 고점"(2020년·2023년 이후에 전고점보다 높았던 달)도 함께 살펴봅니다
   PEAK_FROM: 20200101,
 
-  // 데이터 폴더 위치 (같은 저장소면 그대로 두세요)
-  DATA_URL: 'data',
+  // 데이터 위치 — 자료는 따로 떼어 낸 "자료 저장소(apt-data)" 사이트에서 받습니다 (2026.12 저장소 분리)
+  //   되돌리려면(예전처럼 이 저장소의 data 폴더): DATA_URL: 'data'
+  DATA_URL: 'https://ascenascen.github.io/apt-data/data',
+  // 자동 수집이 도는 저장소 (수집 상태판·알림 탭의 "GitHub에서 실행 기록 보기" 링크가 여기로 감)
+  DATA_REPO: 'AscenAscen/apt-data',
 
   // 조회 목록에 한 번에 그리는 최대 줄 수 (너무 많으면 느려짐)
   MAX_ROWS: 1500,

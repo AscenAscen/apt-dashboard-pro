@@ -34,7 +34,24 @@ const Data = (() => {
       .catch(() => String(Math.floor(Date.now() / 600000)));
     return verP;
   }
-  const withVer = (path) => dataVer().then(v => `${CONFIG.DATA_URL}/${path}?v=${v}`);
+  /* 2026.12 바뀐 파일만 다시 받기: 자료 사이트가 배포할 때 만드는 ver.json(파일마다 내용 지문)을 먼저 한 번 읽고,
+     파일 주소 뒤에 그 파일의 지문을 붙입니다 → 내용이 같으면 주소도 같아서 저장해 둔 것을 그대로 씀(요청 0번).
+     ver.json 이 없거나 목록에 없는 파일은 예전처럼 수집 시각을 붙임. 오래된 해 실거래는 지역마다 묶은 지문(sale/코드/old). */
+  let mapP = null;
+  function verMap() {
+    if (!mapP) mapP = fetch(`${CONFIG.DATA_URL}/ver.json?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null)).catch(() => null);
+    return mapP;
+  }
+  async function withVer(path) {
+    const m = await verMap();
+    if (m && m.f) {
+      let v = m.f[path];
+      if (!v) { const t = /^(sale|rent)\/(\d{5})\/(\d{4})\.json$/.exec(path); if (t && +t[3] < (m.y0 || 0)) v = m.f[`${t[1]}/${t[2]}/old`]; }
+      if (v) return `${CONFIG.DATA_URL}/${path}?v=${v}`;
+    }
+    return `${CONFIG.DATA_URL}/${path}?v=${await dataVer()}`;
+  }
 
   function getJson(path, fallback) {
     if (!cache.has(path)) {
@@ -187,12 +204,13 @@ const Data = (() => {
 
   /** 작은 상태 파일만 잊고 다시 받게 함 (큰 자료·실거래는 그대로 둠) — 수집 상태 확인용 */
   const STATUS_FILES = ['status.json', 'extra_status.json', 'kapt_file_status.json', 'population_status.json', 'supply_status.json', 'migration_status.json', 'bldg_status.json'];
-  function refreshStatus() { STATUS_FILES.forEach(f => cache.delete(f)); }
+  function refreshStatus() { STATUS_FILES.forEach(f => cache.delete(f)); mapP = null; }
 
   /** 저장해 둔 파일을 잊고 다음에 다시 받게 함 (code 를 주면 그 지역만) */
   function refresh(code) {
     for (const k of [...cache.keys()]) if (!code || k.includes(`/${code}/`) || k === `index/${code}.json`) cache.delete(k);
     if (code) kaptCache.delete(code); else kaptCache.clear();
+    mapP = null;                                                   // 지문 표도 새로 받아서 바뀐 파일이면 새로 받게
   }
 
   const summary = () => getJson('summary.json', null);
@@ -248,7 +266,7 @@ const Data = (() => {
   const cx = (sd) => getJson(`cx/${sd}.json`, null);   // 단지 요약 (비슷한 단지 찾기용, scripts/cx_summary.py)
   const kaptFile = () => getJson('kapt_file_status.json', null);   // K-apt 엑셀 → 세대수 변환 결과 (scripts/kapt_file.py)
 
-  return { json: getJson, refreshStatus, regions, status, index, loadYears, parseKey, eachTrade, stats, peakTrough, refPrice, ymAdd, complexTrades, refresh, summary, kapt, vlRat, extraOf, bldgStatus, signals, rone, monthly, kbWeekly, extraStatus, kaptFile, cx, names };
+  return { json: getJson, verUrl: withVer, refreshStatus, regions, status, index, loadYears, parseKey, eachTrade, stats, peakTrough, refPrice, ymAdd, complexTrades, refresh, summary, kapt, vlRat, extraOf, bldgStatus, signals, rone, monthly, kbWeekly, extraStatus, kaptFile, cx, names };
 })();
 
 /* ───────────── 공통 도구 ───────────── */

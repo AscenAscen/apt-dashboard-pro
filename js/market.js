@@ -57,7 +57,7 @@ const Market = (() => {
       const { local, at, ...rest } = kb, out = { ...rest, base: '2026.1.12=100', updated: `${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())} ${p2(t.getHours())}:${p2(t.getMinutes())}` };
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })); a.download = 'kb_weekly.json'; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      U.toast('kb_weekly.json 을 받았습니다. GitHub 저장소의 data 폴더에 올리면(덮어쓰기) 모든 기기에서 보입니다.');
+      U.toast('kb_weekly.json 을 받았습니다. 자료 저장소(apt-data)의 data 폴더에 올리면(덮어쓰기) 모든 기기에서 보입니다.');
     };
     $('kbsTable').onclick = (e) => {
       const th = e.target.closest('th[data-sort]'); if (th) { const k = th.dataset.sort; kbsSort = kbsSort === k ? '-' + k : k; return kbSignals(); }

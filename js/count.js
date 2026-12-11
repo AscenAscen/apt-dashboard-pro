@@ -264,10 +264,10 @@ const CountTab = (() => {
   function load() {
     if (loading) return loading;
     $('cnAsOf').textContent = '단지 자료를 읽는 중…';
-    loading = fetch(`${CONFIG.DATA_URL}/count.json`, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => {
+    loading = Data.verUrl('count.json').then(u => fetch(u)).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => {
       if (!d || !d.rows) {
         loading = null;
-        $('cnAsOf').innerHTML = '<b>아직 단지 수 자료가 없습니다.</b> GitHub 저장소 → Actions → <b>K-apt 세대수 변환 · 사이트 배포</b> → <b>Run workflow</b> 를 한 번 눌러 주세요. 끝나면(2~3분) 이 화면을 새로고침하세요. (매일 자동 수집 때도 함께 만들어집니다)';
+        $('cnAsOf').innerHTML = '<b>아직 단지 수 자료가 없습니다.</b> 자료 저장소(apt-data) → Actions → <b>K-apt 세대수 변환 · 사이트 배포</b> → <b>Run workflow</b> 를 한 번 눌러 주세요. 끝나면(2~3분) 이 화면을 새로고침하세요. (매일 자동 수집 때도 함께 만들어집니다)';
         return;
       }
       D = d;
