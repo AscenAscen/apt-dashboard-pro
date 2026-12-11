@@ -1,0 +1,319 @@
+/* ─────────────────────────────────────────────────────────
+   onepan-core.js — [한판정리] 계산 부분 (2026.12 · 휴대폰 새 화면 M2 에서 떼어 냄)
+   · PC 한판정리 탭(js/onepan.js)과 휴대폰 한판 화면(js/m-onepan.js)이 같은 규칙을 씀 → 한쪽만 고치면 둘 다 바뀜
+   · 들어 있는 것: 저장(apt.onepan.v1 · apt.onepanOpts.v1) · 달별 호가 기록 · 억대 칸 · 지역 순서 · 평형 묶음(59/74/84) ·
+     필터 · 카드 만들기 · 비교 달 · 정렬 · 수집 결과 읽기/미리보기/올리기 · 네이버 단지 → 한판 단지
+   · 화면(HTML)은 없습니다. 상태는 OnePanCore.S (items · opts · regMap) 하나를 둘이 함께 씁니다.
+   ───────────────────────────────────────────────────────── */
+const OnePanCore = (() => {
+  const KEY = 'apt.onepan.v1', OKEY = 'apt.onepanOpts.v1';
+
+  /* ── 기본 가로 순서 (지역코드) — 서울 급지순 → 경기 급지순 ── */
+  const SEOUL = ['11680', '11650', '11170', '11710',                 // 강남 서초 용산 송파
+    '11200', '11440', '11215', '11470',                              // 성동 마포 광진 양천
+    '11740', '11590', '11560', '11110', '11140',                     // 강동 동작 영등포 종로 중구
+    '11410', '11230', '11500', '11290', '11380', '11620', '11350',   // 서대문 동대문 강서 성북 은평 관악 노원
+    '11530', '11545', '11260', '11305', '11320'];                    // 구로 금천 중랑 강북 도봉
+  const GG = ['41290', '41135', '41465', '41173', '41131', '41463', '41133',   // 과천 분당 수지 동안 수정 기흥 중원
+    '41310', '41410', '41192', '41194', '41196', '41461'];                     // 구리 군포 원미 소사 오정 처인
+  const DEF_ORDER = [...SEOUL, ...GG];
+  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, ls: true, empty: false, rf: null, trk: false, trkF: '', cmp: false, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [],
+    vm: 0, cm: 'auto', axis: 'sale', ib: { w: 1, lo: 1, hi: 10, cuts: null }, sort: 'sd', invMax: 0, invNa: false, rfb: 'm3', keep: 24,
+    fav: [], notes: {}, tagList: ['관심', '학군', '역세권', '임장완료', '보류'], show: { star: true, tag: true, memo: true, surge: false, real: false, rateBar: false },
+    f2: { star: false, tag: '', surge: false }, colFold: [], colHide: [], remindOff: '',
+    gv: { show: true, open: true, m: 's', rg: 12 }, rc: { show: true, open: true, k: 'sn', rg: 6, codes: null, fair: true } };
+
+  const S = { items: {},                 // { 네이버번호: 단지 }
+    opts: { ...DEF_OPTS },
+    regMap: new Map() };         // 지역코드 → [코드, 시도, 시군구]
+
+  function load() {
+    const v = Store.get(KEY, null); S.items = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    const o = Store.get(OKEY, null) || {};
+    S.opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, ib: { ...DEF_OPTS.ib, ...(o.ib || {}) }, gv: { ...DEF_OPTS.gv, ...(o.gv || {}) }, show: { ...DEF_OPTS.show, ...(o.show || {}) }, f2: { ...DEF_OPTS.f2, ...(o.f2 || {}) }, rc: { ...DEF_OPTS.rc, ...(o.rc || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
+    if (!Array.isArray(S.opts.order) || !S.opts.order.length) S.opts.order = DEF_ORDER.slice();
+    if (!Array.isArray(S.opts.fav)) S.opts.fav = [];
+    ['colFold', 'colHide', 'tagList'].forEach(k => { if (!Array.isArray(S.opts[k])) S.opts[k] = DEF_OPTS[k].slice(); });
+    if (!S.opts.notes || typeof S.opts.notes !== 'object') S.opts.notes = {};
+    let moved = 0;
+    for (const it of Object.values(S.items)) if (it && migrate(it)) moved++;      // 예전 "최신·지난 호가" → 달별 기록으로 (한 번만)
+    if (moved) save();
+  }
+
+  /* ═════════ 달별 호가 기록: it.h = { 평형: { YYYYMM: { s, sn, r, rn, sk, ls, lsd, at } } } ═════════
+     it.q[평형] 은 가장 최근 달 기록의 복사본 (수집용 엑셀 등 예전 기능이 그대로 쓰도록) */
+  const ymOfAt = (at) => { const m = String(at || '').match(/(\d{4})\D{1,3}(\d{1,2})/); return m && +m[2] >= 1 && +m[2] <= 12 ? +m[1] * 100 + +m[2] : 0; };
+  const ymAdd = (ym, k) => { let y = Math.floor(ym / 100), mo = (ym % 100) + k; while (mo < 1) { mo += 12; y--; } while (mo > 12) { mo -= 12; y++; } return y * 100 + mo; };
+  const ymShort = (ym) => `${String(Math.floor(ym / 100)).slice(2)}.${ym % 100}`;
+  const hist = (it, g) => (it.h && it.h[g]) || {};
+  const ymsOf = (map) => Object.keys(map || {}).map(Number).filter(y => y && map[y]).sort((a, b) => b - a);   // 최근 달부터
+  const recOf = (q) => { const r = {}; ['s', 'sn', 'r', 'rn', 'sk', 'ls', 'lsd', 'at'].forEach(k => { if (q[k] !== undefined && q[k] !== null && q[k] !== '') r[k] = q[k]; }); if (!('s' in r)) r.s = null; return r; };
+  function migrate(it) {
+    if (it.h && it.hv === 1) return false;
+    it.h = it.h || {};
+    for (const [g, q] of Object.entries(it.q || {})) {
+      if (!q || (it.h[g] && Object.keys(it.h[g]).length)) continue;
+      const ym = ymOfAt(q.at); if (!ym) continue;
+      const H = it.h[g] = {}; H[ym] = recOf(q);
+      const p = q.prev, pym = p && ymOfAt(p.at);
+      if (p && pym && pym !== ym && (p.s != null || p.r != null)) H[pym] = recOf({ s: p.s ?? null, r: p.r ?? null, at: p.at });
+    }
+    it.hv = 1; return true;
+  }
+  /** it.q[평형] = 가장 최근 달 기록 */
+  function syncQ(it, g) {
+    const H = hist(it, g), y = ymsOf(H)[0];
+    it.q = it.q || {};
+    if (y) it.q[g] = { ...H[y] }; else if (it.h && it.h[g]) delete it.q[g];
+  }
+  /** 기준 달: 0 = 카드마다 가장 최근 기록 */
+  function pickView(map) { const ys = ymsOf(map); if (!ys.length) return 0; if (!S.opts.vm) return ys[0]; return map[S.opts.vm] ? S.opts.vm : 0; }
+  /** 비교 달: auto = 바로 전 기록 · mN = N개월 전(없으면 그 전 기록) · YYYYMM = 그 달 */
+  function pickCmp(map, base) {
+    const ys = ymsOf(map), cm = String(S.opts.cm || 'auto');
+    if (!base) return 0;
+    if (cm === 'auto') return ys.find(y => y < base) || 0;
+    if (/^m\d+$/.test(cm)) { const t = ymAdd(base, -+cm.slice(1)); return ys.find(y => y <= t) || 0; }
+    const y = +cm; return y && y < base && map[y] ? y : 0;
+  }
+  /** 전세 호가가 없을 때 최근 3개월 안 전세로 대신 */
+  function rentAlt(map, base) {
+    if (S.opts.rfb === 'none' || !base) return null;
+    const lo = ymAdd(base, -3), y = ymsOf(map).find(x => x < base && x >= lo && map[x].r != null);
+    return y ? { r: map[y].r, ym: y } : null;
+  }
+  /** 한 달 기록(map) → 카드에 쓸 q (+ 비교용 prev · 대신 쓴 전세) */
+  function viewQ(map) {
+    const vy = pickView(map); if (!vy) return { q: {}, vy: 0 };
+    const q = { ...map[vy], ym: vy }, base = vy, py = pickCmp(map, base);
+    if (py) q.prev = { s: map[py].s ?? null, r: map[py].r ?? null, sn: map[py].sn ?? null, rn: map[py].rn ?? null, at: ymLabel(py), ym: py };
+    if (q.r == null && q.s != null) { const a = rentAlt(map, base); if (a) { q.rAlt = a.r; q.rAltYm = a.ym; } }
+    return { q, vy };
+  }
+  /** 카드 값 채우기: 전세(대신 포함) · 투자금 · 전세가율 · 세로 칸 값(v) */
+  function enrich(c) {
+    const q = c.q || {}, r = q.r ?? q.rAlt ?? null;
+    c.rr = r; c.rAlt = q.r == null && q.rAlt != null;
+    c.inv = c.s != null && r != null ? c.s - r : null;
+    c.rate = c.s && r != null ? Math.round(r / c.s * 1000) / 10 : null;
+    c.v = S.opts.axis === 'inv' ? c.inv : c.s;
+    const p = q.prev, a = q.sn, b = p && p.sn;                        // 매물 급증·급감: 비교 달보다 ±30% 이상 (둘 다 3건 이상일 때)
+    c.surge = a != null && b != null && Math.max(a, b) >= 3 && b > 0 && Math.abs(a - b) / b >= 0.3 ? Math.round((a - b) / b * 100) : null;
+    c.note = noteOf(c.it.n);
+    return c;
+  }
+  /* ── 별표 · 태그 · 메모 (단지마다 · 한판정리 설정에 저장) ── */
+  const noteOf = (n) => (S.opts.notes || {})[String(n)] || null;
+  function setNote(n, patch) {
+    const k = String(n), cur = { ...(S.opts.notes[k] || {}), ...patch };
+    if (!cur.star && !(cur.tags || []).length && !cur.memo) delete S.opts.notes[k]; else S.opts.notes[k] = cur;
+    saveOpts();
+  }
+  function passNote(c) {
+    const f = S.opts.f2 || {}, nt = c.note || {};
+    if (f.star && !nt.star) return false;
+    if (f.tag && !(nt.tags || []).includes(f.tag)) return false;
+    if (f.surge && c.surge == null) return false;
+    return true;
+  }
+  /** 투자금 필터 */
+  function passInv(c) {
+    if (!(S.opts.invMax > 0)) return true;
+    if (c.inv == null) return !!S.opts.invNa && c.s != null;
+    return c.inv <= S.opts.invMax * 10000;
+  }
+  const save = () => Store.set(KEY, S.items);
+  const saveOpts = () => Store.set(OKEY, S.opts);
+
+  /* ── 억대 칸: [{ lo, hi, label }] 비싼 칸이 위 (단위: 억) ── */
+  function bands() {
+    const inv = S.opts.axis === 'inv', b = inv ? S.opts.ib : S.opts.band;
+    let cuts = Array.isArray(b.cuts) && b.cuts.length >= 2 ? [...new Set(b.cuts.map(Number).filter(x => x > 0))].sort((x, y) => x - y) : null;
+    if (!cuts) { const w = Math.max(0.5, +b.w || 1); cuts = []; for (let x = +b.lo || (inv ? 1 : 3); x <= (+b.hi || (inv ? 10 : 30)) + 1e-9; x = Math.round((x + w) * 100) / 100) cuts.push(x); }
+    const out = [{ lo: cuts[cuts.length - 1], hi: Infinity, label: `${fmt(cuts[cuts.length - 1])}억 이상` }];
+    for (let i = cuts.length - 1; i > 0; i--) {
+      const lo = cuts[i - 1], hi = cuts[i];
+      out.push({ lo, hi, label: hi - lo === 1 && Number.isInteger(lo) ? `${fmt(lo)}억대` : `${fmt(lo)}~${fmt(hi)}억` });
+    }
+    out.push({ lo: -Infinity, hi: cuts[0], label: `${fmt(cuts[0])}억 미만` });
+    return out;
+  }
+  const fmt = (x) => (Number.isInteger(x) ? String(x) : x.toFixed(1).replace(/\.0$/, ''));
+
+  /* ── 가로 지역: 기본 순서 + 단지가 있는데 순서에 없는 지역은 끝에 붙임 ── */
+  function columns() {
+    const list = S.opts.order.filter(c => S.regMap.has(c));
+    Object.values(S.items).forEach(it => { if (it && it.code && !list.includes(it.code) && S.regMap.has(it.code)) list.push(it.code); });
+    return list;
+  }
+
+  /* ── 평형 묶음 (수집 버튼과 같은 기준: 59 = 58~60.9㎡, 74 = 72~76.9㎡, 84 = 83~85.9㎡) ── */
+  const binOf = (a) => { a = +a; return a >= 58 && a < 61 ? 59 : a >= 72 && a < 77 ? 74 : a >= 83 && a < 86 ? 84 : Math.floor(a); };
+  const eok = (man) => (man == null ? '' : (man / 10000).toFixed(man >= 100000 ? 1 : 2).replace(/\.0+$|(\.\d*?)0+$/, '$1') + '억');
+  const KIND = { A04: '재건축', B01: '분양권' };
+  const nvLink = (n) => `https://fin.land.naver.com/complexes/${n}`;
+
+  /** 네이버 단지 정보 → 평형 목록 { g: { exc, sup, hh, types } } (g = 전용㎡ 내림) */
+  function pyeongsOf(it) {
+    const out = {};
+    (it && it.p || []).forEach(p => {
+      const g = Math.floor(+p[1]); if (!(g > 0)) return;
+      const o = out[g] || (out[g] = { exc: +p[1], sup: +p[2] || null, hh: 0, types: [] });
+      o.hh += +p[4] || 0; if (p[3]) o.types.push(String(p[3]));
+    });
+    return out;
+  }
+  /** 검색에서 고른 단지 → 저장할 단지 */
+  function fromFinder(x) {
+    const nv = Finder.naver(x.code, x.key);
+    return { n: x.nv, code: x.code, key: x.key, nm: x.nvName || x.name, dn: x.dong || (nv && nv.dn) || '', yr: x.yr || (nv && +String(nv.ua || '').slice(0, 4)) || null,
+      hh: x.hh || (nv && nv.hh) || null, kind: x.kind || (nv && nv.t) || '', ps: pyeongsOf(nv), sel: [], q: {}, t: Date.now() };
+  }
+
+  /* ── 필터 (보기만 바꿈 — 넣어 둔 평형은 지우지 않음) ── */
+  function passItem(it) {
+    const f = S.opts.f;
+    if (f.hh && it.hh && it.hh < f.hh) return false;
+    if (f.hh && !it.hh && !f.hhNa) return false;
+    if (f.yr && it.yr && it.yr < f.yr) return false;
+    return true;
+  }
+  function passG(g) {
+    const f = S.opts.f, ps = f.ps || [];
+    if (ps.length && !ps.includes(binOf(g))) return false;
+    if (f.gmin && g < f.gmin) return false;
+    if (f.gmax && g > f.gmax) return false;
+    return true;
+  }
+  /** 판에 놓을 카드들: [{ it, g, s(만원)|null }] */
+  /** 시세트래킹 단지 → 카드 (읽기만 — 시세트래킹 기록은 바꾸지 않음) */
+  function trkCards() {
+    const out = []; let hid = 0;
+    if (typeof Tracking === 'undefined') return { list: out, hid };
+    const f = S.opts.trkF || '';
+    for (const t of Tracking.all()) {
+      if (f && !(t.folders || []).includes(f)) continue;
+      const qs0 = t.quotes || {}, qs = {};
+      Object.keys(qs0).forEach(y => { const v = qs0[y]; if (v && (v.s != null || v.r != null)) qs[y] = { s: v.s ?? null, sn: v.sn ?? null, r: v.r ?? null, rn: v.rn ?? null, sk: !!((t.qs || {})[y]) }; });
+      const it = { n: 'trk:' + t.id, id: t.id, code: t.code, key: t.key, nm: t.name, dn: t.dong || '', yr: +t.buildYear || null, hh: +String(t.households || '').replace(/[^\d]/g, '') || null, kind: '', trk: true };
+      const g = +t.g;
+      if (!passItem(it) || !passG(g)) { hid++; continue; }
+      const { q, vy } = viewQ(qs);
+      if (S.opts.vm && !vy) { hid++; continue; }                                    // 고른 달에 기록이 없는 단지
+      q.atText = vy ? `${ymLabel(vy)}${(t.qt || {})[vy] ? ` · ${(t.qt || {})[vy]} 입력` : ''}` : '';
+      const c = enrich({ it, g, s: q.s ?? null, q });
+      if (!passInv(c) || !passNote(c)) { hid++; continue; }
+      out.push(c);
+    }
+    return { list: out, hid };
+  }
+  function cards() {
+    if (S.opts.trk) return trkCards();
+    const out = []; let hid = 0;
+    for (const it of Object.values(S.items)) {
+      if (!it || !Array.isArray(it.sel)) continue;
+      for (const g of it.sel) {
+        if (!passItem(it) || !passG(g)) { hid++; continue; }
+        const H = hist(it, g);
+        let q;
+        if (Object.keys(H).length) q = viewQ(H).q;
+        else q = S.opts.vm ? {} : { ...((it.q || {})[g] || {}) };                   // 기록이 없는 카드 (예전 형식)
+        const c = enrich({ it, g, s: q.s ?? null, q });
+        if (!passInv(c) || !passNote(c)) { hid++; continue; }
+        out.push(c);
+      }
+    }
+    return { list: out, hid };
+  }
+  const bandIdx = (bs, s) => (s == null ? -1 : bs.findIndex(b => s / 10000 >= b.lo && s / 10000 < b.hi));
+  /** 카드가 놓일 줄: 칸 번호 · 'none'(호가 없음) · 'nor'(전세 호가 없음 — 투자금 기준) */
+  const rowOf = (bs, c) => (c.v != null ? (bandIdx(bs, c.v) < 0 ? 'none' : bandIdx(bs, c.v)) : S.opts.axis === 'inv' && c.s != null ? 'nor' : 'none');
+
+  /** 기록이 있는 달들 (최근부터) */
+  function monthsAll() {
+    const set = new Set();
+    if (S.opts.trk && typeof Tracking !== 'undefined') Tracking.all().forEach(t => Object.keys(t.quotes || {}).forEach(y => { const v = t.quotes[y]; if (v && (v.s != null || v.r != null)) set.add(+y); }));
+    else Object.values(S.items).forEach(it => Object.values(it.h || {}).forEach(H => Object.keys(H || {}).forEach(y => set.add(+y))));
+    return [...set].filter(Boolean).sort((a, b) => b - a);
+  }
+  const cmpName = () => { const c = String(S.opts.cm || 'auto'); return c === 'auto' ? '바로 전 기록' : /^m\d+$/.test(c) ? (c === 'm12' ? '1년 전' : `${c.slice(1)}개월 전`) : ymLabel(+c); };
+  /** 비교 달과 비교: { d(만원), kind: up|dn|same|new|gone|none, prev, moved } — 투자금 기준이면 투자금 변동 */
+  function cmpOf(c, bs) {
+    const p = c.q && c.q.prev, inv = S.opts.axis === 'inv';
+    const pv = !p ? null : inv ? (p.s != null && p.r != null ? p.s - p.r : null) : p.s;
+    const cv = inv ? c.inv : c.s;
+    if (!p || pv == null) return { kind: cv != null && p ? 'new' : 'none' };
+    if (cv == null) return { kind: 'gone', prev: p, pv };
+    const d = cv - pv, bi = bandIdx(bs, cv), pi = bandIdx(bs, pv);
+    return { d, kind: d > 0 ? 'up' : d < 0 ? 'dn' : 'same', prev: p, pv, moved: bi !== pi ? (bi < pi ? 'up' : 'dn') : '' };
+  }
+  /* 칸 안 정렬 */
+  const SORTS = { sd: ['매매 높은 순', c => c.s, -1], sa: ['매매 낮은 순', c => c.s, 1], inv: ['투자금 적은 순', c => c.inv, 1], rate: ['전세가율 높은 순', c => c.rate, -1],
+    hh: ['세대수 많은 순', c => +c.it.hh || null, -1], yr: ['신축 순', c => +c.it.yr || null, -1] };
+  function sortCards(arr) {
+    const [, f, dir] = SORTS[S.opts.sort] || SORTS.sd;
+    const k = (a, b) => { const x = f(a), y = f(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); };
+    return arr.sort((a, b) => k(a, b) || (b.s || 0) - (a.s || 0) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
+  }
+
+  const ymLabel = (ym) => `${Math.floor(ym / 100)}년 ${ym % 100}월`;
+  const nowYm = () => { const d = new Date(); return d.getFullYear() * 100 + d.getMonth() + 1; };
+  const rowId = (it, g) => `${it.code}|${it.key || `${it.dn || ''}||${it.nm}`}#${g}`;     // 아틀라스ID 칸 (수집 버튼이 그대로 돌려줌)
+  const regName = (code) => (S.regMap.get(code) ? S.regMap.get(code)[2] : code);
+
+  /** ② 결과 파일 읽기 → [{ n, g, s, sn, r, rn, sk }] */
+  async function readResult(f) {
+    const res = await NaverQuote.readFile(f);           // 수집 버튼 결과(.json/.xlsx) 읽기 — 시세트래킹 기록은 건드리지 않음
+    const byId = new Map();
+    for (const it of Object.values(S.items)) for (const g of Object.keys(it.ps || {})) byId.set(rowId(it, +g), { n: it.n, g: +g });
+    const out = [], miss = [];
+    for (const x of res.rows) {
+      let hit = byId.get(String(x.id));
+      if (!hit && x.n && S.items[x.n]) { const g = +(x.g ?? String(x.id).split('#')[1]); if (g) hit = { n: x.n, g: Math.floor(g) }; }
+      if (!hit) { miss.push(x); continue; }
+      out.push({ ...hit, s: x.s ?? null, sn: x.sn ?? null, r: x.r ?? null, rn: x.rn ?? null, sk: !!x.sk, ls: x.ls ?? null, lsd: x.lsd || '' });
+    }
+    return { ym: res.ym, at: res.at || '', rows: out, miss };
+  }
+
+  /** 네이버 단지 하나 → 저장할 단지 (평형 목록 포함) */
+  function fromNaver(code, x) {
+    const link = (x.a || []).find(([c]) => c === code);
+    return { n: x.n, code, key: link ? link[1] : `${x.dn || ''}|${x.j || ''}|${x.nm || x.n}`, nm: x.nm, dn: x.dn || '', yr: +String(x.ua || '').slice(0, 4) || null,
+      hh: x.hh || null, kind: x.t || '', ps: pyeongsOf(x), sel: [], q: {}, t: Date.now() };
+  }
+
+  /* ── ② 수집 결과 올리기: 미리보기 계산 · 달별 기록에 넣기 (PC 탭과 휴대폰 화면이 같이 씀) ── */
+  function plan(res) {
+    const ym = ymOfAt(res.at) || (+res.ym > 190000 ? +res.ym : 0) || nowYm();
+    const keepAxis = S.opts.axis; S.opts.axis = 'sale';                       // 미리보기는 매매 호가 억대 기준
+    const bs = bands(); S.opts.axis = keepAxis;
+    const lab = (s) => { if (s == null) return '호가 없음'; const i = bandIdx(bs, s); return i < 0 ? '' : bs[i].label; };
+    const before = (it, g) => { const H = hist(it, g); if (H[ym]) return H[ym]; const y = ymsOf(H).find(v => v < ym); return y ? H[y] : ((it.q || {})[g] || {}); };
+    const pl = res.rows.map(x => {
+      const it = S.items[x.n], old = it ? before(it, x.g) : {};
+      const kind = old.s == null && x.s != null ? 'nw' : old.s != null && x.s != null && x.s !== old.s ? (x.s > old.s ? 'up' : 'dn') : (old.s != null && x.s == null ? 'gone' : 'same');
+      return { x, it, old, kind, move: lab(old.s) !== lab(x.s) };
+    }).filter(p => p.it);
+    const cnt = (k) => pl.filter(p => p.kind === k).length, moves = pl.filter(p => p.move).length;
+    const had = pl.filter(p => hist(p.it, p.x.g)[ym]).length;
+    const later = pl.filter(p => ymsOf(hist(p.it, p.x.g))[0] > ym).length;
+    return { ym, bs, lab, pl, cnt, moves, had, later };
+  }
+  function applyRows(pl, ym, at, fname) {
+      const cut = ymAdd(nowYm(), -Math.max(3, +S.opts.keep || 24));          // 보관 기간보다 오래된 달은 정리
+      for (const p of pl) {
+        const it = p.it, g = p.x.g;
+        migrate(it); it.h = it.h || {};
+        const H = it.h[g] = it.h[g] || {};
+        H[ym] = recOf({ s: p.x.s, sn: p.x.sn, r: p.x.r, rn: p.x.rn, sk: p.x.sk || undefined, ls: p.x.ls ?? undefined, lsd: p.x.ls != null && p.x.lsd ? p.x.lsd : undefined, at: at });
+        Object.keys(H).forEach(y => { if (+y < cut) delete H[y]; });
+        syncQ(it, g);
+      }
+      S.opts.log = [{ at: at, ym, file: fname, n: pl.length }, ...(S.opts.log || [])].slice(0, 30);
+      save(); saveOpts();
+  }
+
+
+  return { S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY };
+})();

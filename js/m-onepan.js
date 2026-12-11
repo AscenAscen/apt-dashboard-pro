@@ -1,0 +1,300 @@
+/* ─────────────────────────────────────────────────────────
+   m-onepan.js — 휴대폰 새 화면의 [한판] (2026.12 · M2)
+   · 한 화면에 한 지역 · 옆으로 밀거나 ‹ › 로 다음 지역 · 억대 칸마다 단지 카드 (매매 호가 기준)
+   · 할 수 있는 것: 보기 · 필터(평형·세대수·연식·기준 달·트래킹 단지로 보기) · 단지 넣기·평형 넣고 빼기·단지 빼기 ·
+     별표·태그·메모 · ② 수집 결과 올리기(미리보기 → 복구 지점 → 올리기)
+   · PC 에서만: ① 수집용 엑셀 받기 · 한판 엑셀/이미지 · 달별 기록 지우기 · 지역 순서·억대 칸 설정
+   · 계산은 모두 js/onepan-core.js (PC 한판정리 탭과 같은 규칙 · 같은 저장 apt.onepan.v1 / apt.onepanOpts.v1)
+   ───────────────────────────────────────────────────────── */
+(() => {
+  const C = OnePanCore, S = C.S, { esc, I } = M;
+  const $ = (s, r = document) => r.querySelector(s);
+  const toast = (t) => U.toast(t);
+  const CKEY = 'apt.m.opCol';                          // 보고 있던 지역 (이 기기)
+  let root = null, loaded = false;
+  const eok = (v) => (v == null ? '-' : C.eok(v));
+  const regLabel = (code) => { const r = S.regMap.get(code); if (!r) return code; const sgg = String(r[2] || ''); const m = sgg.match(/^(\S+시)\s+(\S+구)$/); return m ? `${m[1]} ${m[2]}` : sgg; };
+
+  async function ensure() {
+    if (loaded) return;
+    C.load();
+    try { S.regMap = await Kit.regions(); } catch (e) { console.warn('[m-onepan] 지역 목록', e); }
+    loaded = true;
+  }
+
+  /* ── 판 계산 (PC render 와 같은 순서: 카드 → 비교 → 칸) ── */
+  function board() {
+    const bs = C.bands(), got = C.cards();
+    const list = got.list; list.forEach(c => { c.cmp = C.cmpOf(c, bs); });
+    const byCode = new Map();
+    for (const c of list) { const a = byCode.get(c.it.code) || []; a.push(c); byCode.set(c.it.code, a); }
+    const order = C.columns().filter(code => byCode.has(code));
+    for (const code of byCode.keys()) if (!order.includes(code)) order.push(code);
+    return { bs, list, hid: got.hid, byCode, order };
+  }
+  function curCode(order) {
+    let code = Store.get(CKEY, '');
+    if (!order.includes(code)) code = order[0] || '';
+    return code;
+  }
+
+  /* ── 카드 한 장 ── */
+  function cardHtml(c) {
+    const it = c.it, q = c.q || {}, nt = c.note || {}, inv = S.opts.axis === 'inv';
+    const yy = it.yr ? `'${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}` : '';
+    const r = q.r != null ? eok(q.r) : c.rAlt ? `${eok(q.rAlt)}<span class="m-sub">(${q.rAltYm % 100}월)</span>` : '';
+    let ch = '';
+    if (c.cmp) {
+      const k = c.cmp.kind;
+      ch = k === 'up' ? `<span class="m-up">▲${eok(Math.abs(c.cmp.d)).replace('억', '')}</span>` : k === 'dn' ? `<span class="m-down">▼${eok(Math.abs(c.cmp.d)).replace('억', '')}</span>`
+        : k === 'same' ? '<span class="m-sub">그대로</span>' : k === 'new' ? '<span class="m-gold">새 호가</span>' : k === 'gone' ? '<span class="m-sub">호가 사라짐</span>' : '';
+    }
+    const main = inv ? (c.inv != null ? eok(c.inv) : '-') : (c.s != null ? eok(c.s) : '<span class="m-sub">호가 없음</span>');
+    const sub = inv ? `매매 ${eok(c.s)} · 전세 ${r || '-'}${c.rate != null ? ` · ${c.rate}%` : ''}` : `${c.g}㎡${r ? ` · 전세 ${r}` : ''}${q.sk ? ' · <span class="m-gold">세낀</span>' : ''}`;
+    const tags = (nt.tags || []).map(t => `<span class="op-tag">#${esc(t)}</span>`).join('');
+    return `<button type="button" class="op-card${c.s == null ? ' noq' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}">
+      <span class="m-grow" style="min-width:0"><span class="op-nm">${nt.star ? '<span class="m-gold">★</span> ' : ''}${esc(it.nm)} <span class="m-sub">${[yy, hh].filter(Boolean).join(' · ')}</span></span>
+        <span class="m-sub" style="display:block">${inv ? `${c.g}㎡ · ` : ''}${sub}</span>${tags || nt.memo ? `<span style="display:block;margin-top:2px">${tags}${nt.memo ? `<span class="m-sub">📝 ${esc(String(nt.memo).slice(0, 30))}</span>` : ''}</span>` : ''}</span>
+      <span style="text-align:right;flex:none"><b style="font-size:16px">${main}</b><span style="display:block;font-size:11px">${ch}</span></span></button>`;
+  }
+
+  /* ── 화면 ── */
+  function draw() {
+    if (!root || !root.isConnected) return;
+    const B = board(), o = S.opts, code = curCode(B.order), idx = B.order.indexOf(code), N = B.order.length;
+    const nItems = o.trk ? new Set(B.list.map(c => c.it.id)).size : Object.keys(S.items).length;
+    const last = (o.log || [])[0];
+    const ps = (o.f && o.f.ps) || [];
+    const fN = (ps.length ? 1 : 0) + (o.f.hh ? 1 : 0) + (o.f.yr ? 1 : 0) + (o.vm ? 1 : 0) + (o.f2 && (o.f2.star || o.f2.tag) ? 1 : 0);
+    let body = '';
+    if (!nItems) {
+      body = `<div class="m-card m-soon"><b>${o.trk ? '시세트래킹에 담은 단지가 없어요' : '아직 한판에 넣은 단지가 없어요'}</b><p class="m-note">${o.trk ? '시세트래킹에 단지를 담으면 여기서 억대별로 보여요.' : '[＋ 단지 넣기]로 단지와 평형을 고르거나, PC에서 "지역 전체 넣기"로 한꺼번에 넣을 수 있어요.'}</p>${o.trk ? '' : `<button class="m-btn pri" data-add>＋ 단지 넣기</button>`}</div>`;
+    } else if (!N) {
+      body = `<div class="m-card m-soon"><b>지금 필터에 맞는 카드가 없어요</b><p class="m-note">카드 ${B.hid}장이 필터 때문에 숨어 있어요.</p><button class="m-btn" data-filter>필터 바꾸기</button></div>`;
+    } else {
+      const cs = C.sortCards(B.byCode.get(code).slice());
+      const rows = new Map(); cs.forEach(c => { const k = C.rowOf(B.bs, c); const a = rows.get(k) || []; a.push(c); rows.set(k, a); });
+      const sec = (label, arr, extra) => `<div class="op-band${extra || ''}"><span>${esc(label)}</span><span class="m-sub">${arr.length}</span></div>${arr.map(cardHtml).join('')}`;
+      body = B.bs.map((b, i) => (rows.get(i) ? sec(b.label, rows.get(i)) : '')).join('') +
+        (rows.get('nor') ? sec('전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec('호가 없음', rows.get('none'), ' none') : '');
+    }
+    const nCards = N ? B.byCode.get(code).length : 0;
+    root.innerHTML = `<div class="m-top"><h1>한판정리</h1><span class="m-row" style="gap:6px"><button class="m-chip${fN ? ' on' : ''}" data-filter>필터${fN ? ' ' + fN : ''}</button><button class="m-chip" data-more aria-label="더 보기">···</button></span></div>
+      ${N ? `<div class="m-pad"><div class="op-pager"><button class="m-icon" data-pg="-1" aria-label="이전 지역">${I.back}</button>
+        <button class="m-grow op-reg" data-regs><b>${esc(regLabel(code))}</b><span class="m-sub">${idx + 1} / ${N} · 카드 ${nCards}장</span></button>
+        <button class="m-icon" data-pg="1" aria-label="다음 지역" style="transform:scaleX(-1)">${I.back}</button></div></div>` : ''}
+      <div class="m-pad"><div class="m-chips" style="margin:10px 0 4px">${[59, 74, 84].map(b => `<button class="m-chip${ps.includes(b) ? ' on' : ''}" data-ps="${b}">${b}</button>`).join('')}
+        <button class="m-chip${o.trk ? ' on' : ''}" data-trk>트래킹 단지</button><button class="m-chip${o.cmp ? ' on' : ''}" data-cmp>지난 호가와 비교</button></div>
+        <p class="m-sub" style="margin:0 0 4px">${o.trk ? '시세트래킹 단지로 보는 중 · ' : ''}${o.vm ? `${C.ymLabel(o.vm)} 기록 · ` : ''}${o.axis === 'inv' ? '투자금 기준' : '매매 호가 기준'} (억)${last && !o.trk ? ` · 최근 올림 ${esc(String(last.at).slice(0, 10))}` : ''}${B.hid ? ` · 숨김 ${B.hid}` : ''}</p></div>
+      <div class="m-pad" id="opBody" style="padding-bottom:80px">${body}</div>
+      ${o.trk ? '' : `<button class="m-btn pri op-fab" data-up>⬆ 수집 결과 올리기</button>`}
+      <input type="file" id="mOpFile" accept=".xlsx,.json" hidden>`;
+  }
+  function go(d) {
+    const B = board(); if (!B.order.length) return;
+    const i = Math.max(0, B.order.indexOf(curCode(B.order))), j = (i + d + B.order.length) % B.order.length;
+    Store.set(CKEY, B.order[j]); draw(); window.scrollTo(0, 0); const v = $('#mView'); if (v) v.scrollTop = 0;
+  }
+
+  /* ── 지역 고르기 ── */
+  function openRegs() {
+    const B = board(), cur = curCode(B.order);
+    const body = M.sheet(`<div class="cx-head"><div class="cx-name">지역 고르기</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+      <div class="m-list" style="margin-top:6px">${B.order.map(c => `<button class="m-li" data-rg="${c}"><span class="m-grow"${c === cur ? ' style="color:var(--nav-on);font-weight:600"' : ''}>${esc(regLabel(c))}</span><span class="m-sub">${B.byCode.get(c).length}장</span></button>`).join('')}</div>`);
+    body.addEventListener('click', (e) => { const b = e.target.closest('[data-rg]'); if (!b) return; Store.set(CKEY, b.dataset.rg); M.close(); draw(); });
+  }
+
+  /* ── 필터 창 (PC 한판정리와 같은 설정 — 바꾸면 PC 에도 똑같이 적용) ── */
+  function openFilter() {
+    const body = M.sheet('<div id="opF"></div>');
+    const months = () => C.monthsAll();
+    const drawF = () => {
+      const o = S.opts, f = o.f, f2 = o.f2 || {}, tags = o.tagList || [];
+      $('#opF', body).innerHTML = `<div class="cx-head"><div><div class="cx-name">필터</div><div class="m-sub">PC 한판정리와 같은 설정이에요</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        <p class="m-label" style="margin-top:12px">평형 묶음</p><div class="m-chips">${[59, 74, 84].map(b => `<button class="m-chip${(f.ps || []).includes(b) ? ' on' : ''}" data-fps="${b}">${b}㎡</button>`).join('')}<button class="m-chip${!(f.ps || []).length ? ' on' : ''}" data-fps="all">전체</button></div>
+        <div class="m-row" style="margin-top:12px"><label class="m-grow"><span class="m-label">세대수 (이상)</span><input class="m-input num" type="number" inputmode="numeric" step="50" min="0" data-ff="hh" value="${f.hh || ''}" placeholder="전체"></label>
+          <label class="m-grow"><span class="m-label">연식 (년 이후)</span><input class="m-input num" type="number" inputmode="numeric" min="1970" max="2035" data-ff="yr" value="${f.yr || ''}" placeholder="전체"></label></div>
+        <label class="m-row" style="margin-top:8px"><input type="checkbox" data-fna${f.hhNa ? ' checked' : ''}> 세대수 모르는 단지도 보기</label>
+        <p class="m-label" style="margin-top:12px">기준 달</p><select class="m-input" data-fvm><option value="0">최신 (카드마다 가장 최근)</option>${months().map(y => `<option value="${y}"${y === o.vm ? ' selected' : ''}>${C.ymLabel(y)}</option>`).join('')}</select>
+        <p class="m-label" style="margin-top:12px">세로 칸 기준</p>${`<div class="seg">${[['sale', '매매 호가'], ['inv', '투자금']].map(([v, t]) => `<button data-fax="${v}" class="${o.axis === v ? 'on' : ''}">${t}</button>`).join('')}</div>`}
+        <p class="m-label" style="margin-top:12px">칸 안 정렬</p><select class="m-input" data-fsort>${Object.entries(C.SORTS).map(([k, v]) => `<option value="${k}"${k === o.sort ? ' selected' : ''}>${v[0]}</option>`).join('')}</select>
+        <p class="m-label" style="margin-top:12px">표시만 골라 보기</p><div class="m-chips" style="flex-wrap:wrap"><button class="m-chip${f2.star ? ' on' : ''}" data-fstar>★ 별표만</button>${tags.map(t => `<button class="m-chip${f2.tag === t ? ' on' : ''}" data-ftag="${esc(t)}">#${esc(t)}</button>`).join('')}</div>
+        <button class="m-btn block" style="margin-top:16px" data-freset>필터 모두 풀기</button>`;
+    };
+    drawF();
+    const save = () => { C.saveOpts(); draw(); drawF(); };
+    body.addEventListener('click', (e) => {
+      const o = S.opts, t = e.target; let b;
+      if ((b = t.closest('[data-fps]'))) { const v = b.dataset.fps; if (v === 'all') o.f.ps = []; else { const n = +v, s = new Set(o.f.ps || []); if (s.has(n)) s.delete(n); else s.add(n); o.f.ps = [...s]; } return save(); }
+      if ((b = t.closest('[data-fax]'))) { o.axis = b.dataset.fax; return save(); }
+      if (t.closest('[data-fstar]')) { o.f2 = Object.assign({}, o.f2, { star: !(o.f2 || {}).star }); return save(); }
+      if ((b = t.closest('[data-ftag]'))) { const v = b.dataset.ftag; o.f2 = Object.assign({}, o.f2, { tag: (o.f2 || {}).tag === v ? '' : v }); return save(); }
+      if (t.closest('[data-freset]')) { o.f = Object.assign({}, o.f, { hh: 0, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }); o.f2 = { star: false, tag: '', surge: false }; o.vm = 0; o.invMax = 0; return save(); }
+    });
+    body.addEventListener('change', (e) => {
+      const o = S.opts, t = e.target;
+      if (t.dataset.ff) { o.f[t.dataset.ff] = Math.max(0, +t.value || 0); return save(); }
+      if (t.hasAttribute('data-fna')) { o.f.hhNa = t.checked; return save(); }
+      if (t.hasAttribute('data-fvm')) { o.vm = +t.value || 0; return save(); }
+      if (t.hasAttribute('data-fsort')) { o.sort = t.value; return save(); }
+    });
+  }
+
+  /* ── 카드 메뉴: 단지 상세 · 별표 · 태그 · 메모 · 평형 넣고 빼기 · 단지 빼기 ── */
+  function openCard(n, g) {
+    const trk = String(n).startsWith('trk:');
+    const it = trk ? null : S.items[n];
+    const tr = trk ? Tracking.all().find(t => 'trk:' + t.id === n) : null;
+    const base = it || (tr && { n, code: tr.code, key: tr.key, nm: tr.name, dn: tr.dong, yr: +tr.buildYear || null, hh: tr.households });
+    if (!base) return;
+    const body = M.sheet('<div id="opC"></div>');
+    const drawC = () => {
+      const nt = C.noteOf(n) || {}, tags = [...new Set([...(S.opts.tagList || []), ...(nt.tags || [])])];
+      const H = it ? C.hist(it, g) : {}, ys = C.ymsOf(H).slice(0, 6);
+      $('#opC', body).innerHTML = `<div class="cx-head"><div class="m-grow"><div class="cx-name">${esc(base.nm)}</div><div class="m-sub">${esc(regLabel(base.code))} ${esc(base.dn || '')}${base.yr ? ` · ${base.yr}년` : ''}${base.hh ? ` · ${(+base.hh).toLocaleString()}세대` : ''} · ${g}㎡</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        ${ys.length ? `<div class="m-card" style="margin-top:10px;padding:10px 12px"><p class="m-label">달별 호가 (매매 / 전세)</p>${ys.map(y => `<div class="m-row" style="font-size:14px;padding:3px 0"><span class="m-sub" style="width:72px">${C.ymLabel(y).replace('년 ', '.').replace('월', '')}</span><b class="m-grow">${eok(H[y].s)}</b><span>${H[y].r != null ? eok(H[y].r) : '-'}</span>${H[y].sk ? '<span class="m-gold" style="font-size:11px;margin-left:4px">세낀</span>' : ''}</div>`).join('')}</div>` : ''}
+        <div class="cx-acts" style="margin-top:10px"><button class="m-btn" data-cx>단지 상세 보기</button>${trk ? '<span></span>' : `<a class="m-btn" href="${esc(C.nvLink(n))}" target="_blank" rel="noopener">네이버 ${I.ext}</a>`}</div>
+        <p class="m-label" style="margin-top:14px">별표 · 태그</p><div class="m-chips" style="flex-wrap:wrap"><button class="m-chip${nt.star ? ' on' : ''}" data-star>${nt.star ? '★ 별표 빼기' : '☆ 별표 달기'}</button>${tags.map(t => `<button class="m-chip${(nt.tags || []).includes(t) ? ' on' : ''}" data-tag="${esc(t)}">#${esc(t)}</button>`).join('')}<button class="m-chip" data-newtag>＋ 태그</button></div>
+        <p class="m-label" style="margin-top:12px">메모</p><textarea class="m-input" style="height:72px;padding:8px 10px;font-size:15px" maxlength="200" data-memo placeholder="예: 동 간 거리 좁음, 104동 뷰 좋음">${esc(nt.memo || '')}</textarea>
+        ${trk ? '<p class="m-sub" style="margin:10px 0 0">시세트래킹 단지예요. 평형·호가는 기록 화면에서 바꿔요.</p>' : `<div class="cx-acts" style="margin-top:12px"><button class="m-btn" data-pyeong>평형 넣기·빼기</button><button class="m-btn" data-del style="color:var(--up)">한판에서 빼기</button></div>`}`;
+    };
+    drawC();
+    body.addEventListener('click', (e) => {
+      const t = e.target, nt = C.noteOf(n) || {}; let b;
+      if (t.closest('[data-cx]')) { M.openComplex({ code: base.code, key: base.key, name: base.nm, sido: (S.regMap.get(base.code) || [])[1], sgg: (S.regMap.get(base.code) || [])[2], dong: base.dn, g, nv: trk ? undefined : n }, { replace: true }); return; }
+      if (t.closest('[data-star]')) { C.setNote(n, { star: !nt.star }); drawC(); return draw(); }
+      if ((b = t.closest('[data-tag]'))) { const v = b.dataset.tag, s = new Set(nt.tags || []); if (s.has(v)) s.delete(v); else s.add(v); C.setNote(n, { tags: [...s] }); drawC(); return draw(); }
+      if (t.closest('[data-newtag]')) { const v = (prompt('새 태그 이름 (예: 학군)') || '').trim().replace(/^#/, '').slice(0, 10); if (!v) return; if (!(S.opts.tagList || []).includes(v)) S.opts.tagList = [...(S.opts.tagList || []), v]; C.setNote(n, { tags: [...new Set([...(nt.tags || []), v])] }); drawC(); return draw(); }
+      if (t.closest('[data-pyeong]')) { M.close(); setTimeout(() => pickPyeong(it, false), 50); return; }
+      if (t.closest('[data-del]')) {
+        if (!confirm(`${it.nm}을(를) 한판정리에서 뺄까요? (모은 호가도 같이 지워져요 · 복구 지점이 먼저 저장돼요)`)) return;
+        Promise.resolve(typeof Safety !== 'undefined' && Safety.point ? Safety.point('한판정리 단지 빼기 직전', it.nm) : true).catch(() => {}).then(() => { delete S.items[n]; C.save(); M.close(); draw(); toast(`${it.nm}을(를) 뺐어요.`); });
+      }
+    });
+    body.addEventListener('change', (e) => { if (e.target.hasAttribute('data-memo')) { C.setNote(n, { memo: e.target.value.trim().slice(0, 200) }); toast('메모를 저장했어요.'); draw(); } });
+  }
+  /** 평형 넣기·빼기 (새 단지면 넣기) */
+  function pickPyeong(it, isNew) {
+    const gs = Object.keys(it.ps || {}).map(Number).sort((a, b) => a - b), sel = new Set(it.sel || []);
+    const body = M.sheet('<div id="opP"></div>');
+    const drawP = () => {
+      $('#opP', body).innerHTML = `<div class="cx-head"><div><div class="cx-name">${esc(it.nm)}</div><div class="m-sub">평형 ${isNew ? '골라서 넣기' : '넣기·빼기'} · ${esc(regLabel(it.code))}${it.hh ? ` · ${(+it.hh).toLocaleString()}세대` : ''}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        <div class="m-chips" style="margin-top:10px"><button class="m-chip" data-q="b3">59·74·84</button><button class="m-chip" data-q="all">모두</button><button class="m-chip" data-q="none">모두 해제</button></div>
+        <div class="m-list" style="margin-top:6px">${gs.map(g => { const p = it.ps[g] || {}; return `<label class="m-row" style="padding:10px 0;border-bottom:1px solid var(--line)"><input type="checkbox" data-pg="${g}"${sel.has(g) ? ' checked' : ''} style="width:22px;height:22px"><span class="m-grow"><b>${g}㎡</b> <span class="m-sub">${CONFIG.toPyeong(g)}평${p.hh ? ` · ${(+p.hh).toLocaleString()}세대` : ''}</span></span></label>`; }).join('')}</div>
+        <button class="m-btn pri block" style="margin-top:12px" data-ok>${isNew ? '이 평형으로 넣기' : '저장'}</button>`;
+    };
+    drawP();
+    body.addEventListener('change', (e) => { const c = e.target.closest('[data-pg]'); if (!c) return; const g = +c.dataset.pg; if (c.checked) sel.add(g); else sel.delete(g); });
+    body.addEventListener('click', (e) => {
+      const q = e.target.closest('[data-q]');
+      if (q) { sel.clear(); if (q.dataset.q === 'all') gs.forEach(g => sel.add(g)); if (q.dataset.q === 'b3') gs.filter(g => [59, 74, 84].includes(C.binOf(g))).forEach(g => sel.add(g)); return drawP(); }
+      if (e.target.closest('[data-ok]')) {
+        const pick = [...sel].sort((a, b) => a - b);
+        if (!pick.length) { if (isNew) return toast('평형을 하나 이상 골라 주세요.'); if (!confirm(`${it.nm}의 평형을 모두 빼면 단지도 판에서 빠져요. 뺄까요?`)) return; delete S.items[it.n]; }
+        else { it.sel = pick; S.items[it.n] = it; Store.set(CKEY, it.code); }
+        C.save(); M.close(); draw();
+        const hidden = pick.length && (!C.passItem(it) || !pick.some(C.passG));
+        toast(pick.length ? `${it.nm}: ${pick.map(g => g + '㎡').join(', ')} ${isNew ? '넣었어요' : '로 바꿨어요'}${hidden ? ' — 지금 필터 때문에 판에는 안 보여요' : ''}` : `${it.nm}을(를) 뺐어요.`);
+      }
+    });
+  }
+  /** ＋ 단지 넣기: 검색 → 평형 고르기 (네이버 단지 목록이 있는 지역만) */
+  function openAdd() {
+    const body = M.sheet(`<div class="sr-bar"><button class="m-icon" data-x aria-label="닫기">${I.back}</button><input class="m-input" id="opQ" type="search" placeholder="한판에 넣을 단지 이름" autocomplete="off"></div><div id="opR" style="padding:0 4px"><p class="m-empty">단지 이름을 두 글자 이상 적어 보세요.</p></div>`, { full: true });
+    const q = $('#opQ', body), res = $('#opR', body); let hits = [], timer = null;
+    q.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const t = q.value.trim(); if (t.length < 2) { res.innerHTML = '<p class="m-empty">단지 이름을 두 글자 이상 적어 보세요.</p>'; return; }
+        res.innerHTML = '<p class="m-empty">찾는 중…</p>';
+        try { await Finder.load(); } catch (e) { res.innerHTML = '<p class="m-empty">단지 목록을 불러오지 못했어요.</p>'; return; }
+        hits = Finder.find(t, 30);
+        res.innerHTML = hits.length ? hits.map((x, i) => `<button class="sr-item" data-h="${i}"><b>${esc(x.nvName || x.name)}</b>${S.items[x.nv] ? ' <span class="sr-tag">판에 있음</span>' : ''}<div class="m-sub">${esc([x.sido, x.sgg, x.dong].join(' '))}${x.hh ? ` · ${(+x.hh).toLocaleString()}세대` : ''}${x.nv ? '' : ' · 네이버 목록 없음'}</div></button>`).join('') : '<p class="m-empty">찾는 단지가 없어요.</p>';
+      }, 180);
+    });
+    res.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-h]'); if (!b) return; const x = hits[+b.dataset.h]; if (!x) return;
+      if (!x.nv) return toast('네이버 단지 목록이 없는 지역의 단지예요. PC의 🔗 네이버 단지 연결에서 그 지역 목록을 먼저 올려 주세요.');
+      const had = S.items[x.nv], it = had || C.fromFinder(x);
+      if (!Object.keys(it.ps || {}).length) return toast('이 단지의 평형 정보를 찾지 못했어요.');
+      M.close(); setTimeout(() => pickPyeong(it, !had), 50);
+    });
+    setTimeout(() => q.focus(), 60);
+  }
+
+  /* ── ② 수집 결과 올리기 (PC 와 같은 미리보기·복구 지점·올리기) ── */
+  async function upload(f) {
+    let res;
+    try { res = await C.readResult(f); } catch (e) { return toast('읽지 못했어요: ' + (e.message || e)); }
+    if (!res.rows.length) return toast(res.miss.length ? '이 파일의 단지가 한판정리에 없어요. 한판정리에서 받은 수집용 엑셀로 수집한 결과인지 확인해 주세요.' : '파일에 단지가 없어요.');
+    const P = C.plan(res), { ym, lab, pl, cnt, moves, had, later } = P;
+    const rows = pl.filter(p => p.kind !== 'same').slice(0, 300).map(p => `<div class="m-row" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;align-items:flex-start">
+      <span class="m-grow"><b>${esc(p.it.nm)}</b> <span class="m-sub">${p.x.g}㎡ · ${esc(regLabel(p.it.code))}</span>${p.move ? `<br><span class="m-sub">${esc(lab(p.old.s))} → </span><b>${esc(lab(p.x.s))}</b>` : ''}</span>
+      <span style="text-align:right" class="${p.kind === 'up' ? 'm-up' : p.kind === 'dn' ? 'm-down' : p.kind === 'nw' ? 'm-gold' : ''}">${eok(p.old.s)} → ${eok(p.x.s)}</span></div>`).join('');
+    const body = M.sheet(`<div class="cx-head"><div><div class="cx-name">② 수집 결과 올리기</div><div class="m-sub">${esc(f.name)}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+      <div class="m-card" style="margin-top:10px"><p style="margin:0">수집 ${esc(String(res.at).slice(0, 16))} → <b>${C.ymLabel(ym)}</b> 기록 · 카드 <b>${pl.length}장</b></p>
+        <p class="m-sub" style="margin:6px 0 0">새 호가 <b class="m-gold">${cnt('nw')}</b> · 오름 <b class="m-up">${cnt('up')}</b> · 내림 <b class="m-down">${cnt('dn')}</b> · 같음 ${cnt('same')} · 억대 칸 바뀜 ${moves}${res.miss.length ? ` · 판에 없는 단지 ${res.miss.length}개는 건너뜀` : ''}</p>
+        ${had ? `<p class="m-sub" style="margin:6px 0 0">이 달 기록이 이미 있는 카드 ${had}장은 새 것으로 바꿔요.</p>` : ''}${later ? `<p class="m-sub" style="margin:6px 0 0">더 최근 달 기록이 있는 카드 ${later}장은 화면 값이 그대로예요.</p>` : ''}
+        <p class="m-sub" style="margin:6px 0 0">올리기 직전 상태는 복구 지점으로 자동 저장돼요.</p></div>
+      <div style="margin-top:8px">${rows || '<p class="m-empty">바뀌는 호가가 없어요. (수집일만 새로 적어요)</p>'}</div>
+      <button class="m-btn pri block" style="margin-top:12px" data-apply>한판에 올리기</button>`);
+    body.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-apply]'); if (!b || b.disabled) return;
+      b.disabled = true; b.textContent = '올리는 중…';
+      if (typeof Safety !== 'undefined' && Safety.point) {
+        const ok = await Safety.point('한판정리 호가 올리기 직전', `${f.name} · ${pl.length}장`);
+        if (!ok && !confirm('복구 지점을 저장하지 못했어요. 그래도 올릴까요?')) { b.disabled = false; b.textContent = '한판에 올리기'; return; }
+      }
+      C.applyRows(pl, ym, res.at, f.name);
+      M.close(); draw();
+      toast(`${C.ymLabel(ym)} 호가를 올렸어요: ${pl.length}장 (억대 칸 바뀐 카드 ${moves}장)`);
+    });
+  }
+  function openMore() {
+    const o = S.opts;
+    const body = M.sheet(`<div class="cx-head"><div class="cx-name">한판정리</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+      <div class="mo-grp" style="margin-top:10px">
+        <button class="mo-it" data-m="add"><span class="mo-ic">＋</span><span class="m-grow">단지 넣기</span><span class="m-sub">›</span></button>
+        ${o.trk ? '' : `<button class="mo-it" data-m="up"><span class="mo-ic">⬆</span><span class="m-grow">② 수집 결과 올리기 <span class="m-sub">.xlsx · .json</span></span><span class="m-sub">›</span></button>`}
+        <button class="mo-it" data-m="regs"><span class="mo-ic">${I.pin}</span><span class="m-grow">지역 고르기</span><span class="m-sub">›</span></button>
+        <button class="mo-it" data-m="pc"><span class="mo-ic">${I.pc}</span><span class="m-grow">PC 화면에서 열기 <span class="m-sub">수집용 엑셀·한판 엑셀/이미지·설정</span></span><span class="m-sub">›</span></button></div>
+      <p class="m-note" style="margin-top:12px">① 수집용 엑셀 받기는 PC에서 해요. 수집 버튼으로 모은 결과 파일(.xlsx 또는 .json)을 휴대폰에 받아 두었다면 여기서 바로 올릴 수 있어요.</p>`);
+    body.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-m]'); if (!b) return;
+      const k = b.dataset.m; M.close();
+      setTimeout(() => { if (k === 'add') openAdd(); if (k === 'up') { const fi = $('#mOpFile'); if (fi) fi.click(); } if (k === 'regs') openRegs(); if (k === 'pc') M.toPc('onepan'); }, 80);
+    });
+  }
+
+  M.register('onepan', {
+    mount(el) {
+      root = el;
+      el.innerHTML = '<p class="m-empty" style="padding-top:60px">한판정리를 여는 중…</p>';
+      ensure().then(draw).catch((e) => { el.innerHTML = `<p class="m-empty">한판정리를 열지 못했어요: ${esc(e.message || e)}</p>`; });
+      el.addEventListener('click', (e) => {
+        const t = e.target; let b;
+        if ((b = t.closest('[data-pg]')) && !t.closest('.m-sheet')) return go(+b.dataset.pg);
+        if (t.closest('[data-regs]')) return openRegs();
+        if (t.closest('[data-filter]')) return openFilter();
+        if (t.closest('[data-more]')) return openMore();
+        if (t.closest('[data-add]')) return openAdd();
+        if (t.closest('[data-up]')) { const fi = $('#mOpFile', el); if (fi) fi.click(); return; }
+        if ((b = t.closest('[data-ps]'))) { const n = +b.dataset.ps, s = new Set(S.opts.f.ps || []); if (s.has(n)) s.delete(n); else s.add(n); S.opts.f.ps = [...s]; C.saveOpts(); return draw(); }
+        if (t.closest('[data-trk]')) { S.opts.trk = !S.opts.trk; C.saveOpts(); return draw(); }
+        if (t.closest('[data-cmp]')) { S.opts.cmp = !S.opts.cmp; C.saveOpts(); return draw(); }
+        if ((b = t.closest('.op-card'))) return openCard(b.dataset.n, +b.dataset.g);
+      });
+      el.addEventListener('change', (e) => { if (e.target.id === 'mOpFile') { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) upload(f); } });
+      // 옆으로 밀어 다음 지역
+      let sx = 0, sy = 0, t0 = 0;
+      el.addEventListener('touchstart', (e) => { const p = e.touches[0]; sx = p.clientX; sy = p.clientY; t0 = Date.now(); }, { passive: true });
+      el.addEventListener('touchend', (e) => {
+        const p = e.changedTouches[0], dx = p.clientX - sx, dy = p.clientY - sy;
+        if (Date.now() - t0 < 600 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+      }, { passive: true });
+    },
+    leave() { root = null; },
+  });
+  /* 다른 기기에서 한판정리 기록이 바뀌면(자동 동기화) 다시 읽음 — autosync.js 가 OnePan.reload() 를 부름 */
+  if (typeof window.OnePan === 'undefined') window.OnePan = { reload() { if (loaded) { C.load(); if (root && root.isConnected && !M.stackOpen()) draw(); } } };
+})();
