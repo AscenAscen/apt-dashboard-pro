@@ -95,7 +95,7 @@ const AtlasUI = (() => {
   const ICON_OF = { today: 'home', start: 'pin', tracking: 'star', survey: 'clip', alerts: 'bell', land: 'building', yard: 'building', yardmap: 'pin', onepan: 'bars', smap: 'pin', imjangmap: 'pin', cxmap: 'pin', map: 'pin', supplymap: 'pin', infra: 'pin',
     imjang: 'clip', onepage: 'clip', eval: 'clip', cmp2: 'bars', compare: 'bars', trends: 'bars', market: 'bars', invest: 'bars', supply: 'building', count: 'bars', guide: 'gear', search: 'search', my: 'star' };
   const iconOf = (id) => ICON_OF[id] || 'grid';
-  const slotId = (i) => { const nm = tabNames(), id = st.nav[i]; return id === 'today' || nm.has(id) ? id : DEF_NAV[i]; };
+  const slotId = (i) => { const nm = tabNames(), id = TabGroups.hostOf(st.nav[i]); return id === 'today' || nm.has(id) ? id : DEF_NAV[i]; };   // 묶인 화면·없앤 탭이 들어 있던 칸은 대표 탭으로
   const navLabel = (id) => { if (id === 'today') return '홈'; if (id === 'start') return '지도'; const n = tabNames().get(id) || id; return n.length > 5 ? n.slice(0, 5) : n; };
   function nav() {
     let n = $('auiNav');
@@ -240,6 +240,7 @@ const AtlasUI = (() => {
       const t = [...b.childNodes].filter(x => x.nodeType === 3).map(x => x.textContent).join('').trim();
       m.set(b.dataset.tab, (t || b.dataset.tab).replace(/^[^\p{L}\p{N}]+/u, ''));
     });
+    [...m.keys()].forEach(id => { if (TabGroups.isMember(id)) m.delete(id); });      // 묶인 화면(3D·공급지도·단지 수 …)은 대표 탭으로만 보임
     m.set('today', '오늘의 브리핑 (홈)');
     m.set('start', '지도');                                 // 예전 이름 '홈' 은 이제 첫 화면(오늘의 브리핑)이 가져감
     return m;
@@ -248,11 +249,9 @@ const AtlasUI = (() => {
   function drawMenuList(q) {
     const box = $('auiList'); if (!box) return;
     drawFav(q);
-    const nm = tabNames(), c = curId, nq = norm(q), used = new Set();
-    const secs = GROUPS.map(([g, ids]) => [g, ids.filter(id => nm.has(id))]);
+    const nm = tabNames(), c = TabGroups.hostOf(curId), nq = norm(q), used = new Set();
+    const secs = TabGroups.menu(nm);                     // 메뉴 그룹은 PC [더보기]와 같이 씀 (js/tabgroups.js) — 묶인 화면은 대표 탭으로만
     secs.forEach(([, ids]) => ids.forEach(id => used.add(id)));
-    const rest = [...nm.keys()].filter(id => !used.has(id));
-    if (rest.length) secs.push(['기타', rest]);
     const html = secs.map(([g, ids]) => {
       const list = ids.filter(id => !nq || norm(nm.get(id)).includes(nq));
       if (!list.length) return '';
@@ -282,7 +281,7 @@ const AtlasUI = (() => {
   const tabLabel = (id, nm) => (id === 'today' ? '오늘의 브리핑 (홈)' : (nm || tabNames()).get(id) || id);
   const allIds = (nm) => {
     const used = new Set(), out = [];
-    GROUPS.forEach(([, ids]) => ids.forEach(id => { if (nm.has(id) && !used.has(id)) { used.add(id); out.push(id); } }));
+    TabGroups.menu(nm).forEach(([, ids]) => ids.forEach(id => { if (!used.has(id)) { used.add(id); out.push(id); } }));
     [...nm.keys()].forEach(id => { if (!used.has(id)) out.push(id); });
     return out;
   };

@@ -142,10 +142,8 @@ const MobileNav = (() => {
   function drawList() {
     const box = $('mnavList'); if (!box) return;
     const nm = tabs(), c = cur(), used = new Set(), nq = norm(q);
-    const secs = GROUPS.map(([g, ids]) => [g, ids.filter(id => nm.has(id))]);
+    const secs = TabGroups.menu(nm);                     // 메뉴 그룹은 PC [더보기]와 같이 씀 (js/tabgroups.js) — 묶인 화면은 대표 탭으로만
     secs.forEach(([, ids]) => ids.forEach(id => used.add(id)));
-    const rest = [...nm.keys()].filter(id => !used.has(id));
-    if (rest.length) secs.push(['기타', rest]);
     const tc = $('trackCount'), cnt = tc ? (tc.textContent || '').trim() : '';
     const html = secs.map(([g, ids]) => {
       const list = ids.filter(id => !nq || norm(nm.get(id)).includes(nq) || norm(short(id, nm.get(id))).includes(nq));

@@ -30,17 +30,26 @@ const App = (() => {
     return jsLoading.get(name);
   }
 
-  function showTab(name) {
+  /** 탭 열기. 묶인 탭(js/tabgroups.js)이면: 대표 탭을 누르면 마지막으로 본 화면부터, 없앤 탭은 대신할 탭으로.
+      opt.exact = 대표 탭 자신의 화면을 그대로 열기 · opt.anchor = 그 화면 안에서 바로 내려갈 곳 */
+  function showTab(name, opt) {
+    opt = opt || {};
+    if (typeof TabGroups !== 'undefined') {
+      if (TabGroups.REMOVED[name]) name = TabGroups.REMOVED[name];
+      if (!opt.exact && TabGroups.isHost(name)) name = TabGroups.entry(name);
+    }
+    if (!document.getElementById('tab-' + name)) return;
+    const host = typeof TabGroups !== 'undefined' ? TabGroups.hostOf(name) : name;
     const wait = lazyJs(name);
     if (wait) {                                      // 탭 파일을 받는 동안에도 화면은 먼저 바꿔 두고, 다 받으면 다시 열어 채움
-      wait.then(() => { const el = document.getElementById('tab-' + name); if (el && !el.hidden) showTab(name); })
+      wait.then(() => { const el = document.getElementById('tab-' + name); if (el && !el.hidden) showTab(name, { exact: true, anchor: opt.anchor }); })
         .catch(e => { console.error(e); if (typeof U !== 'undefined' && U.toast) U.toast('이 탭 파일을 읽지 못했어요. 새로고침해 주세요.'); });
     }
     lazyOpen(name);
     document.querySelectorAll('.tab').forEach(el => { el.hidden = el.id !== 'tab-' + name; });
     TabTools.open(name);
-    if (typeof Settings !== 'undefined' && Settings.sync) Settings.sync(name);      // 지금 탭이 [더보기] 안에 있으면 단추에 이름 표시
-    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    if (typeof Settings !== 'undefined' && Settings.sync) Settings.sync(host);      // 지금 탭이 [더보기] 안에 있으면 단추에 이름 표시
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === host));     // 묶인 화면이면 대표 탭에 불
     try { sessionStorage.setItem('apt.curTab', name); } catch (e) { /* 무시 */ }      // 새로고침하면 이 탭으로 돌아옴
     const nav = $('tabs'), on = nav && nav.querySelector('button.on');               // 휴대폰처럼 메뉴가 옆으로 넘칠 때: 누른 탭을 가운데로
     if (on && nav.scrollWidth > nav.clientWidth + 4) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2, behavior: 'smooth' });
@@ -58,7 +67,6 @@ const App = (() => {
     if (name === 'smap' && typeof SiseMap2 !== 'undefined' && SiseMap2.open) SiseMap2.open();      // 새 시세지도 (js/sisemap2.js)
     if (name === 'onepage' && typeof OnePage !== 'undefined') OnePage.open();      // 원페이지 탭 (js/onepage.js)
     if (name === 'cmp2' && typeof Cmp2 !== 'undefined') Cmp2.open();      // 비교 탭 (js/compare2.js)
-    if (name === 'imjang') Imjang.open();
     if (name === 'imjangmap' && typeof ImjangMap !== 'undefined') ImjangMap.open();      // 임장지도 탭 (js/imjangmap.js)
     if (name === 'guide') Guide.open();
     if (name === 'grouping') My.pivot();
@@ -66,6 +74,7 @@ const App = (() => {
     if (name === 'cxmap' && typeof CxMap !== 'undefined') CxMap.open();
     if (typeof View3D !== 'undefined') { if (name === 'v3d') View3D.open(); else View3D.leave(); }     // 3D 탭 (js/view3d.js)
     if (typeof Start !== 'undefined') { if (name === 'start') Start.open(); else Start.leave(); }     // 홈 탭 (js/start.js)
+    if (typeof TabGroups !== 'undefined') { TabGroups.shown(name, opt.anchor); if (opt.anchor) TabGroups.jump(name, opt.anchor); }   // 묶인 탭: 맨 위 [화면 고르기] 줄
   }
 
   /** 지도 창 열기. 단지 정보(code, key, sido, sgg, dong, jibun, name)가 있으면 됩니다.
@@ -169,7 +178,7 @@ const App = (() => {
     $('mapModal').onclick = (e) => { if (e.target.id === 'mapModal') closeMap(); };
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMap(); const sd = $('smDrawer'); if (sd && !sd.hidden) { sd.hidden = true; $('btnSmDrawer')?.classList.remove('on'); } ['realModal', 'codeModal', 'pasteModal'].forEach(id => { $(id).hidden = true; }); document.body.classList.remove('imjang-mode'); } });
     Guide.init();
-    Tracking.init(); if (typeof TrkPlus !== "undefined") TrkPlus.init(); if (typeof Sync !== "undefined") Sync.init(); if (typeof CxView !== "undefined") CxView.init(); if (typeof CK !== "undefined") CK.init();
+    Tracking.init(); if (typeof TrkPlus !== "undefined") TrkPlus.init(); /* 예전 GitHub 올리기/내려받기 동기화(js/sync.js)는 2026.12 숨김 — Google 동기화·안전 보관이 대신함 */ if (typeof CxView !== "undefined") CxView.init(); if (typeof CK !== "undefined") CK.init();
     QLog.check();              // 지금 상태를 기준으로 삼아, 이후에 고친 호가만 이력에 남김
     Vault.init();
     Grouping.init();
@@ -182,7 +191,7 @@ const App = (() => {
     if (typeof CxMap !== 'undefined') CxMap.init();
     if (typeof SupplyMap !== 'undefined') SupplyMap.init();
     if (typeof SupplyCmp !== 'undefined') SupplyCmp.init();
-    Market.init(); Imjang.init(); PriceMap.init(); if (typeof PmArea !== "undefined") PmArea.init(); Eval.init();
+    Market.init(); PriceMap.init(); if (typeof PmArea !== "undefined") PmArea.init(); Eval.init();
     await Search.init();
     await Promise.all([My.init(), Land.init()]);
     Settings.init();           // 탭 순서·보이기, 업무지구 — 다른 탭이 모두 준비된 뒤에 적용해야 첫 화면이 바뀌어도 안전합니다
@@ -197,9 +206,9 @@ const App = (() => {
     if (typeof Health !== 'undefined') Health.init();
     const back = sessionStorage.getItem('apt.openTab');       // 저장함에서 불러온 뒤 다시 열린 경우 그 탭으로
     const again = (() => { try { return sessionStorage.getItem('apt.curTab'); } catch (e) { return null; } })();
-    const okTab = (t) => { const b = t && document.querySelector(`#tabs button[data-tab="${t}"]`); return !!b && !b.hidden; };
+    const okTab = (t) => { if (!t || !document.getElementById('tab-' + (TabGroups.REMOVED[t] || t))) return false; const h = TabGroups.hostOf(t), b = document.querySelector(`#tabs button[data-tab="${h}"]`); return !!b && !b.hidden; };   // 묶인 화면은 대표 탭 단추로 확인
     if (back) { sessionStorage.removeItem('apt.openTab'); if (okTab(back)) showTab(back); }
-    else if (again && again !== document.querySelector('#tabs button.on')?.dataset.tab && okTab(again)) showTab(again);   // 새로고침 전에 보던 탭
+    else if (again && again !== document.querySelector('#tabs button.on')?.dataset.tab && okTab(again)) showTab(again, { exact: true });   // 새로고침 전에 보던 탭 (묶인 화면이면 그 화면 그대로)
     else { const cur = document.querySelector('#tabs button.on')?.dataset.tab; if (cur) { lazyOpen(cur); TabTools.open(cur); } }
     if (typeof AtlasUI !== 'undefined') AtlasUI.afterInit();     // 휴대폰 새 디자인 (js/atlasui.js)
   }

@@ -1333,3 +1333,28 @@ label.yd-gs small { color: var(--sub); margin-left: 2px; font-weight: 400; }
 .ptout { display: inline-block; font-size: 11px; font-weight: 600; color: #2f6fed; background: rgba(47, 111, 237, .13); border-radius: 4px; padding: 0 4px; white-space: nowrap; cursor: help; }
 .pthot { display: inline-block; font-size: 11px; font-weight: 600; color: var(--up); white-space: nowrap; }
 td small .ptout, td small .pthot { margin-top: 2px; }
+
+/* ── 2026.12 메뉴 개편: [더보기] 그룹 메뉴 · 묶인 탭의 [화면 고르기] 줄 (js/tabgroups.js) ── */
+.tabmorepop { max-width: none; width: min(96vw, 880px); display: block; }
+.tabmorepop .mpgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px 16px; }
+.tabmorepop .mpg { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
+.tabmorepop .mpgh { font-size: 12px; font-weight: 800; color: var(--sub); margin: 0 0 2px 2px; letter-spacing: .02em; }
+.tabmorepop .mp { width: 100%; }
+.tabmorepop .mp > [data-go] { flex: 1; text-align: left; }
+.tabmorepop .mp > .pin.on { opacity: 1; }
+.tabmorepop .mp.mtop > [data-go]:not(.on) { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.tabmorepop .mphint { margin: 10px 2px 0; font-size: 12px; color: var(--sub); }
+.subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); position: relative; z-index: 3; }
+.subtabs button { background: none; border: 1px solid transparent; color: var(--sub); padding: 6px 14px; border-radius: 9px; font-size: 14px; font-weight: 700; min-height: 34px; cursor: pointer; }
+.subtabs button:hover { color: var(--text); background: var(--hover); }
+.subtabs button.on { background: var(--accent); color: var(--on-accent); }
+@media (max-width: 640px) { .subtabs { flex-wrap: nowrap; overflow-x: auto; margin: 0 0 8px; } .subtabs button { white-space: nowrap; padding: 6px 11px; font-size: 13px; } }
+/* 그룹 메뉴 한 줄 = [탭 이름 ··· 📌/📍] (예전 알약 모양 덮어쓰기) */
+.tabmorepop .mpgrid .mp { display: flex; align-items: center; gap: 2px; width: 100%; border-radius: 9px; }
+.tabmorepop .mpgrid .mp:hover { background: var(--hover); }
+.tabmorepop .mpgrid .mp > [data-go] { flex: 1; border: 0; border-radius: 9px; padding: 7px 10px; min-height: 34px; text-align: left; background: none; }
+.tabmorepop .mpgrid .mp > [data-go].on { background: var(--accent); color: var(--on-accent); }
+.tabmorepop .mpgrid .mp > .pin, .tabmorepop .mpgrid .mp > .pin.on { border: 0; background: none; border-radius: 8px; padding: 4px 8px; min-height: 30px; font-size: 13px; opacity: .35; }
+.tabmorepop .mpgrid .mp > .pin.on { opacity: 1; }
+.tabmorepop .mpgrid .mp > .pin:hover { opacity: 1; background: var(--panel2, var(--hover)); }
+.tabmorepop .mpgrid .mp.mtop > [data-go]:not(.on) { border: 0; font-weight: 800; }

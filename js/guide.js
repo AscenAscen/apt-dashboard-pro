@@ -1,6 +1,6 @@
 /* ─────────────────────────────────────────────────────────
    guide.js — [가이드·설정] 탭
-   글자 크기 · 점검(자료가 잘 들어오는지) · 월간 리포트(인쇄/PDF) · 단지 별칭 관리 · 호가 수정 이력
+   글자 크기 · 정기 점검 · 점검(자료가 잘 들어오는지) · 단지 별칭 관리 · 호가 수정 이력
    ───────────────────────────────────────────────────────── */
 const Guide = (() => {
   const $ = (id) => document.getElementById(id);
@@ -147,58 +147,8 @@ const Guide = (() => {
   }
 
   /* ── 월간 리포트 ── */
-  function fillReport() {
-    const ms = Tracking.getMonths(), folders = Tracking.exportAll().folders || [];
-    $('rpMonth').innerHTML = ms.length ? ms.map(m => `<option value="${m}">${Tracking.ymLabel(m)}</option>`).join('') : '<option value="">(기록한 달 없음)</option>';
-    $('rpFolder').innerHTML = '<option value="">전체</option>' + folders.map(f => `<option>${U.esc(f)}</option>`).join('');
-  }
-  async function report() {
-    const ym = +$('rpMonth').value, folder = $('rpFolder').value;
-    if (!ym) return U.toast('시세트래킹에서 먼저 [시세 추가]로 달을 만들고 호가를 적어 주세요.');
-    const ms = Tracking.getMonths(), prev = ms[ms.indexOf(ym) + 1] || null;
-    const list = (await Kit.records(true)).filter(x => !folder || (x.rec.folders || []).includes(folder));
-    if (!list.length) return U.toast('리포트에 담을 단지가 없습니다.');
-    const btn = $('btnReport'); btn.disabled = true; btn.textContent = '만드는 중…';
-    try {
-      await Real.load(list);
-      const rows = list.map(x => {
-        const q = x.rec.quotes?.[ym] || {}, p = (prev && x.rec.quotes?.[prev]) || {}, rl = Real.get(x.id) || {};
-        const d = (a, b) => (a != null && b != null ? a - b : null);
-        return { x, q, p, rl, sd: d(q.s, p.s), rd: d(q.r, p.r), gap: d(q.s, q.r), ratio: q.s && q.r ? q.r / q.s * 100 : null, sp: q.s != null && p.s ? (q.s / p.s - 1) * 100 : null };
-      }).sort((a, b) => `${a.x.sgg}${a.x.dong}${a.x.name}`.localeCompare(`${b.x.sgg}${b.x.dong}${b.x.name}`, 'ko') || a.x.g - b.x.g);
-      const withS = rows.filter(r => r.q.s != null), moved = rows.filter(r => r.sd != null);
-      const avg = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : null);
-      const up = moved.filter(r => r.sd > 0), down = moved.filter(r => r.sd < 0);
-      const card = (k, v, s = '', cls = '') => `<div class="card"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
-      const sp = avg(moved.map(r => r.sp)), ratio = avg(rows.filter(r => r.ratio != null).map(r => r.ratio));
-      const top = (arr, n) => arr.slice(0, n).map(r => `<li><b>${U.esc(r.x.name)}</b> ${r.x.g}㎡ — ${Kit.eok(r.p.s)} → ${Kit.eok(r.q.s)} <span class="${U.cls(r.sd)}">(${U.diff(r.sd)}, ${U.pct(r.sp)})</span></li>`).join('') || '<li class="hint">없음</li>';
-      const temps = [];
-      for (const code of [...new Set(list.map(x => x.code))].slice(0, 12)) { const t = await Market.tempOf(code); if (t && t.score != null) temps.push({ name: list.find(x => x.code === code).sgg, t }); }
-      const visits = (typeof Imjang !== 'undefined' ? Imjang.all() : []).filter(v => (v.n.date || '').replace('-', '').slice(0, 6) === String(ym) && (!folder || v.it.folders.includes(folder)));
-      const t = new Date();
-      $('report').innerHTML = `<h2>${Tracking.ymLabel(ym)} 시세 리포트${folder ? ` — ${U.esc(folder)}` : ''}</h2>
-        <p class="hint">만든 날 ${t.getFullYear()}.${t.getMonth() + 1}.${t.getDate()} · 호가는 직접 조사해 적은 값, 실거래는 국토교통부 실거래가 공개자료${prev ? ` · 비교 기준 ${Tracking.ymLabel(prev)}` : ''}</p>
-        <div class="cards">${[
-          card('단지', `${rows.length}개`, `이번 달 매매 호가를 적은 단지 ${withS.length}개`),
-          card('매매 호가 평균 변동', sp == null ? '-' : U.pct(sp), moved.length ? `평균 ${U.diff(Math.round(avg(moved.map(r => r.sd))))} · 비교 가능 ${moved.length}개` : '지난달 기록과 견줄 단지가 없습니다', U.cls(sp)),
-          card('오른 단지 / 내린 단지', `${up.length} / ${down.length}`, `그대로 ${moved.length - up.length - down.length}개`),
-          card('평균 전세가율', ratio == null ? '-' : ratio.toFixed(1) + '%', '매매·전세 호가를 모두 적은 단지 기준'),
-        ].join('')}</div>
-        <h3>많이 오른 단지</h3><ul>${top([...up].sort((a, b) => b.sp - a.sp), 5)}</ul>
-        <h3>많이 내린 단지</h3><ul>${top([...down].sort((a, b) => a.sp - b.sp), 5)}</ul>
-        ${temps.length ? `<h3>지역 온도 점수</h3><ul>${temps.map(o => `<li><b>${U.esc(o.name)}</b> ${o.t.score}점 (${CONFIG.tempLabel(o.t.score)}) — 거래량 ${U.pct(o.t.vol * 100, 0)}, 가격 ${o.t.price == null ? '-' : U.pct(o.t.price * 100)}${o.t.full ? '' : ' · 수집 중(참고용)'}</li>`).join('')}</ul>` : ''}
-        <h3>단지별 시세</h3>
-        <table><thead><tr><th class="l">단지</th><th>평형</th><th>매매 호가</th><th>전월 대비</th><th>전세 호가</th><th>전월 대비</th><th>갭</th><th>전세가율</th><th>매물 (매/전)</th><th>최근 실거래</th><th class="l">상태 · 메모</th></tr></thead><tbody>
-        ${rows.map(r => `<tr><td class="l">${U.esc(r.x.sgg)} ${U.esc(r.x.dong)} <b>${U.esc(r.x.name)}</b></td><td>${r.x.g}㎡</td><td>${Kit.eok(r.q.s)}</td><td class="${U.cls(r.sd)}">${U.diff(r.sd)}</td><td>${Kit.eok(r.q.r)}</td><td class="${U.cls(r.rd)}">${U.diff(r.rd)}</td>` +
-          `<td>${r.gap == null ? '-' : Kit.eok(r.gap)}</td><td>${r.ratio == null ? '-' : r.ratio.toFixed(0) + '%'}</td><td>${r.q.sn ?? '-'} / ${r.q.rn ?? '-'}</td><td>${r.rl.sale ? `${Kit.eok(r.rl.sale.price)} <small>${U.date(r.rl.sale.d)}</small>` : '-'}</td>` +
-          `<td class="l" style="white-space:normal">${U.esc([r.x.rec.status, r.x.rec.memo].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table>
-        ${visits.length ? `<h3>이번 달 임장 기록</h3><ul>${visits.map(v => `<li><b>${U.esc(v.it.name)}</b> ${v.it.g}㎡ (${U.esc(v.n.date)}) — 총점 ${v.t ?? '-'}점${v.n.memo ? ` · ${U.esc(v.n.memo)}` : ''}</li>`).join('')}</ul>` : ''}`;
-      $('report').hidden = false; $('btnPrint').hidden = false;
-    } finally { btn.disabled = false; btn.textContent = '리포트 만들기'; }
-  }
+  /* (월간 리포트는 2026.12 메뉴 개편으로 없앰 — 원페이지 탭이 월간 보고서를 맡음) */
 
-  /* ── 🧲 아틀라스 수집 버튼 (코드는 js/collector.js — 가이드 탭을 열 때만 받아요) ── */
-  let colP = null;
   function loadCollector() {
     if (window.ATLAS_COLLECTOR) return Promise.resolve(window.ATLAS_COLLECTOR);
     if (!colP) colP = new Promise((res, rej) => {
@@ -257,10 +207,7 @@ const Guide = (() => {
     $('fontSel').onchange = () => { Store.set('apt.font', $('fontSel').value); applyFont(); };
     $('btnHealth').onclick = () => health().then(() => U.toast('다시 확인했습니다.'));
     $('btnLogClear').onclick = () => { if (confirm('호가 수정 이력을 모두 지울까요? (적어 둔 호가는 그대로입니다)')) { QLog.clear(); logTable(); } };
-    $('btnReport').onclick = () => report().catch(e => { console.error(e); U.toast('리포트를 만들지 못했습니다: ' + (e.message || e)); });
-    $('btnPrint').onclick = () => { document.body.classList.add('printing'); window.print(); };
-    window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
   }
-  function open() { maint(); collectorPanel(); health(); aliasTable(); logTable(); fillReport(); }
+  function open() { maint(); collectorPanel(); health(); aliasTable(); logTable(); }
   return { init, open, applyFont, goCollector };
 })();

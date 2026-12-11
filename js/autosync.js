@@ -384,6 +384,7 @@ const AutoSync = (() => {
     $('asOn').checked = !!cfg.on;
     if (document.activeElement !== $('asRepo')) $('asRepo').value = c.repo || '';
     if (document.activeElement !== $('asToken')) $('asToken').value = c.token || '';
+    const md0 = mode(); if ($('asOld')) $('asOld').hidden = md0 === 'google';     // 예전 GitHub+QR 방식은 Google 로 연결돼 있으면 숨김 (2026.12 — 코드는 예비로 남김)
     const md = mode(), u = gUser(), st = busy ? '동기화 중…' : err ? `<span class="warn">실패: ${U.esc(err)}</span>` : `마지막 동기화 ${ago(cfg.last) || '아직 없음'}`;
     $('asState').innerHTML = !md ? '아직 연결되지 않았습니다. 위 <b>Google로 로그인</b>을 눌러 주세요.'
       : md === 'google' ? `연결: <b>Google${u && u.email ? ' (' + U.esc(u.email) + ')' : ''}</b> · ${st}`

@@ -230,7 +230,7 @@ const Sizer = (() => {
 const Stations = (() => {
   const KEY = 'apt.stations.v1', OLD = 'apt.hubs.v1';
   const COLORS = ['#ff3b30', '#34c759', '#ffcc00', '#5ac8fa', '#af52de', '#ff9500', '#ff2d55', '#30d158', '#64d2ff', '#bf5af2'];
-  // 기본 7개 역 (좌표 고정). 이름·목록은 [역 관리]에서 바꿀 수 있습니다.
+  // 기본 9개 역 (좌표 고정). 이름·목록은 [역 관리]에서 바꿀 수 있습니다. (2026.12 구로디지털단지역·가산디지털단지역 추가)
   const DEFAULTS = [
     { name: '강남역', lat: 37.497942, lng: 127.027621 },
     { name: '여의도역', lat: 37.521624, lng: 126.924191 },
@@ -239,11 +239,18 @@ const Stations = (() => {
     { name: '판교역', lat: 37.394761, lng: 127.111217 },
     { name: '디지털미디어시티역 (DMC)', lat: 37.577475, lng: 126.900187 },
     { name: '마곡역', lat: 37.560183, lng: 126.825448 },
+    { name: '구로디지털단지역', lat: 37.485247, lng: 126.901597 },
+    { name: '가산디지털단지역', lat: 37.480973, lng: 126.882625 },      // 1호선·7호선 승강장 가운데
   ];
+  const ADDED_2612 = ['구로디지털단지역', '가산디지털단지역'];          // 이미 쓰던 목록에도 한 번만 넣어 줌 (켜진 채로)
   const memo = new Map();          // 검색어 → 좌표 (이번 접속 동안만. 저장하지 않음)
   let box = null, onChange = [];
   function all() {
     let list = Store.get(KEY, null);
+    if (list && !Store.get('apt.stations.add2612', 0)) {                // 예전 목록: 구디·가디가 없으면 맨 뒤에 넣음 (한 번만, 직접 지운 뒤에는 다시 안 넣음)
+      ADDED_2612.forEach(n => { if (!list.some(s => s.name === n)) { const d = DEFAULTS.find(x => x.name === n); list.push({ ...d, on: true }); } });
+      Store.set('apt.stations.add2612', 1); Store.set(KEY, list);
+    }
     if (!list) {
       const old = Store.get(OLD, {}), custom = Object.keys(old).map(k => old[k]).filter(x => x && x.q);
       list = [...custom.map(x => ({ name: x.name || x.q, q: x.q, on: true })), ...DEFAULTS.map(d => ({ ...d, on: !custom.length }))];
@@ -274,7 +281,7 @@ const Stations = (() => {
       <small>${s.lat != null ? '기본 역' : '검색어: ' + U.esc(s.q || s.name)}</small><span class="grow"></span>
       <button class="mini" data-st="up" title="위로">▲</button><button class="mini" data-st="down" title="아래로">▼</button><button class="mini danger" data-st="del">삭제</button></div>`).join('') + `</div>
       <div class="filters" style="margin-top:10px"><label>역·기준점 이름 <input data-st="name" placeholder="예: 서울역, 부산 서면역"></label><label>지도 검색어 (비우면 이름으로 찾음) <input data-st="q" placeholder="예: 부산 서면역"></label>
-      <button class="primary" data-st="add">+ 추가</button><button data-st="reset">기본 7개로 되돌리기</button></div>
+      <button class="primary" data-st="add">+ 추가</button><button data-st="reset">기본 9개로 되돌리기</button></div>
       <p class="hint">체크한 역만 직선거리에 나옵니다. 체크를 끄면 숨김(목록에는 남음), [삭제]는 목록에서 없앱니다. 단지 비교 · 비교 평가 · 입지 분석이 이 목록을 함께 씁니다. 추가한 역의 위치는 저장하지 않고 열 때마다 카카오맵에서 다시 찾습니다.</p>`;
   }
   /** el 안에 역 관리 화면을 그리고 동작을 붙임 */
@@ -294,7 +301,7 @@ const Stations = (() => {
         if (l.some(s => s.name === (name || qv))) return U.toast('이미 있는 이름입니다.');
         l.push({ name: name || qv, q: qv || name, on: true });
       }
-      else if (k === 'reset') { if (!confirm('역 목록을 기본 7개로 되돌릴까요? 직접 추가한 역은 사라집니다.')) return; l.length = 0; DEFAULTS.forEach(d => l.push({ ...d, on: true })); }
+      else if (k === 'reset') { if (!confirm('역 목록을 기본 9개로 되돌릴까요? 직접 추가한 역은 사라집니다.')) return; l.length = 0; DEFAULTS.forEach(d => l.push({ ...d, on: true })); }
       else return;
       save(l); draw();
     };

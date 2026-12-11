@@ -25,10 +25,16 @@ const Settings = (() => {
 
   /* ── [더보기] 단추와 목록 ── */
   function closePop() { if (popEl) popEl.hidden = true; if (moreEl) moreEl.classList.remove('open'); }
+  /** [더보기] 목록: 5개 그룹으로 나눠 전체 탭을 보여 줌 — 위쪽 메뉴에 꺼내 둔 탭은 📌(누르면 더보기로 보냄), 나머지는 📍(누르면 위쪽으로 꺼냄) */
   function fillPop() {
-    const nm = names(), c = curTab();
-    popEl.innerHTML = order.filter(id => hidden.has(id)).map(id => `<span class="mp"><button data-go="${id}" class="${id === c ? 'on' : ''}">${U.esc(nm.get(id) || id)}</button><button data-pin="${id}" class="pin" title="위쪽 메뉴로 꺼내기" aria-label="${U.esc(nm.get(id) || id)} 위쪽 메뉴로 꺼내기">📌</button></span>`).join('') + '<p class="hint mphint">📌 를 누르면 위쪽 메뉴로 나갑니다</p>';
+    const nm = names(), c = TabGroups.hostOf(curTab());
+    popEl.innerHTML = '<div class="mpgrid">' + TabGroups.menu(nm).map(([g, ids]) => `<div class="mpg"><div class="mpgh">${U.esc(g)}</div>` + ids.map(id => {
+      const top = !hidden.has(id), fixed = id === 'guide';
+      return `<span class="mp${top ? ' mtop' : ''}"><button data-go="${id}" class="${id === c ? 'on' : ''}">${U.esc(nm.get(id) || id)}</button>` +
+        (fixed ? '' : `<button data-${top ? 'unpin' : 'pin'}="${id}" class="pin${top ? ' on' : ''}" title="${top ? '위쪽 메뉴에 있어요 — 누르면 더보기로 보냄' : '위쪽 메뉴로 꺼내기'}">${top ? '📌' : '📍'}</button>`) + '</span>';
+    }).join('') + '</div>').join('') + '</div><p class="mphint">📌 = 위쪽 메뉴에 있는 탭 · 📍 를 누르면 위쪽으로 꺼내요</p>';
   }
+
   function togglePop() {
     if (!popEl.hidden) return closePop();
     fillPop(); popEl.hidden = false; moreEl.classList.add('open');
@@ -47,7 +53,9 @@ const Settings = (() => {
     document.body.appendChild(popEl);
     popEl.onclick = (e) => {
       const pin = e.target.closest('[data-pin]');
-      if (pin) { move(pin.dataset.pin, false); fillPop(); U.toast('위쪽 메뉴로 꺼냈습니다.'); if (!order.some(id => hidden.has(id))) closePop(); return; }
+      if (pin) { move(pin.dataset.pin, false); fillPop(); U.toast('위쪽 메뉴로 꺼냈습니다.'); return; }
+      const unpin = e.target.closest('[data-unpin]');
+      if (unpin) { move(unpin.dataset.unpin, true); fillPop(); U.toast('더보기로 보냈습니다.'); return; }
       const b = e.target.closest('[data-go]'); if (!b) return; closePop(); App.showTab(b.dataset.go);
     };
     document.addEventListener('click', (e) => { if (!popEl.hidden && !popEl.contains(e.target) && !moreEl.contains(e.target)) closePop(); });
@@ -58,15 +66,16 @@ const Settings = (() => {
   function sync(name) {
     if (name) cur = name;
     if (!moreEl) return;
-    const n = order.filter(id => hidden.has(id)).length, inMore = hidden.has(cur);
-    moreEl.hidden = !n;
+    const inMore = hidden.has(cur);
+    moreEl.hidden = false;                                                   // 그룹별 전체 메뉴라 늘 보임
     moreEl.classList.toggle('on', inMore);
     moreEl.innerHTML = `${inMore ? U.esc(names().get(cur) || cur) : '더보기'} <small>▾</small>`;
   }
 
   /* ── 탭 보이기·순서 ── */
   function load() {
-    if (!defaults.length) defaults = [...nav().querySelectorAll('button[data-tab]')].map(b => ({ id: b.dataset.tab, name: nameOf(b) }));   // 처음 한 번만 (순서 되돌리기의 기준)
+    if (!defaults.length) defaults = [...nav().querySelectorAll('button[data-tab]')].filter(b => !TabGroups.isMember(b.dataset.tab))   // 묶인 화면(js/tabgroups.js)은 메뉴에 안 나옴
+      .map(b => ({ id: b.dataset.tab, name: nameOf(b) }));   // 처음 한 번만 (순서 되돌리기의 기준)
     const prefs = Store.get(TKEY, {});
     const key = (d, i) => (prefs[d.id] && prefs[d.id].o != null ? prefs[d.id].o : i);
     order = defaults.map((d, i) => ({ id: d.id, k: key(d, i), i })).sort((a, b) => a.k - b.k || a.i - b.i).map(x => x.id);
@@ -82,6 +91,7 @@ const Settings = (() => {
     const n = nav(); n.querySelectorAll('.tabgrp').forEach(x => x.remove());
     const btns = new Map([...n.querySelectorAll('button[data-tab]')].map(b => [b.dataset.tab, b]));
     order.forEach(id => { const b = btns.get(id); if (b) { n.appendChild(b); b.hidden = false; b.toggleAttribute('data-more', hidden.has(id)); } });
+    btns.forEach((b, id) => { if (TabGroups.isMember(id)) { b.hidden = true; n.appendChild(b); } });   // 묶인 화면 단추: 숨김 (이름은 Ctrl+K 검색·휴대폰 메뉴가 씀)
     ensureMore(); sync(curTab());
   }
   function renderTabs() {
