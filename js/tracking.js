@@ -396,11 +396,11 @@ const Tracking = (() => {
 
   /** 실거래 읽기 — 최근 매매·전세 실거래, 전고점·전저점. popup=true 면 결과 창을 띄움 */
   async function load(popup, only) {
-    const scope = inScope(), picked = popup ? scope.filter(it => checked.has(it.id)) : [];
+    const scope = only && !popup ? only : inScope(), picked = popup ? scope.filter(it => checked.has(it.id)) : [];   // 범위를 정해 주면(only) 화면의 지역·가격대 칸을 읽지 않음 (휴대폰 새 화면)
     const list = only || (picked.length ? picked : scope);            // 체크한 단지가 있으면 그 단지만 (없으면 지금 범위 전체)
     if (!list.length) { if (popup) U.toast('불러올 단지가 없습니다.'); return; }
     if (popup && picked.length) U.toast(`체크한 ${picked.length}개 단지만 불러옵니다.`);
-    const btn = $('btnTrkLoad');
+    const btn = $('btnTrkLoad') || {};                 // 휴대폰 새 화면엔 이 단추가 없음
     btn.disabled = true; btn.textContent = '불러오는 중…';
     try {
       const nowY = new Date().getFullYear();
@@ -433,7 +433,7 @@ const Tracking = (() => {
       btn.disabled = false; btn.textContent = '실거래 불러오기';
       try { if (typeof AtlasUI !== 'undefined' && AtlasUI.onReal) AtlasUI.onReal(); } catch (e) { /* 무시 */ }   // 홈 카드(새 실거래 알림)가 최신 결과를 기억하게
     }
-    if (!popup && $('tab-tracking').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])')) return;   // 입력 중이면 다시 그리지 않음
+    if (!popup && $('tab-tracking') && $('tab-tracking').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])')) return;   // 입력 중이면 다시 그리지 않음
     render();
     if (popup) showReal(list);
   }
@@ -824,7 +824,7 @@ const Tracking = (() => {
   /** "확인했어요": 지금 보이는 새 거래를 모두 본 것으로 표시 */
   function markSeen() {
     items.forEach(it => { const rl = real.get(it.id); if (rl?.sale) it.seenSale = rl.sale.d; if (rl?.rent) it.seenRent = rl.rent.d; });
-    save(); if ($('trkShow').value === 'new') $('trkShow').value = ''; render();
+    save(); if ($('trkShow') && $('trkShow').value === 'new') $('trkShow').value = ''; render();
   }
   return { fillNv, excel, NAVER_COLS, freshInfo, ensureReal, recheck, markSeen, ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
 })();

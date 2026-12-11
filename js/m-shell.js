@@ -73,7 +73,8 @@ const M = (() => {
     cur = s.id;
     document.body.classList.toggle('m-full', !!(s.full && screens[s.id]));
     v.innerHTML = '';
-    try { (screens[s.id] || soon(s)).mount(v); } catch (e) { console.error(e); v.innerHTML = `<div class="m-card m-soon"><b>화면을 그리지 못했어요</b><span class="m-sub">${esc(e.message || e)}</span></div>`; }
+    const host = document.createElement('div'); v.appendChild(host);        // 화면마다 새 칸 (전 화면의 누르기 처리가 남지 않게)
+    try { (screens[s.id] || soon(s)).mount(host); } catch (e) { console.error(e); v.innerHTML = `<div class="m-card m-soon"><b>화면을 그리지 못했어요</b><span class="m-sub">${esc(e.message || e)}</span></div>`; }
     v.scrollTop = top;
     $('#mNav').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.go === s.id));
   }
@@ -396,5 +397,5 @@ const M = (() => {
   }
   boot().catch((e) => { console.error(e); const b = $('#mBoot'); if (b) b.innerHTML = `<p style="padding:20px;color:#f88">시작하지 못했어요: ${esc(e.message || e)}<br><a href="index.html?pc=t">PC 화면으로 열기</a></p>`; });
 
-  return { go, show, register, refresh, sheet, close, openSearch, openComplex, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking };
+  return { paintPills, go, show, register, refresh, sheet, close, openSearch, openComplex, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking, chartSvg, typing, cur: () => cur, stackOpen: () => stack.length > 0 };
 })();

@@ -49,6 +49,8 @@ body.m-full #mView { padding: 0; overflow: hidden; }
 .m-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .m-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 12px;
   background: var(--btn); border: 1px solid var(--line2); color: var(--text); font-size: 14px; text-decoration: none; cursor: pointer; }
+.m-row > .m-btn { white-space: nowrap; flex: none; }
+.m-row > .m-input, .m-row > select.m-input { min-width: 0; flex: 1; }
 .m-btn.pri { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); font-weight: 600; }
 .m-btn.ghost { background: transparent; border-style: dashed; color: var(--mute); }
 .m-btn.block { width: 100%; }
