@@ -114,9 +114,16 @@ const Health = (() => {
     }
 
     /* 6. 단지 세대수 (K-apt 엑셀 · 올릴 때) / K-apt API · R-ONE (실거래 수집 때) */
-    add(kf ? { id: 'kaptf', name: '세대수 (K-apt 엑셀)', every: '엑셀 올릴 때', wf: wf('kapt.yml'), when: kf.updated, lv: kf.matched ? 'ok' : 'warn',
-      sum: `${kf.file} · 세대수 연결 ${(kf.matched || 0).toLocaleString()}단지`, notes: kf.unmatched ? [`짝을 못 지은 엑셀 ${kf.unmatched.toLocaleString()}행 (빌라·임대 등이 많음)`] : [] }
-      : { id: 'kaptf', name: '세대수 (K-apt 엑셀)', every: '엑셀 올릴 때', wf: wf('kapt.yml'), lv: 'warn', sum: '아직 없음', fix: ['공공데이터포털에서 K-apt 단지 기본정보 엑셀을 받아 자료 저장소(apt-data)의 kapt 폴더에 올리기'] });
+    /* 엑셀 자료 날짜(fileDate → 파일 이름 앞 8자리 → 변환한 날)가 90일 넘으면 "갱신할 때" 노란불 (분기 갱신) */
+    const kfDate = kf ? (kf.fileDate || (/(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})/.exec(kf.file || '') || []).slice(1).join('-') || String(kf.updated || '').slice(0, 10)) : '';
+    const kfAge = kfDate ? Math.floor((Date.now() - new Date(kfDate + 'T00:00:00').getTime()) / 864e5) : null;
+    const kfFix = ['가이드·설정 → 🧰 정기 점검 → ① 엑셀 받기 (K-apt 자료실)', '② Releases 에 올리기 (새 Release → 엑셀 첨부 → Publish) — 저장소 폴더에 올리지 않아요', '5분 뒤 ③ 변환 결과 보기에서 초록 ✅ 확인'];
+    add(kf ? { id: 'kaptf', name: '세대수 (K-apt 엑셀)', every: '분기마다 (Releases 에 올림)', wf: wf('kapt.yml'), when: kf.updated,
+      lv: !kf.matched ? 'warn' : kfAge != null && kfAge >= 90 ? 'warn' : 'ok',
+      sum: `${kf.file}${kfAge != null ? ` (${kfAge}일 전 자료)` : ''} · 세대수 연결 ${(kf.matched || 0).toLocaleString()}단지${kfAge != null && kfAge >= 90 ? ' · 갱신할 때' : ''}`,
+      fix: kfAge != null && kfAge >= 90 ? kfFix : [],
+      notes: kf.unmatched ? [`짝을 못 지은 엑셀 ${kf.unmatched.toLocaleString()}행 (빌라·임대 등이 많음)`] : [] }
+      : { id: 'kaptf', name: '세대수 (K-apt 엑셀)', every: '분기마다 (Releases 에 올림)', wf: wf('kapt.yml'), lv: 'warn', sum: '아직 없음', fix: kfFix });
     /* 6-2. 건축물대장 (매일 새벽, scripts/bldg.py) */
     const bs = await Data.bldgStatus().catch(() => null);
     if (bs) {

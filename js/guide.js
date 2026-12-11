@@ -35,7 +35,7 @@ const Guide = (() => {
       add(r.error ? (/없어 건너뜀/.test(r.error) ? 'warn' : 'bad') : 'ok', 'R-ONE 통계', r.error ? U.esc(r.error) : `기준 ${U.esc(r.asOf || '-')} · ` + ['sale', 'rent'].map(x => (r.tables?.[x] ? `${x === 'sale' ? '매매' : '전세'}지수 ${r.tables[x].regions}개 지역 (${U.esc(r.tables[x].name || r.tables[x].id)})` : `${x === 'sale' ? '매매' : '전세'}지수 없음`)).join(' · '));
     }
     const kf = await Data.kaptFile();
-    if (!kf) add('warn', '세대수 (K-apt 엑셀)', '아직 없습니다. 공공데이터포털에서 「국토교통부_공동주택 단지 면적 정보」 엑셀을 받아 자료 저장소(apt-data)의 kapt 폴더에 올리면 세대수가 자동으로 채워집니다.');
+    if (!kf) add('warn', '세대수 (K-apt 엑셀)', '아직 없습니다. 위 🧰 정기 점검 칸의 ①(엑셀 받기) → ②(Releases 에 올리기) 순서로 올리면 세대수가 자동으로 채워집니다.');
     else add(kf.matched ? 'ok' : 'warn', '세대수 (K-apt 엑셀)', `${U.esc(kf.file)} · ${U.esc(kf.updated)} · 엑셀 ${(kf.rows || 0).toLocaleString()}행 → 세대수 연결 ${(kf.matched || 0).toLocaleString()}단지 (${kf.regions || 0}개 지역)` + (kf.unmatched ? ` · 짝을 못 지은 ${kf.unmatched.toLocaleString()}행은 직접 적어 주세요` : ''));
     const kbS = await Data.kbWeekly(), kbL = Store.get('apt.kbw.v1', null), ymd = (d) => d ? `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6, 8)}` : '';
     if (!kbS && !kbL) add('warn', 'KB 주간 시계열', '아직 없습니다. 시장 신호 탭에서 KB 주간 엑셀을 올린 뒤 [저장소용 파일 받기]로 받은 kb_weekly.json 을 자료 저장소(apt-data)의 data 폴더에 올려 주세요.');
@@ -54,6 +54,79 @@ const Guide = (() => {
     if (typeof Health !== 'undefined') { try { (await Health.guideRows()).forEach(r => rows.push(r)); } catch (e) { console.error(e); } }
     const icon = { ok: '✅', warn: '⚠️', bad: '❌' };
     $('hcTable').innerHTML = '<thead><tr><th class="c">상태</th><th class="l">항목</th><th class="l">내용</th></tr></thead><tbody>' + rows.map(([ok, n, t]) => `<tr><td class="c">${icon[ok]}</td><td class="l"><b>${n}</b></td><td class="l" style="white-space:normal">${t}</td></tr>`).join('') + '</tbody>';
+  }
+
+  /* ── 정기 점검: K-apt 세대수 엑셀 갱신 · 브이월드 키 · KB (자료 저장소의 data/reminders_status.json + kapt_file_status.json) ── */
+  const KAPT_DL = 'https://www.k-apt.go.kr/web/board/webReference/boardView.do?seq=20&boardSecret=0&boardType=03&pageNo=1&keyword=&board_pwd=&scodeT=04';
+  const KAPT_INFO = 'https://www.data.go.kr/data/15073269/fileData.do';
+  const dataRepo = () => CONFIG.DATA_REPO || 'AscenAscen/apt-data';
+  const dayDiff = (s) => { const d = s ? new Date(String(s).slice(0, 10) + 'T00:00:00') : null; return d && !isNaN(d) ? Math.floor((Date.now() - d.getTime()) / 864e5) : null; };
+  /** 엑셀 자료 날짜: 상태 파일의 fileDate → 파일 이름 앞 8자리 → 변환한 날 */
+  function kaptDate(kf) {
+    if (!kf) return null;
+    if (kf.fileDate) return kf.fileDate;
+    const m = /(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})/.exec(kf.file || '');
+    return m ? `${m[1]}-${m[2]}-${m[3]}` : String(kf.updated || '').slice(0, 10) || null;
+  }
+  /** 다음 분기 알림일 (1·4·7·10월 1일) */
+  function nextQuarter() {
+    const n = new Date(); for (let i = 1; i <= 12; i++) { const d = new Date(n.getFullYear(), n.getMonth() + i, 1); if ([0, 3, 6, 9].includes(d.getMonth())) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; }
+    return '';
+  }
+  async function maintInfo() {
+    const [rs, kf] = await Promise.all([Data.json('reminders_status.json', null).catch(() => null), Data.kaptFile().catch(() => null)]);
+    const kd = kaptDate(kf) || rs?.kapt?.fileDate, age = dayDiff(kd);
+    const vexp = rs?.vworld?.expires || '2027-05-19', vleft = vexp ? -dayDiff(vexp) : null;
+    return { rs, kf, kd, age, kaptDue: age == null || age >= 90, vexp, vleft, vDue: vleft != null && vleft <= 30 };
+  }
+  async function maint() {
+    const el = $('maintBody'); if (!el) return;
+    const i = await maintInfo(), k = i.rs?.kapt || {}, kf = i.kf || {}, repo = dataRepo();
+    const btn = (href, text, main = false) => `<a class="btn" href="${href}" target="_blank" rel="noopener" style="display:inline-block;margin:2px 6px 2px 0;padding:6px 12px;border-radius:8px;border:1px solid ${main ? 'var(--accent)' : 'var(--line)'};background:${main ? 'var(--accent)' : 'var(--panel2)'};color:${main ? 'var(--on-accent)' : 'var(--text)'};font-weight:${main ? 700 : 400}">${text}</a>`;
+    const kb = i.rs?.kb;
+    el.innerHTML = `
+      <div class="card" style="margin:6px 0 10px;border-color:${i.kaptDue ? '#ff5d5d' : 'var(--line)'}">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+          <b style="font-size:15px">📦 K-apt 세대수 엑셀 갱신</b>
+          <span style="font-weight:700;color:${i.kaptDue ? '#ff5d5d' : '#3ecf8e'}">${i.kaptDue ? '🔴 갱신할 때예요' : '🟢 최신'}</span>
+        </div>
+        <div class="hint" style="margin:6px 0;line-height:1.7">
+          지금 엑셀: <b>${U.esc(kf.file || '없음')}</b>${i.kd ? ` · 자료 날짜 ${U.esc(i.kd)} (<b>${i.age}일 전</b>)` : ''}${kf.matched ? ` · 세대수 연결 ${kf.matched.toLocaleString()}단지` : ''}${kf.source === 'release' ? ' · Releases 에서 받음' : ''}<br>
+          ${k.newSince != null ? `그 뒤로 입주한 100세대 이상 단지: <b>${k.newSince}곳</b> (${(k.newSinceHh || 0).toLocaleString()}세대) — 0곳에 가까우면 이번엔 건너뛰어도 괜찮아요<br>` : ''}
+          다음 텔레그램 알림: <b>${U.esc(k.nextReminder || nextQuarter())}</b> (1·4·7·10월 1일 아침 · 최근 60일 안에 올렸으면 건너뜀)
+        </div>
+        <div>
+          ${btn(k.download || KAPT_DL, '① 엑셀 받기 (K-apt 자료실)', true)}
+          ${btn(k.upload || `https://github.com/${repo}/releases/new`, '② Releases 에 올리기')}
+          ${btn(k.actions || `https://github.com/${repo}/actions/workflows/kapt.yml`, '③ 변환 결과 보기')}
+        </div>
+        <details style="margin-top:8px" ${i.kaptDue ? 'open' : ''}><summary><b>순서 보기</b></summary>
+          <ol style="line-height:1.8;margin:6px 0 0 18px">
+            <li><b>①</b>을 눌러 K-apt 자료실에서 <b>단지 기본정보(공동주택 단지 면적 정보)</b> 엑셀(xlsx)을 받아요. <span class="hint">(주소가 바뀌었으면 <a href="${k.info || KAPT_INFO}" target="_blank" rel="noopener">공공데이터포털 소개 페이지</a>에서 찾기)</span></li>
+            <li><b>②</b>를 누르면 GitHub 의 새 Release 화면이 열려요.
+              <ul style="margin:2px 0 0 16px">
+                <li><b>Choose a tag</b> 칸에 날짜 이름을 써요 (예: <code>kapt-${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}</code>) → <b>Create new tag</b></li>
+                <li>아래 <b>Attach binaries</b> 칸에 받은 엑셀을 끌어다 놓아요 (파일 이름은 바꾸지 않아도 돼요)</li>
+                <li>맨 아래 초록 <b>Publish release</b></li>
+              </ul></li>
+            <li>5분쯤 뒤 <b>③</b>에서 맨 위 실행이 초록 ✅ 이면 끝 — 이 칸의 "자료 날짜"가 새 날짜로 바뀌어요 (사이트 반영은 최대 2시간).</li>
+          </ol>
+          <div class="hint" style="margin-top:4px">💾 엑셀을 저장소 폴더(kapt)가 아니라 Releases 에 올리면 저장소 크기가 늘지 않아요. 세대수는 거의 안 바뀌어서 6개월에 한 번이면 충분해요.</div>
+        </details>
+      </div>
+      <table style="width:100%;white-space:normal"><tbody>
+        <tr><td class="l" style="width:170px"><b>🗺 브이월드 지도 키</b></td><td class="l">만료 ${U.esc(i.vexp)} · ${i.vleft != null ? (i.vleft > 0 ? `<b style="color:${i.vDue ? '#ff5d5d' : 'inherit'}">${i.vleft}일 남음</b>` : '<b style="color:#ff5d5d">만료됨</b>') : '-'} — 만료 30·7·1일 전에 텔레그램으로 알려요. 연장한 뒤에는 자료 저장소의 <code>config/reminders.json</code> 날짜를 바꿔 주세요. ${btn(i.rs?.vworld?.url || 'https://www.vworld.kr/dev/v4dv_2ddataguide2_s001.do', '브이월드 열기')}</td></tr>
+        <tr><td class="l"><b>📈 KB 주간 json</b></td><td class="l">${kb?.last ? `마지막 ${U.esc(kb.last)} 주 (${kb.ageDays}일 전)${kb.due ? ' — <b style="color:#ff5d5d">올릴 때예요</b>' : ''}` : '아직 정보 없음'} — 30일 넘게 안 올리면 한 달에 한 번 텔레그램으로 알려요.</td></tr>
+      </tbody></table>
+      ${i.rs ? `<div class="hint" style="margin-top:6px">마지막 점검 ${U.esc(i.rs.at || '')} (매일 아침 8시 41분 자동)</div>` : '<div class="hint" style="margin-top:6px">아직 정기 점검이 한 번도 돌지 않았어요 — 자료 저장소 Actions 의 「정기 점검 알림」이 처음 돌면 채워져요.</div>'}`;
+  }
+  /** 위쪽 탭의 [가이드·설정]에 빨간 점 (K-apt 갱신 · 브이월드 키 30일 이내) — 접속하고 조금 뒤 한 번만 확인 */
+  async function tabDot() {
+    try {
+      const i = await maintInfo(), b = document.querySelector('[data-tab="guide"]');
+      if (!b || b.querySelector('.tabdot')) return;
+      if (i.kaptDue || i.vDue) b.insertAdjacentHTML('beforeend', `<span class="tabdot" title="정기 점검: ${i.kaptDue ? 'K-apt 엑셀 갱신' : ''}${i.kaptDue && i.vDue ? ' · ' : ''}${i.vDue ? '브이월드 키 연장' : ''}" style="color:#ff5d5d;margin-left:4px;font-size:10px;vertical-align:top">●</span>`);
+    } catch (e) { /* 점검 정보가 없으면 조용히 넘어감 */ }
   }
 
   /* ── 별칭 · 수정 이력 ── */
@@ -177,6 +250,7 @@ const Guide = (() => {
 
   function init() {
     applyFont();
+    setTimeout(tabDot, 4000);                        // 접속 4초 뒤 정기 점검 확인 → 필요하면 탭에 빨간 점
     $('colBm').addEventListener('click', (e) => { e.preventDefault(); $('colMsg').innerHTML = '누르는 게 아니라, <b>누른 채로 즐겨찾기 줄까지 끌어다 놓는</b> 버튼이에요.'; });
     document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[href="#atlas-collector"]'); if (a) { e.preventDefault(); goCollector(); } });
     $('fontSel').value = Store.get('apt.font', '1');
@@ -187,6 +261,6 @@ const Guide = (() => {
     $('btnPrint').onclick = () => { document.body.classList.add('printing'); window.print(); };
     window.addEventListener('afterprint', () => document.body.classList.remove('printing'));
   }
-  function open() { collectorPanel(); health(); aliasTable(); logTable(); fillReport(); }
+  function open() { maint(); collectorPanel(); health(); aliasTable(); logTable(); fillReport(); }
   return { init, open, applyFont, goCollector };
 })();
