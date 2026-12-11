@@ -31,6 +31,7 @@ jobs:
           mkdir -p _site
           for f in index.html m.html 3d.html satellite.html manifest.json sw.js; do [ -e "$f" ] && cp "$f" _site/; done
           for d in js css lib icons fonts; do [ -d "$d" ] && cp -r "$d" _site/; done
+          [ -e _site/m.html ] || echo "::warning::m.html(휴대폰 화면)이 저장소에 없어요"
           du -sh _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
