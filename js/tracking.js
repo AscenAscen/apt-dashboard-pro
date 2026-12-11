@@ -139,7 +139,7 @@ const Tracking = (() => {
     const it = items.find(x => x.id === id); if (!it) return false;
     if (!months.includes(ym)) { months.push(ym); months.sort((a, b) => b - a); }
     const q = it.quotes[ym] = { ...(it.quotes[ym] || {}) };
-    for (const f of ['s', 'r']) if (f in patch) { if (patch[f] == null) delete q[f]; else q[f] = patch[f]; }
+    for (const f of ['s', 'r', 'sn', 'rn']) if (f in patch) { if (patch[f] == null) delete q[f]; else q[f] = patch[f]; }     // sn·rn(매물 수)은 휴대폰 기록 화면에서 씀
     it.qt = it.qt || {}; it.qt[ym] = today();                         // 입력일은 탭에서 직접 입력할 때와 같은 'YYYY-MM-DD' 글자로
     if (!Object.keys(q).length) { delete it.quotes[ym]; delete it.qt[ym]; }
     save(); return true;
