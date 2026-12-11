@@ -234,20 +234,27 @@ const Data = (() => {
     return { hh: v[0] || null, year: v[2] === 'k' ? (v[1] || null) : Math.floor(v[1] / 100), ym, src: v[2], addr: v[3] || '', approx: v[2] === 's1' };
   }
   /** 단지 정보(세대수 등): { m: {단지키: [세대수, 동수, 단지코드]} } — 아직 못 받은 지역은 빈 값 */
-  /** 단지 세대수 등: K-apt(data/kapt) + 건축물대장(data/bldg) 합본.  m[단지키] = [세대수, 동수, 단지코드, 복도유형, 표시]
+  /** 단지 세대수 등: 네이버 단지 목록(data/naver) → K-apt(data/kapt) → 건축물대장(data/bldg) 합본.  m[단지키] = [세대수, 동수, 단지코드, 복도유형, 표시]
       · K-apt 값이 먼저. 단, K-apt 가 여러 단지를 한데 묶은 값('g')이면 지번별로 정확한 건축물대장 값으로 바꿈
       · K-apt 에 없으면 건축물대장 값으로 채움(표시 'b').  b[단지키] = [세대수, 용적률, 건폐율, 동수, 출처]  (용적률 0 = 대장에 없음) */
   const kaptCache = new Map();
   const kapt = (code) => {
     if (!kaptCache.has(code)) kaptCache.set(code, Promise.all([
       getJson(`kapt/${code}.json`, { m: {} }), getJson(`bldg/${code}.json`, { m: {} }), names().catch(() => null),
-    ]).then(([k, b]) => {
+      getJson('naver/index.json', null).then(ix => (ix && ix.r && ix.r[code] ? getJson(`naver/${code}.json`, null) : null)).catch(() => null),   // 목록이 있는 지역만 받음 (없는 지역에 404 안 남김)
+    ]).then(([k, b, , nv]) => {
       const m = Object.assign({}, (k && k.m) || {}), bm = (b && b.m) || {};
       for (const key in bm) {
         const v = bm[key], cur = m[key];
         if (!v || !v[0]) continue;
         if (!cur || !cur[0] || cur[4] === 'g') m[key] = [v[0], v[3] || (cur && cur[1]) || 0, (cur && cur[2]) || '', (cur && cur[3]) || '', 'b'];
       }
+      /* 2026.12: 세대수는 네이버 단지 목록(data/naver/<지역>.json)을 가장 먼저 씀 — 연결된 실거래 단지키(a)마다 hh 로 덮어씀 (표시 'n').
+         동수·단지코드·복도유형은 원래 값을 그대로 둠. 네이버 목록이 없는 지역은 예전처럼 K-apt → 건축물대장 */
+      ((nv && nv.items) || []).forEach((it) => {
+        if (!it || !(+it.hh > 0) || !Array.isArray(it.a)) return;
+        it.a.forEach((x) => { if (!x || x[0] !== code || !x[1]) return; const cur = m[x[1]]; m[x[1]] = [+it.hh, (cur && cur[1]) || +it.dc || 0, (cur && cur[2]) || '', (cur && cur[3]) || '', 'n']; });
+      });
       for (const key of Object.keys(EX[code] || {})) {             // 실거래 없는 단지 (K-apt·청약홈)
         const e = extraOf(code, key); if (e && e.hh && !(m[key] && m[key][0])) m[key] = [e.hh, 0, '', '', e.approx ? 'x' : 'e'];
       }

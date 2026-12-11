@@ -19,7 +19,11 @@ const TabGroups = (() => {
     search:  [{ id: 'search', label: '🔎 단지 시세' }, { id: 'home', label: '🕒 최근 거래' }],
     market:  [{ id: 'market', label: '📡 시장 신호' }, { id: 'trends', label: '📈 지역 동향' }, { id: 'invest', label: '💰 투자금' }],
     cmp2:    [{ id: 'cmp2', label: '📋 비교표' }, { id: 'compare', label: '📈 그래프 비교' }, { id: 'infra', label: '📍 한 단지 입지' }],
+    /* 3단계 — 홈은 화면 전체가 지도라 위 줄을 그리지 않음(nobar): 단지 지도는 홈 [🔧 필터] 맨 아래 접힌 칸에서 엶 */
+    start:   [{ id: 'start', label: '🏠 홈 지도', nobar: 1 }, { id: 'cxmap', label: '🗺 단지 지도' }],
+    smap:    [{ id: 'smap', label: '💹 내 시세지도' }, { id: 'map', label: '📈 시세트래킹' }],
   };
+  const NOMEM = new Set(['start']);                    // 대표 탭을 누르면 늘 대표 화면 (홈은 늘 홈 지도부터)
   /* 없앤 탭 → 대신 열 탭 */
   const REMOVED = { imjang: 'imjangmap', eval: 'cmp2' };      // 비교 평가 → [비교표]의 '비교평가 · 수도권/지방' 양식
   /* 메뉴 그룹 (PC [더보기] · 휴대폰 ☰) — 아직 합치지 않은 탭도 들어 있음 (2·3단계에서 합치면 빠짐) */
@@ -42,7 +46,7 @@ const TabGroups = (() => {
   /** 대표 탭을 열 때 실제로 보여 줄 섹션 (마지막으로 본 화면) */
   function entry(id) {
     if (REMOVED[id]) return REMOVED[id];
-    const subs = GROUPS[id]; if (!subs) return id;
+    const subs = GROUPS[id]; if (!subs || NOMEM.has(id)) return id;
     const k = lastKey(id), s = subs.find(x => (x.anchor ? `${x.id}#${x.anchor}` : x.id) === k);
     return s ? s.id : id;
   }
@@ -54,6 +58,7 @@ const TabGroups = (() => {
     curKey[host] = key;
     try { const m = Store.get(SK, {}) || {}; if (m[host] !== key) { m[host] = key; Store.set(SK, m); } } catch (e) { /* 무시 */ }
     const main = document.getElementById('tab-' + id); if (!main) return;
+    if ((subs.find(s => s.id === id) || {}).nobar) { const old = main.querySelector(':scope > .subtabs'); if (old) old.remove(); main._subBar = null; return; }
     let bar = main.querySelector(':scope > .subtabs');
     if (!bar) { bar = document.createElement('div'); bar.className = 'subtabs'; main.prepend(bar); }
     else if (main.firstElementChild !== bar) main.prepend(bar);

@@ -17,7 +17,7 @@ const Settings = (() => {
 
   const nav = () => $('tabs');
   // 처음 상태에서 위쪽 메뉴에 보이는 탭 — 나머지는 [더보기] 안에 들어갑니다 (설정 탭은 항상 위쪽)
-  const DEFAULT_TOP = ['start', 'yardmap', 'yard', 'tracking', 'onepan', 'smap', 'alerts', 'land', 'onepage', 'cmp2', 'survey', 'guide'];
+  const DEFAULT_TOP = ['start', 'yardmap', 'yard', 'tracking', 'onepan', 'smap', 'land', 'survey', 'cmp2', 'onepage', 'alerts', 'guide'];   // 2026.12 메뉴 개편 순서 (처음 쓰는 사람 기준 — 이미 순서를 바꾼 사람은 그대로)
   const nameOf = (btn) => { const t = [...btn.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim(); return t || btn.dataset.tab; };
   const names = () => new Map(defaults.map(d => [d.id, d.name]));
   let moreEl = null, popEl = null, cur = '';

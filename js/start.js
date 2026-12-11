@@ -914,7 +914,10 @@ const Start = (() => {
         <div class="st-sub">단지 경계</div><label class="inline"><input type="checkbox" id="stOther2" ${st.other ? 'checked' : ''}> 상가·관리동 이름도 표시</label>
         <div class="st-sub st-mobonly">평형 <small>(여러 개 고를 수 있어요)</small></div>
         <span class="seg st-mobonly" id="stPyPick">${PY_PICK.map(p => `<button data-py="${p}" class="${st.pys.includes(p) ? 'on' : ''}">${p}</button>`).join('')}</span>
-        <p class="hint st-deskonly">평형은 왼쪽 아래 59·74·84 체크로 고릅니다.</p>`;
+        <p class="hint st-deskonly">평형은 왼쪽 아래 59·74·84 체크로 고릅니다.</p>
+        <details class="st-cxm"><summary><b>🗺 단지 지도 기능</b> <small>(펼치기)</small></summary>
+          <p class="hint" style="margin:6px 0">단지 지도에만 있는 기능이에요: 🎨 라벨 꾸미기(디자인 8가지 · 글꼴) · 👑 동별 대장 · 🆕 신축 표시 · ⭐ 내 단지만 · 거래 적은 단지 · 숨긴 단지 · 평형·세대수·연식 직접 범위 · 📋 지도에 나온 단지 목록과 엑셀.</p>
+          <button class="mini" data-cxm>🗺 단지 지도 열기</button></details>`;
     }
     p.innerHTML = h;
   }
@@ -926,6 +929,7 @@ const Start = (() => {
     if ('close' in d) { pop = ''; return renderPop(); }
     if (d.zone) { $('stPop').dataset.zone = d.zone; $('stPop').dataset.sido = ''; return renderPop(); }
     if ('me' in d) return myLocation(false);
+    if ('cxm' in d) { pop = ''; renderPop(); return App.showTab('cxmap', { exact: true }); }      // 3단계: 단지 지도는 홈 안의 화면
     if (d.go) { goRegion(d.go); return renderPop(); }
     if (d.rm) { dropRegion(d.rm); save(); redraw(); return renderPop(); }
     if (d.py) {
