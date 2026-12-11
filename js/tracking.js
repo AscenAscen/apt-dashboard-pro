@@ -294,6 +294,7 @@ const Tracking = (() => {
   }
 
   function fillSelects() {
+    if (!$('tab-tracking')) return;               // 휴대폰 새 화면(m.html)처럼 시세트래킹 탭 화면이 없으면 그리지 않고 기록만 다룸
     const chg = (list) => { const v = list.map(it => compute(it).groups[0]?.sd).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
     const chip = (name, label, list) => { const c = chg(list); return `<button data-folder="${U.esc(name)}" class="${name === curFolder ? 'on' : ''}">${U.esc(label)} <b>${list.length}</b>${!c ? '' : ` <small class="${U.cls(c)}">${c > 0 ? '+' : ''}${(c / 10000).toFixed(2)}억</small>`}</button>`; };
     const pins = Store.get(PINKEY, []), counts = new Map(folders.map(f => [f, items.filter(it => it.folders.includes(f))]));
@@ -517,6 +518,7 @@ const Tracking = (() => {
   }
 
   function render() {
+    if (!$('tab-tracking')) return;               // 휴대폰 새 화면(m.html)처럼 시세트래킹 탭 화면이 없으면 그리지 않고 기록만 다룸
     Store.set(CKEY, [...checked]);                                   // 체크 상태 기억
     selCnt();
     const list = visible(), scope = inScope(), m0 = months[0];

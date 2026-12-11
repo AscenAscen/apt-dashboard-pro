@@ -149,6 +149,7 @@ const Guide = (() => {
   /* ── 월간 리포트 ── */
   /* (월간 리포트는 2026.12 메뉴 개편으로 없앰 — 원페이지 탭이 월간 보고서를 맡음) */
 
+  let colP = null;              // 수집 버튼 파일(js/collector.js)을 한 번만 받기 (2026.12 월간 리포트를 지울 때 같이 지워졌던 줄 복구)
   function loadCollector() {
     if (window.ATLAS_COLLECTOR) return Promise.resolve(window.ATLAS_COLLECTOR);
     if (!colP) colP = new Promise((res, rej) => {

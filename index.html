@@ -9,6 +9,22 @@
 <link rel="icon" type="image/png" href="icons/atlas-192.png">
 <link rel="apple-touch-icon" href="icons/atlas-180.png">
 <script>
+  /* 휴대폰이면 휴대폰 새 화면(m.html)으로 — 2026.12
+     · 폭 760px 이하 + 손가락 화면일 때만 (태블릿·PC 는 그대로)
+     · 주소 끝 ?pc=1 → 이 기기에서 계속 PC 화면 (m.html 을 열면 풀림) / ?pc=t → 이번 한 번만 PC 화면 / ?pc=0 → 고정 풀기 */
+  (function () {
+    try {
+      var q = location.search;
+      if (/[?&]pc=1/.test(q)) localStorage.setItem('atlas.forcePc', '1');
+      if (/[?&]pc=0/.test(q)) localStorage.removeItem('atlas.forcePc');
+      if (/[?&]pc=(1|t)/.test(q) || localStorage.getItem('atlas.forcePc')) return;
+      var small = Math.min(window.innerWidth || 9999, screen.width || 9999) <= 760;
+      var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+      if (small && touch) location.replace('m.html' + location.hash);
+    } catch (e) { /* 이동 못 하면 PC 화면 그대로 */ }
+  })();
+</script>
+<script>
   /* 저장해 둔 배경 테마를 화면이 그려지기 전에 적용 */
   try { var t = JSON.parse(localStorage.getItem('apt.theme') || '""'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}
 </script>
@@ -17,11 +33,11 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <script>
   /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
-  var BUILD = '8401470c';
+  var BUILD = 'bee2dd9a';
   var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css', 'css/mobilenav.css', 'css/atlasui.css'];
   var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
   function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
-  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=8401470c' + BUILD + '" onerror="cssRaw()">');
+  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=bee2dd9a' + BUILD + '" onerror="cssRaw()">');
 </script>
 </head>
 <body>
