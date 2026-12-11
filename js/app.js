@@ -39,6 +39,7 @@ const App = (() => {
       if (!opt.exact && TabGroups.isHost(name)) name = TabGroups.entry(name);
     }
     if (!document.getElementById('tab-' + name)) return;
+    try { const ae = document.activeElement; if (ae && ae.tagName === 'SELECT') ae.blur(); } catch (e) { /* 무시 */ }   // 탭을 바꿀 때 열려 있던 선택 목록(예: 원페이지 지역 선택)을 닫음 — 다른 탭 위에 목록만 떠 있는 것 방지
     const host = typeof TabGroups !== 'undefined' ? TabGroups.hostOf(name) : name;
     const wait = lazyJs(name);
     if (wait) {                                      // 탭 파일을 받는 동안에도 화면은 먼저 바꿔 두고, 다 받으면 다시 열어 채움

@@ -674,7 +674,7 @@ const Tracking = (() => {
   function excel(opt) {
     const naver = opt && opt.naver;                                     // 네이버 수집용: { map: Map(id → 네이버번호) }
     const sel = visible().filter(it => checked.has(it.id));
-    const list = sel.length ? sel : visible();
+    const list = Array.isArray(opt && opt.list) ? opt.list : sel.length ? sel : visible();   // opt.list: 다른 탭(한판정리)이 고른 단지만
     if (!list.length) return U.toast('내려받을 단지가 없습니다.');
     const r1 = (v) => (v == null ? '' : +v.toFixed(1));
     const tail = ['호가-실거래', '최근 매매 실거래', '매매 실거래일', '최근 전세 실거래', '전세 실거래일', '메모', '폴더'].concat(naver ? NAVER_COLS : []);
@@ -688,7 +688,7 @@ const Tracking = (() => {
         c.askGap ?? '', c.realSale?.price ?? '', U.date(c.realSale?.d), c.realRent?.price ?? '', U.date(c.realRent?.d), it.memo || '', it.folders.join(', '),
         ...(naver ? [it.id, naver.map.get(it.id) || '', it.g, '', ''] : [])] };
     }).map(x => x.row);                                                 // 화면에서 거르고 정렬한 순서 그대로
-    U.download(`${naver ? '네이버수집용_' : ''}시세트래킹_${curFolder ? curFolder.replace(/[\\/:*?"<>|]/g, '_') + '_' : ''}${U.stamp()}`, [
+    U.download(`${naver ? '네이버수집용_' : ''}${opt && opt.tag ? opt.tag + '_' : ''}시세트래킹_${!(opt && opt.list) && curFolder ? curFolder.replace(/[\\/:*?"<>|]/g, '_') + '_' : ''}${U.stamp()}`, [
       { name: '시세트래킹', rows: [top, head, ...rows] },
       { name: '설명', rows: [['항목', '설명'], ['금액 단위', '만원'], ['매매·전세·개수', '그 달에 직접 적은 가격과 매물 수'],
         ['전월 대비', '그 달 값 - 바로 앞 기록(오른쪽 묶음) 값'], ['매-전(투자금)', '매매 - 전세'], ['전세가율', '전세 ÷ 매매 × 100 (%)'],

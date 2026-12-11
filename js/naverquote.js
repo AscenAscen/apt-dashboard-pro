@@ -40,6 +40,15 @@ const NaverQuote = (() => {
     U.toast(`수집용 엑셀을 받았어요. 네이버 번호를 찾은 단지 ${hit}/${all}개 (못 찾은 단지는 수집 버튼이 이름으로 찾아요)`);
   }
 
+  /** 정해진 시세트래킹 단지만 수집용 엑셀로 (한판정리 '시세트래킹 단지로 보기'에서 씀) — list: 시세트래킹 단지들, tag: 파일 이름 앞말 */
+  async function exportList(list, tag) {
+    if (!list || !list.length) return U.toast('받을 단지가 없어요.');
+    const m = await naverMap(true), map = new Map(); let hit = 0;
+    for (const it of list) { const n = it.nv || m.get(it.code + '|' + it.key); if (n) { map.set(it.id, n); hit++; } }
+    await Tracking.excel({ naver: { map }, list, tag });
+    U.toast(`수집용 엑셀을 받았어요 (${list.length}개). 네이버 번호를 찾은 단지 ${hit}/${list.length}개 (못 찾은 단지는 수집 버튼이 이름으로 찾아요)`);
+  }
+
   /* ── ③ 결과 읽기 (.json 또는 .xlsx) → { ym, at, rows:[{ id, s, sn, r, rn, sk, note }] } ── */
   const ymOf = (s) => { const m = String(s || '').match(/(20\d\d)\D?(\d{1,2})/); return m ? +m[1] * 100 + +m[2] : 0; };
   const numOr = (v) => (v === '' || v == null || isNaN(+v) ? null : Math.round(+v));
@@ -121,7 +130,7 @@ input.num.nauto{color:var(--text,#fff);font-weight:800;font-style:normal}
     m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) m.hidden = true; });
     document.body.appendChild(m); return m;
   }
-  async function upload(f) {
+  async function upload(f, onDone) {
     let res; try { res = await readFile(f); } catch (e) { return U.toast('읽지 못했어요: ' + (e.message || e)); }
     const pl = plan(res), m = modal();
     const fill = pl.filter(p => p.ch.some(c => c.act !== 'keep')), keep = pl.reduce((a, p) => a + p.ch.filter(c => c.act === 'keep').length, 0), miss = pl.filter(p => !p.it);
@@ -137,6 +146,7 @@ input.num.nauto{color:var(--text,#fff);font-weight:800;font-style:normal}
       if (typeof Safety !== 'undefined' && Safety.point) { const ok = await Safety.point('시세트래킹 네이버 시세 올리기 직전', `${Tracking.ymLabel(res.ym)} · ${fill.length}개 단지`); if (!ok && !confirm('복구 지점을 저장하지 못했어요. 그래도 올릴까요?')) { $('nqApply').disabled = false; return; } }
       const r = apply(res, pl);
       m.hidden = true;
+      if (typeof onDone === 'function') { try { onDone(r); } catch (e) { console.error(e); } }
       U.toast(`네이버 시세를 올렸어요: ${r.n}개 단지 · ${r.cells}칸 (되돌리려면 가이드·설정 → 안전 보관 → 복구 지점)`);
     };
   }
@@ -156,5 +166,5 @@ input.num.nauto{color:var(--text,#fff);font-weight:800;font-style:normal}
   }
   function init() { css(); mount(); }
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
-  return { naverMap, exportForNaver, readFile, plan, apply, upload, mount };
+  return { naverMap, exportForNaver, exportList, readFile, plan, apply, upload, mount };
 })();

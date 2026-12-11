@@ -475,7 +475,14 @@ const OnePan = (() => {
     window.addEventListener('resize', () => { if (!root.hidden && isMobile() !== lastMobile) render(); });
     $('opUp').onclick = () => $('opFile').click();
     $('opBoardX').onclick = boardXlsDlg;
-    $('opFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); };
+    $('opFile').onchange = (e) => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      if (opts.trk) {                                   // 시세트래킹 보기: 결과는 시세트래킹 기록으로 (미리보기·복구 지점·직접 적은 값 보호는 시세트래킹과 같음)
+        if (typeof NaverQuote === 'undefined' || !NaverQuote.upload) return U.toast('시세트래킹 올리기 기능을 찾지 못했어요.');
+        return NaverQuote.upload(f, () => render());
+      }
+      upload(f);
+    };
     $('opWrap').onchange = (e) => { if (e.target.id === 'opPgSel') { mPage = +e.target.value; render(); } };
     $('opWrap').onclick = (e) => {
       const pg = e.target.closest('button[data-pg]'); if (pg) { mPage += +pg.dataset.pg; render(); return; }
@@ -491,7 +498,10 @@ const OnePan = (() => {
     $('opRent').checked = !!opts.rent; $('opLs').checked = opts.ls !== false; $('opEmpty').checked = !!opts.empty;
     $('opCmp').checked = !!opts.cmp; $('opCmpOnly').checked = !!opts.cmpOnly; $('opCmpOnlyL').hidden = !opts.cmp;
     const trk = !!opts.trk; $('opTrk').checked = trk;
-    ['opFind', 'opRegion', 'opXls', 'opUp'].forEach(id => { $(id).disabled = trk; });
+    ['opFind', 'opRegion'].forEach(id => { $(id).disabled = trk; });
+    $('opXls').disabled = false; $('opUp').disabled = false;
+    $('opXls').title = trk ? '지금 보는 시세트래킹 단지를 아틀라스 수집 버튼 [내 단지 호가]에 넣을 엑셀로 받아요' : '넣어 둔 평형을 아틀라스 수집 버튼 [내 단지 호가]에 넣을 엑셀로 받아요';
+    $('opUp').title = trk ? '수집 결과를 시세트래킹 기록에 올려요 (한판정리 시세트래킹 보기에도 바로 보여요)' : '수집 버튼이 만든 결과 엑셀(.xlsx) 또는 .json';
     $('opTrkF').hidden = !trk;
     if (trk && typeof Tracking !== 'undefined') {
       const fs = Tracking.folderList ? Tracking.folderList() : [];
@@ -908,7 +918,32 @@ const OnePan = (() => {
   }
 
   /** ① 수집용 엑셀 — 전체 또는 지금 판에 보이는 카드만 */
+  /** 📈 시세트래킹 단지로 보는 중: 그 단지만 수집용 엑셀 (형식은 시세트래킹 탭과 같음 → 결과는 ②로 시세트래킹 기록에) */
+  function exportTrkXls() {
+    if (typeof Tracking === 'undefined' || typeof NaverQuote === 'undefined' || !NaverQuote.exportList) return U.toast('시세트래킹 기능을 찾지 못했어요.');
+    const byId = new Map(Tracking.all().map(t => [t.id, t]));
+    const f = opts.trkF || '';
+    const all = Tracking.all().filter(t => !f || (t.folders || []).includes(f));
+    const vis = [...new Set(cards().list.map(c => c.it.id))].map(id => byId.get(id)).filter(Boolean);
+    if (!all.length) return U.toast('시세트래킹 단지가 없어요.');
+    const m = modal(), fTxt = f ? `[${esc(f)}] 폴더 ` : '', safe = (s) => String(s).replace(/[\\/:*?"<>|\s]+/g, '_');
+    m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>① 수집용 엑셀 받기 · 📈 시세트래킹 단지</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:0">받은 엑셀을 네이버페이 부동산(fin.land.naver.com)에서 <b><a href="#atlas-collector">아틀라스 수집 버튼</a> → [내 단지 호가]</b>에 넣고, 나온 결과를 <b>② 수집 결과 올리기</b>로 올리면 <b>시세트래킹 기록</b>에 들어가요 (이 판에도 바로 보여요).<br>호가가 들어 있는 파일이니 <b>내 컴퓨터에만</b> 두세요.</p>
+      <div class="oprow"><button class="primary" id="opXVis" ${vis.length ? '' : 'disabled'}>지금 판에 보이는 카드만 (${vis.length}개)</button>
+      <button id="opXAll">${fTxt}시세트래킹 단지 전부 (${all.length}개)</button></div></div>`;
+    m.hidden = false;
+    const go = (list, tag) => { m.hidden = true; NaverQuote.exportList(list, tag); };
+    const codesIn = [...new Set(vis.map(t => t.code))];
+    const cols0 = columns(); codesIn.sort((a, b) => cols0.indexOf(a) - cols0.indexOf(b));
+    if (codesIn.length > 1) {
+      m.querySelector('.modalbox').insertAdjacentHTML('beforeend', `<div class="oprow"><select id="opXReg">${codesIn.map(c => `<option value="${c}">${esc(regName(c))} (${vis.filter(t => t.code === c).length}개)</option>`).join('')}</select><button id="opXRegGo">이 지역만 (보이는 카드 중)</button></div>`);
+      document.getElementById('opXRegGo').onclick = () => { const c = document.getElementById('opXReg').value; go(vis.filter(t => t.code === c), '한판정리_' + safe(regName(c))); };
+    }
+    document.getElementById('opXVis').onclick = () => go(vis, '한판정리_보이는카드');
+    document.getElementById('opXAll').onclick = () => go(all, '한판정리' + (f ? '_' + safe(f) : ''));
+  }
   function exportXls() {
+    if (opts.trk) return exportTrkXls();
     const all = [];
     for (const it of Object.values(items)) for (const g of (it.sel || [])) all.push({ it, g });
     if (!all.length) return U.toast('먼저 단지를 넣어 주세요.');
