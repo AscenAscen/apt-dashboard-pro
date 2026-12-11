@@ -80,7 +80,7 @@ const M = (() => {
   }
   const route = () => { const m = location.hash.match(/^#\/(\w+)/); show(m ? m[1] : 'home'); };
   /** 다른 곳에서 기록이 바뀌었을 때 지금 화면을 다시 그림 (입력 중이거나 창이 열려 있으면 미룸) */
-  function refresh() { if (!cur || typing() || stack.length) return; show(cur, true); }
+  function refresh() { if (!cur || typing() || stack.length) return; const s = screens[cur]; if (s && s.refresh) { try { s.refresh(); } catch (e) { console.error(e); } return; } show(cur, true); }      // 지도처럼 다시 만들기 무거운 화면은 제 refresh 로 내용만 바꿈
   function toPc(tab, stay) {
     try { if (tab) sessionStorage.setItem('apt.openTab', tab); } catch (e) { /* 무시 */ }
     location.href = 'index.html?pc=' + (stay ? '1' : 't');

@@ -12,9 +12,9 @@
   /* 휴대폰 새 화면 (2026.12 M0). PC 화면은 index.html 입니다.
      · 이 페이지를 직접 열면 "PC 화면 고정"(?pc=1 로 켠 것)을 풉니다.
      · 묶음 파일은 scripts/build_mobile.py 가 만듭니다 → js/m-core.js(기록·동기화 공통) · MBUILD 값  */
-  var MBUILD = 'f88ea7fb';
+  var MBUILD = '850d7e9b';
   var M_CORE = ['js/safety.js', 'js/kakao.js', 'js/kit.js', 'js/regfix.js', 'js/tracking.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js'];
-  var M_APP = ['js/m-shell.js', 'js/m-home.js', 'js/m-onepan.js', 'js/m-map.js'];
+  var M_APP = ['js/m-shell.js', 'js/m-home.js', 'js/m-onepan.js', 'js/m-map.js', 'js/m-imjang.js'];
   var RAW = /[?&]raw=1/.test(location.search);
   try { localStorage.removeItem('atlas.forcePc'); } catch (e) {}
   try { var ui = JSON.parse(localStorage.getItem('apt.m.ui') || '{}'); if (ui && ui.accent) { document.documentElement.setAttribute('data-accent', ui.accent); } } catch (e) {}

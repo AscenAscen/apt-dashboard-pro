@@ -62,6 +62,7 @@
     kakao.maps.event.addListener(map, 'zoom_changed', () => { if (root) root.dataset.lv = map.getLevel(); });
     root.dataset.lv = map.getLevel();
     onIdle();
+    if (M.imjMapReady) M.imjMapReady();                     // 임장 모드가 켜져 있던 채로 왔으면 다시 켬
   }
   function onIdle() {
     if (!map) return;
@@ -269,13 +270,15 @@
         if ((b = t.closest('[data-ly]'))) { const k = b.dataset.ly; st.ly[k] = st.ly[k] ? 0 : 1; save(); paintTop(); if (map) { drawCx(); drawLayers(); if ((k === 'sch' || k === 'mart') && st.ly[k] && map.getLevel() > POI_LV) toast('학교·마트는 더 확대하면 보여요'); } return; }
         if (t.closest('[data-me]')) return map ? myLocation() : null;
         if (t.closest('[data-filt]')) return openFilter();
-        if (t.closest('[data-imjang]')) return M.openImjang ? M.openImjang() : toast('임장 모드는 다음 단계(M3-2)에서 들어와요.');
+        if (t.closest('[data-imjang]')) return map && M.openImjang ? M.openImjang() : toast('지도를 불러온 뒤에 눌러 주세요.');
       });
       if (!KMap.ready()) { $('#mMap', el).innerHTML = '<p class="m-empty" style="padding-top:40vh">카카오 지도 키가 없어요. (js/config.js)</p>'; return; }
       makeMap($('#mMap', el)).catch((e) => { const m2 = $('#mMap', el); if (m2) m2.innerHTML = `<p class="m-empty" style="padding-top:40vh">${esc(e.message || '지도를 불러오지 못했어요.')}</p>`; });
       window.addEventListener('resize', onResize);
     },
+    refresh() { if (map) { drawCx(); drawLayers(); } if (M.imjRefresh) M.imjRefresh(); },      // 동기화가 끝났을 때: 지도는 그대로 두고 라벨·선만 다시
     leave() {
+      if (M.imjLeave) M.imjLeave();
       window.removeEventListener('resize', onResize);
       for (const o of ovs.values()) o.ov.setMap(null); ovs.clear();
       Object.keys(lyOvs).forEach(k => lyClear(k));
@@ -284,5 +287,5 @@
     },
   });
   function onResize() { if (map) { map.relayout(); declutter(); } }
-  M.mapApi = () => (map ? { map, kakao: window.kakao, myLocation, openCx } : null);       // 임장 모드(M3-2)가 같은 지도를 씀
+  M.mapApi = () => (map ? { map, root, myLocation, openCx, hint } : null);       // 임장 모드(M3-2)가 같은 지도를 씀
 })();
