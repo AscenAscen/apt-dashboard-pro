@@ -17,11 +17,11 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <script>
   /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
-  var BUILD = '672144eb';
+  var BUILD = 'c8f43d59';
   var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css', 'css/mobilenav.css', 'css/atlasui.css'];
   var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
   function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
-  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=672144eb' + BUILD + '" onerror="cssRaw()">');
+  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=c8f43d59' + BUILD + '" onerror="cssRaw()">');
 </script>
 </head>
 <body>
@@ -1392,6 +1392,10 @@
 
 <!-- ═══════════════ 가이드 · 설정 ═══════════════ -->
 <main id="tab-guide" class="tab" hidden>
+  <section class="panel" id="maint-panel">
+    <div class="bar"><strong>🧰 정기 점검</strong><span class="hint" style="margin-left:8px">몇 달에 한 번 직접 해 줘야 하는 일 — 때가 되면 여기와 텔레그램으로 알려 드려요</span></div>
+    <div id="maintBody"><div class="hint">불러오는 중…</div></div>
+  </section>
   <section class="panel" id="atlas-collector">
     <div class="bar"><strong>🧲 아틀라스 수집 버튼</strong><span class="hint" id="colVer" style="margin-left:8px"></span></div>
     <div class="colwrap">
