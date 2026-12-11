@@ -4,7 +4,7 @@
        줄 종류:  자동(계산해서 채움) · 직접 입력 · 긴 글(+ 자동 초안)   /  모든 칸에 ✔ 표시를 켜고 끌 수 있음
        처음 들어 있는 양식: 입지 비교 · 비교평가(표+판단) · 투자사례(지도+순위) · 빈 양식
        그림 양식 줄 종류: 선택(상·중·하) · 순위(A > B = C) · 묶음 이름 · 부호 칸(< = >, 단지 2개) · 판단 3단계 · PPT 2장
-   · 단지: 전국 단지 검색(Finder)으로 1~4개, 평형은 단지마다 따로. (기존 [비교 평가]·[단지 비교] 탭은 그대로 둡니다)
+   · 단지: 전국 단지 검색(Finder)으로 1~4개, 평형은 단지마다 따로. (2026.12: 예전 [비교 평가] 탭은 '비교평가 · 수도권/지방' 양식으로 옮김)
    · 지도: 카카오맵에 단지 마커(1~4) + 기준점. 마커를 누르면 기준점까지 화살표와 직선거리,
            마커를 누른 뒤 다른 마커나 지도의 한 지점을 누르면 그 사이 거리 화살표.
    · 기준점: 강남역 기본 / 시청 · 여의도 · 구디 · 가디 · DMC · 판교 · 잠실 / 지도를 눌러 직접 지정
@@ -132,6 +132,8 @@ const Cmp2 = (() => {
     by: { name: '연식', get: (a) => (a && a.by ? `${a.by}년` : '-') },
     rooms: { name: '방/화장실 (시세트래킹에 있는 단지)', get: (a) => (a && a.rooms) || '-' },
     supply: { name: '주변 입주 예정 물량 (같은 시, 12개월)', get: (a) => (a && a.supply) || '공급지도에 입주물량 엑셀을 올리면 표시' },
+    peak: { name: '전고점 (2020년 이후 월평균 최고)', get: (a) => (!a ? null : a.st && a.st.peak ? `${U.price(a.st.peak.price)} (${U.ptd(a.st.peak)})` : '-') },
+    drop: { name: '전고점 대비 (최근 월평균)', get: (a) => (!a ? null : a.st && a.st.drop != null ? `${U.pct(a.st.drop)}${a.st.recent ? ` · 최근 ${U.price(a.st.recent.price)}` : ''}` : '-') },
   };
 
   const DEF_FORMS = () => [
@@ -168,6 +170,29 @@ const Cmp2 = (() => {
       { id: 'k_job', label: '직장', type: 'input', rk: 1, callout: 1 },
       { id: 'k_sch', label: '학군', sub: '(학업성취도, 특목고 진학률)', type: 'auto', src: 'mid2', rk: 1 },
       { id: 'k_etc', label: '+@ 기타', sub: '급지 및 개발호재', type: 'input', rk: 1, callout: 1, gray: 1 }] },
+    /* 2026.12: 예전 [비교 평가] 탭의 수도권·지방 기준을 양식으로 옮김. 단지를 넣으면 모두 수도권 → 수도권 양식, 모두 지방 → 지방 양식으로 저절로 바뀜 */
+    { id: 'f_ev_metro', name: '비교평가 · 수도권', rows: [
+      { id: 'ev_dist', label: '물리적거리(강남역)', type: 'auto', src: 'dist' },
+      { id: 'ev_tr', label: '교통', type: 'trn' },
+      { id: 'ev_sch', label: '학군 · 중학교', sub: '(학업성취도, 특목고 진학률)', type: 'auto', src: 'mid2' },
+      { id: 'ev_env', label: '환경', sub: '(1km 안 백화점·대형마트·종합병원)', type: 'auto', src: 'env1' },
+      { id: 'ev_fu', label: '호재', type: 'input' },
+      { id: 'ev_think', label: '생각', type: 'long' }] },
+    { id: 'f_ev_local', name: '비교평가 · 지방', rows: [
+      { id: 'el_dist', label: '도심 기준점까지 직선거리', sub: '(위 기준점에서 [지도에서 찍기]로 도심을 고르세요)', type: 'auto', src: 'dist' },
+      { id: 'el_tr', label: '교통', type: 'trn' },
+      { id: 'el_sch', label: '학군 · 중학교', sub: '(학업성취도, 특목고 진학률)', type: 'auto', src: 'mid2' },
+      { id: 'el_env', label: '환경', sub: '(1km 안 백화점·대형마트·종합병원)', type: 'auto', src: 'env1' },
+      { id: 'el_pop', label: '인구', sub: '(시·광역시 규모)', type: 'input' },
+      { id: 'el_rka', label: '해당 생활권 순위', type: 'input' },
+      { id: 'el_rkb', label: '단지 순위', type: 'input' },
+      { id: 'el_by', label: '연식', type: 'auto', src: 'by' },
+      { id: 'el_hh', label: '세대수', type: 'auto', src: 'hh' },
+      { id: 'el_sup', label: '입주 물량', sub: '(같은 시, 앞으로 12개월)', type: 'auto', src: 'supply' },
+      { id: 'el_peak', label: '전고점', type: 'auto', src: 'peak' },
+      { id: 'el_drop', label: '전고점 대비', type: 'auto', src: 'drop' },
+      { id: 'el_cur', label: '현재 호가', sub: '(직접 입력)', type: 'input' },
+      { id: 'el_think', label: '생각', type: 'long' }] },
     { id: 'f_front', name: '앞마당 비교평가', layout: 'front', title: '수도권 앞마당 비교평가', rows: [
       { id: 'fr_price', label: '가격', type: 'text' },
       { id: 'fr_dist', label: '물리적거리(강남역)', type: 'auto', src: 'dist2' },
@@ -187,6 +212,17 @@ const Cmp2 = (() => {
   let mkList = [], autoArr = [], measureObjs = [], measuring = false, mA = null, curRp = null, fitKey = '';
 
   const cid = (c) => `${c.code}|${c.key}#${c.g}`;
+  const CAPRE = /^(서울|경기|인천)/;
+  /** 비교평가 양식을 쓰는 중이면: 넣은 단지가 모두 수도권 → 수도권 양식, 모두 지방 → 지방 양식 (섞이면 그대로) */
+  function evAuto() {
+    if (!/^f_ev_(metro|local)$/.test(ui.formId) || !ui.items.length) return false;
+    const f = ui.items.map(c => CAPRE.test(c.sido || ''));
+    const to = f.every(Boolean) ? 'f_ev_metro' : f.every(x => !x) ? 'f_ev_local' : null;
+    if (!to || to === ui.formId || !S.forms.some(x => x.id === to)) return false;
+    ui.formId = to; saveUi(); drawForms(); drawEditor();
+    U.toast(to === 'f_ev_local' ? '모두 지방 단지라 [비교평가 · 지방] 양식으로 바꿨어요.' : '모두 수도권 단지라 [비교평가 · 수도권] 양식으로 바꿨어요.');
+    return true;
+  }
   const loadState = () => {
     const v = Store.get(KEY, null) || {};
     S = { forms: Array.isArray(v.forms) && v.forms.length ? v.forms : DEF_FORMS(), vals: v.vals && typeof v.vals === 'object' ? v.vals : {}, longs: v.longs && typeof v.longs === 'object' ? v.longs : {}, sets: Array.isArray(v.sets) ? v.sets : [], seeded: Array.isArray(v.seeded) ? v.seeded.slice() : [], mig: Array.isArray(v.mig) ? v.mig.slice() : [] };
@@ -196,6 +232,17 @@ const Cmp2 = (() => {
       if (!S.forms.some(f => f.id === d.id)) { const k = S.forms.findIndex(f => f.id === 'f_blank'); S.forms.splice(k < 0 ? S.forms.length : k, 0, d); }
       S.seeded.push(d.id); added = true;
     });
+    if (!S.mig.includes('evalImp')) {                                 // 예전 [비교 평가] 탭에 넣어 둔 단지 → 세트 "예전 비교 평가 단지" (한 번만)
+      try {
+        const ev = Store.get('apt.eval.v1', null), lst = ev && Array.isArray(ev.list) ? ev.list.filter(c => c && c.code && c.key) : [];
+        if (lst.length && !S.sets.some(s => s.name === '예전 비교 평가 단지')) {
+          const metro = lst.every(c => CAPRE.test(c.sido || '')), local = lst.every(c => !CAPRE.test(c.sido || ''));
+          S.sets.push({ id: 's_evalImp', name: '예전 비교 평가 단지', formId: local && !metro ? 'f_ev_local' : 'f_ev_metro', ref: 'gangnam',
+            items: lst.slice(0, MAX).map(c => ({ code: c.code, key: c.key, g: c.g, name: c.name, dong: c.dong, jibun: c.jibun, sido: c.sido, sgg: c.sgg })) });
+        }
+      } catch (e) { /* 무시 */ }
+      S.mig.push('evalImp'); added = true;
+    }
     if (!S.mig.includes('transit1')) {                                // 투자사례 양식: "기준점까지 시간"(직접 입력) → 자동 직선거리, 위치(교통)에 대중교통 표시
       const cf = S.forms.find(f => f.id === 'f_cases');
       if (cf) {
@@ -428,7 +475,9 @@ const Cmp2 = (() => {
       const k = kp && kp.m ? kp.m[c.key] : null;
       const tr = (typeof Tracking !== 'undefined' && Tracking.all ? Tracking.all() : []).filter(t => t.code === c.code && t.key === c.key).sort((a, b) => Math.abs((a.g || 0) - c.g) - Math.abs((b.g || 0) - c.g));
       const t = tr[0] && Math.abs((tr[0].g || 0) - c.g) < 2 ? tr[0] : null;
-      const out = { loc, by: (idx && idx.c && idx.c[c.key]) || (t && +t.buildYear) || null, hh: k ? k[0] : (t && +t.households) || null, struct: (k && k[3]) || (t && t.structure) || '', rooms: t && t.rooms ? `${t.rooms}/${t.baths || '-'}` : '', supply: supplyText(c) };
+      let st = null;                                                  // 전고점·전고점 대비 (비교평가 · 지방 양식) — 매매 실거래, 직거래 빼고
+      try { const y = new Date().getFullYear(), tr2 = await Data.complexTrades(c.code, c.key, c.g, 2020, y); st = Data.stats(tr2.sale, tr2.rent, true); } catch (e) { st = null; }
+      const out = { loc, st, by: (idx && idx.c && idx.c[c.key]) || (t && +t.buildYear) || null, hh: k ? k[0] : (t && +t.households) || null, struct: (k && k[3]) || (t && t.structure) || '', rooms: t && t.rooms ? `${t.rooms}/${t.baths || '-'}` : '', supply: supplyText(c) };
       if (KMap.ready() && !loc) autos.delete(id);                     // 카카오 값 실패 → 다음에 다시 시도
       return out;
     })();
@@ -731,13 +780,13 @@ const Cmp2 = (() => {
     if (locked()) return;
     if (ui.items.length >= MAX) return U.toast(`비교는 ${MAX}개까지입니다. 한 칸을 빼고 넣으세요.`);
     const ar = await Finder.areas(x.code, x.key).catch(() => ({ list: [] }));
-    const g = ar.best ?? (ar.list[0] && ar.list[0].g) ?? 84;
+    const g = +x.g || (ar.best ?? (ar.list[0] && ar.list[0].g) ?? 84);          // 다른 탭에서 평형을 정해 보내면 그 평형
     const item = { id: `${x.code}|${x.key}#${g}`, code: x.code, key: x.key, g, name: x.name, dong: x.dong, jibun: x.jibun, sido: x.sido, sgg: x.sgg };
     if (ui.items.some(c => cid(c) === item.id)) return U.toast('이미 넣은 단지입니다.');
     if (form().rows.some(r => r.transit || r.type === 'trn')) trPending.add(trKey(item));        // 새로 넣은 단지만 자동 계산 (새로고침·탭 이동·평형 바꿈에서는 부르지 않음)
-    ui.items.push(item); saveUi(); paint(); renderMap();
+    ui.items.push(item); saveUi(); evAuto(); paint(); renderMap();
   }
-  function changeItems() { ui.arrowOff = (ui.arrowOff || []).filter(id => ui.items.some(c => cid(c) === id)); saveUi(); paint(); renderMap(); }
+  function changeItems() { ui.arrowOff = (ui.arrowOff || []).filter(id => ui.items.some(c => cid(c) === id)); saveUi(); evAuto(); paint(); renderMap(); }
 
   /* ═════════ 자동 초안 ═════════ */
   function makeDraft(x) {
@@ -1472,5 +1521,11 @@ const Cmp2 = (() => {
     loadState(); if (!S.forms.some(f => f.id === ui.formId)) ui.formId = S.forms[0].id;
     drawForms(); drawSets(); drawEditor(); if (!root.hidden) paint();
   };
-  return { open, reload, _state: () => S, _ui: () => ui, _ctx: () => lastCtx };
+  /** 다른 탭(한 단지 입지 등)에서 단지를 넣고 양식을 고름 → 그다음 App.showTab('cmp2') */
+  async function addFrom(x, formId) {
+    if (!inited) { loadState(); loadUi(); inited = true; frame(); wire(); }
+    if (formId && S.forms.some(f => f.id === formId) && ui.formId !== formId) { ui.formId = formId; saveUi(); drawForms(); drawEditor(); }
+    if (x && x.code && x.key && !ui.items.some(c => c.code === x.code && c.key === x.key)) await addItem(x);
+  }
+  return { open, reload, addFrom, _state: () => S, _ui: () => ui, _ctx: () => lastCtx };
 })();

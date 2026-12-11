@@ -467,7 +467,7 @@ const Yard = (() => {
       '</table></div>'
       : `<p class="empty">${total ? (ui.onlyPick ? '픽한 단지가 없습니다. ○ 를 눌러 후보를 픽하거나 "픽한 단지만 보기"를 끄세요.' : '필터에 맞는 단지가 없습니다. 위의 [모두 풀기]를 눌러 보세요.') : `1등뽑기 단지 중 ${esc(ui.grp)}㎡ 그룹(전용 ${groupOf0(ui.grp)})에 맞는 평형이 없습니다. 다른 평형 버튼을 눌러 보세요.`}</p>`;
     el.innerHTML = head + table +
-      `<div class="bar yd-bulk" id="ydBulk" ${checked.size ? '' : 'hidden'}><b id="ydBulkN">체크한 ${checked.size}개</b><button id="ydBulkPk">✔ 픽 켜기</button><button id="ydBulkUnpk">픽 끄기</button><button id="ydBulkTrk">트래킹 담기</button><button id="ydBulkCmp">단지 비교로 보내기</button><button id="ydBulkEval">비교 평가로 보내기</button><button id="ydBulkDel" class="danger">목록에서 지우기</button><button id="ydBulkClr">선택 해제</button></div>` +
+      `<div class="bar yd-bulk" id="ydBulk" ${checked.size ? '' : 'hidden'}><b id="ydBulkN">체크한 ${checked.size}개</b><button id="ydBulkPk">✔ 픽 켜기</button><button id="ydBulkUnpk">픽 끄기</button><button id="ydBulkTrk">트래킹 담기</button><button id="ydBulkCmp">단지 비교로 보내기</button><button id="ydBulkEval">비교표(비교평가)로 보내기</button><button id="ydBulkDel" class="danger">목록에서 지우기</button><button id="ydBulkClr">선택 해제</button></div>` +
       `<p class="hint">매매·전세 칸에 억 단위로 적으면 <b>오늘 날짜로 자동 기록</b>되고, 칸을 벗어나면 가격대 칸으로 옮겨집니다. 옆의 작은 날짜는 그날 적은 값이라는 뜻입니다.<br>픽(○/✔) = 후보 표시, 픽 안 한 줄은 회색입니다. 🥇 1등은 가격대마다 하나이고, 1등을 고르면 픽도 켜집니다. 머리글 ▾ 로 엑셀처럼 거르고 정렬할 수 있습니다.</p>`;
     PF().apply(preF, sortFn);                 // 필터 안내 줄(ydCfBar)을 그린 뒤 한 번 더 채움
     pickEvents(rows);
@@ -573,7 +573,7 @@ const Yard = (() => {
   function showMenu(btn, id) {
     const m = $('ydMenu'), r = btn.getBoundingClientRect(), c = cx[id.split('#')[0]] || {};
     m.innerHTML = (c.manual ? '<button data-m="edit">✏ 정보 고치기</button>' : '') + `<button data-m="hist">📈 가격 이력</button><button data-m="naver">네이버 부동산</button>${typeof View3D !== 'undefined' ? '<button data-m="v3d">3D로 보기</button>' : ''}${$('tab-sat') ? '<button data-m="sat">위성지도</button>' : ''}` +
-      (c.manual ? '' : '<hr class="yd-hr"><button data-m="cmp">↗ 단지 비교로</button><button data-m="eval">↗ 비교 평가로</button><button data-m="infra">↗ 입지 분석으로</button>');
+      (c.manual ? '' : '<hr class="yd-hr"><button data-m="cmp">↗ 단지 비교로</button><button data-m="eval">↗ 비교표(비교평가)로</button><button data-m="infra">↗ 입지 분석으로</button>');
     m.hidden = false;
     m.style.top = (window.scrollY + r.bottom + 4) + 'px'; m.style.left = Math.max(8, window.scrollX + r.right - 170) + 'px';
     m.onclick = (e) => {
@@ -595,7 +595,7 @@ const Yard = (() => {
     catch (e) { U.toast(`위성지도 검색칸에 「${c.name}」을(를) 입력하세요.`); }
   }
 
-  /* ═════════ 다른 탭으로 보내기 (단지 비교 · 비교 평가 · 입지 분석) ═════════ */
+  /* ═════════ 다른 탭으로 보내기 (단지 비교 · 비교표(비교평가) · 입지 분석) ═════════ */
   const SEND_MAX = 4;
   function sendRows(ids, where) {
     ids = [...new Set(ids)];
@@ -651,16 +651,14 @@ const Yard = (() => {
     await Compare.setState({ ...st, slots: next.map(s => (s ? { code: s.code, key: s.key, g: s.g } : { code: '', key: '', g: '' })) });
     U.toast(`단지 비교로 ${adds.length}개를 보냈습니다.`);
   }
+  /** 2026.12: [비교 평가] 탭 → [비교] 탭 비교표의 '비교평가 · 수도권/지방' 양식으로 보냄 (모두 지방이면 지방 양식) */
   async function sendEval(ids) {
-    const adds = sendRows(ids, '비교 평가'); if (!adds.length) return;
-    const EKEY = 'apt.eval.v1', st = Store.get(EKEY, { list: [], mode: 'auto', custom: [], labels: {} });
-    const cur = Array.from({ length: SEND_MAX }, (_, i) => st.list[i] || null);
-    const next = await fitSlots('비교 평가', cur, adds, (s) => `${s.name} ${s.g}㎡`, (s, a) => s.code === a.code && s.key === a.key && +s.g === +a.g);
-    if (!next) return;
-    st.list = next.filter(Boolean).map(s => ({ code: s.code, key: s.key, g: s.g, name: s.name, dong: s.dong, jibun: s.jibun, sido: s.sido, sgg: s.sgg }));
-    Store.set(EKEY, st);
-    App.showTab('eval');
-    U.toast(`비교 평가로 ${adds.length}개를 보냈습니다.`);
+    if (typeof Cmp2 === 'undefined' || !Cmp2.addFrom) return U.toast('비교 탭을 찾지 못했습니다.');
+    const adds = sendRows(ids, '비교표'); if (!adds.length) return;
+    const local = adds.every(a => !/^(서울|경기|인천)/.test(a.sido || ''));
+    for (const a of adds.slice(0, SEND_MAX)) await Cmp2.addFrom(a, local ? 'f_ev_local' : 'f_ev_metro');
+    App.showTab('cmp2', { exact: true });
+    U.toast(`비교표(비교평가 양식)로 ${adds.length}개를 보냈습니다. 비교표는 4개까지예요.`);
   }
   function sendInfra(id) {
     if (typeof Infra === 'undefined' || !Infra.show) return U.toast('입지 분석 탭이 단지를 받을 수 없습니다. js/infra.js 를 새 파일로 올렸는지 확인하세요.');

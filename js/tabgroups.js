@@ -15,9 +15,13 @@ const TabGroups = (() => {
               { id: 'supplymap', label: '분양가 vs 시세', anchor: 'bcPanel' }, { id: 'migration', label: '수요 (인구이동)' }],
     yardmap: [{ id: 'yardmap', label: '🗺 지역 판' }, { id: 'count', label: '🔢 단지 수' }],
     alerts:  [{ id: 'alerts', label: '🏠 보유 단지' }, { id: 'alerts2', label: '📈 트래킹 단지' }],
+    /* 2단계 */
+    search:  [{ id: 'search', label: '🔎 단지 시세' }, { id: 'home', label: '🕒 최근 거래' }],
+    market:  [{ id: 'market', label: '📡 시장 신호' }, { id: 'trends', label: '📈 지역 동향' }, { id: 'invest', label: '💰 투자금' }],
+    cmp2:    [{ id: 'cmp2', label: '📋 비교표' }, { id: 'compare', label: '📈 그래프 비교' }, { id: 'infra', label: '📍 한 단지 입지' }],
   };
   /* 없앤 탭 → 대신 열 탭 */
-  const REMOVED = { imjang: 'imjangmap' };
+  const REMOVED = { imjang: 'imjangmap', eval: 'cmp2' };      // 비교 평가 → [비교표]의 '비교평가 · 수도권/지방' 양식
   /* 메뉴 그룹 (PC [더보기] · 휴대폰 ☰) — 아직 합치지 않은 탭도 들어 있음 (2·3단계에서 합치면 빠짐) */
   const MENU = [
     ['🗺 지도', ['today', 'start', 'cxmap', 'smap', 'map', 'imjangmap', 'sat']],

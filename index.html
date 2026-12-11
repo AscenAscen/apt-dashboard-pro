@@ -17,11 +17,11 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <script>
   /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
-  var BUILD = '6629e655';
+  var BUILD = 'a1f960cd';
   var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css', 'css/mobilenav.css', 'css/atlasui.css'];
   var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
   function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
-  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=6629e655' + BUILD + '" onerror="cssRaw()">');
+  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=a1f960cd' + BUILD + '" onerror="cssRaw()">');
 </script>
 </head>
 <body>
@@ -51,7 +51,6 @@
     <button data-tab="home" data-more>최근 거래</button>
     <button data-tab="search" data-more>실거래 조회</button>
     <button data-tab="compare" data-more>단지 비교</button>
-    <button data-tab="eval" data-more>비교 평가</button>
     <button data-tab="infra" data-more>입지 분석</button>
     <button data-tab="grouping" data-more>시세그룹핑</button>
     <button data-tab="trends" data-more>지역 동향</button>
@@ -246,21 +245,11 @@
       <label title="가족 간 거래 등 직거래를 전고점·전저점 계산에서 제외합니다"><input type="checkbox" id="chkNoDirect" checked> 직거래 제외</label>
     </div>
     <button class="primary" id="btnSearch">조회</button>
-    <button id="btnRecent" title="고른 지역의 실거래를 계약일이 최근인 순으로 봅니다 (매매/전세 전환)">🕒 최근 실거래</button>
     <button id="btnGraph" title="단지를 고른 뒤 누르면 그 단지의 그래프를 바로 엽니다">단지 그래프 조회</button>
     <button id="btnPin" title="자주 보는 지역을 위쪽에 고정합니다">📌 이 지역 핀</button>
   </section>
   <div class="pinbar chips" hidden></div>
 
-  <section class="panel" id="recentPanel" hidden>
-    <div class="bar"><strong id="recentTitle">가장 최근 실거래</strong>
-      <div class="presets" id="recentKind"><button data-k="sale" class="on">매매</button><button data-k="rent">전세</button></div>
-      <label class="inline">보기 <select id="recentN"><option value="50">50건</option><option value="100" selected>100건</option><option value="300">300건</option></select></label>
-      <label class="inline"><input type="checkbox" id="recentNoDirect" checked> 직거래 빼기</label>
-      <span class="grow"></span><button id="btnRecentExcel">엑셀 다운로드</button><button id="btnRecentClose">닫기</button></div>
-    <p class="hint">위에서 고른 시/군/구(읍/면/동)의 실거래를 <b>계약일이 최근인 순</b>으로 보여 줍니다. 신고 기한이 계약 후 30일이라 며칠~몇 주 늦게 올라오며, <span class="tag prov">잠정</span> 표시는 아직 취소될 수 있는 최근 신고분입니다. 줄을 누르면 그 단지의 그래프가 열립니다.</p>
-    <div class="tablewrap short"><table id="recentTable" data-title="최근 실거래"></table></div>
-  </section>
   <section class="panel" id="listPanel" hidden>
     <div class="bar">
       <strong id="listTitle"></strong>
@@ -647,10 +636,6 @@
       <div class="kmap" id="cmpMap"><p class="empty" id="cmpMapMsg"></p></div>
       <div class="cards" id="cmpDist" style="margin-top:10px"></div>
     </section>
-    <section class="panel" data-opt="loc">
-      <h3 class="sub first">입지 비교 <span class="hint">— "직접 입력" 줄은 적어 두면 저장되고, 입지 분석 탭에서도 같이 보입니다</span></h3>
-      <div class="tablewrap"><table id="cmpLoc" class="cmp loc"></table></div>
-    </section>
     <section class="panel">
       <div class="chartbox tall"><canvas id="cmpChart"></canvas></div>
     </section>
@@ -810,9 +795,10 @@
         <div class="kmap" id="inRoad"><p class="empty" id="inRoadMsg">로드뷰를 불러오는 중…</p></div>
       </div>
     </section>
-    <section class="panel">
-      <div class="bar"><strong>입지 정리 — 교통 · 학군 · 환경 · 호재</strong><span class="hint" style="margin:0">"직접 입력" 줄은 적어 두면 저장되고, 단지 비교 탭에서도 같이 보입니다</span></div>
-      <div class="tablewrap"><table id="inLoc" class="cmp loc"></table></div>
+    <section class="panel" id="inLocPanel">
+      <div class="bar"><strong>입지 정리 — 교통 · 학군 · 환경 · 호재</strong><span class="grow"></span>
+        <button id="inToCmp" class="primary">📋 비교표에서 입지 정리 보기</button></div>
+      <p class="hint" style="margin:6px 0 0">입지 정리표는 [비교] 탭의 <b>비교표</b>로 합쳤어요. 단추를 누르면 이 단지가 비교표(입지 비교 양식)에 들어가고, 다른 단지와 나란히 놓고 볼 수도 있어요.</p>
     </section>
     <section class="panel" id="inInfraPanel">
       <div class="bar"><strong>① 인프라 점수표</strong><span class="hint" style="margin:0">— 500m ≈ 도보 7분, 1km ≈ 도보 15분</span></div>

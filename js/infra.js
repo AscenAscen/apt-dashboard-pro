@@ -10,18 +10,11 @@ const Infra = (() => {
   let regions = [], idx = { c: {} };
   let map = null, rv = null, rvClient = null, shapes = [], cur = null, hybrid = false, rvLayer = false, seq = 0;
 
-  /** 입지 정리표 + 교통에 더할 역 체크 줄 (체크 상태는 이 화면에서만 기억, 저장 안 함) */
-  const stSel = new Set();
-  async function fillLoc(r) {
-    let b = $('inStn');
-    if (!b) {
-      b = document.createElement('div'); b.id = 'inStn'; b.style.margin = '6px 0';
-      const w = $('inLoc').closest('.tablewrap'); w.parentNode.insertBefore(b, w);
-      b.onchange = (e) => { const t = e.target; if (!t.dataset.st) return; if (t.checked) stSel.add(t.dataset.st); else stSel.delete(t.dataset.st); if (cur && cur.r) fillLoc(cur.r); };
-    }
-    b.innerHTML = Loc.stBoxHtml(stSel);
-    const extra = await Loc.stations(stSel);
-    Loc.fill($('inLoc'), [{ r, title: r.name }], undefined, { stations: extra });
+  /** 입지 정리표는 2026.12 [비교] 탭의 비교표(입지 비교 양식)로 합침 → 단추로 이 단지를 비교표에 넣고 엶 */
+  async function toCmp() {
+    if (!cur || !cur.r) return U.toast('먼저 단지를 고르세요.');
+    try { await Cmp2.addFrom(cur.r, 'f_loc'); } catch (e) { console.error(e); }
+    App.showTab('cmp2', { exact: true });
   }
 
   async function init() {
@@ -36,6 +29,7 @@ const Infra = (() => {
     $('inSgg').onchange = () => fillApt(true);
     $('inFind').oninput = () => fillApt(false);
     $('btnInfra').onclick = run;
+    if ($('inToCmp')) $('inToCmp').onclick = () => toCmp();
     // 전국 검색: 고른 단지를 바로 분석
     Finder.attach($('inNat'), async (x) => {
       $('inSido').value = x.sido;
@@ -109,7 +103,6 @@ const Infra = (() => {
       }
       cur = { r, pos, infra: [], school: null };
       road(pos);
-      fillLoc(r);                                        // 입지 정리표 (위치·교통·학군·환경·호재) — 직접 입력 칸 포함
 
       // ① 인프라: 항목마다 500m·1km 두 번 검색
       const rows = [];

@@ -10,7 +10,7 @@ const Compare = (() => {
   const OKEY = 'apt.cmpOpts.v1';
   // 표시 항목 목록: [저장 이름, 화면 이름, 처음 값]
   const OPTIONS = [
-    ['@', '위쪽 — 위치와 입지 비교'], ['map', '위치와 역 직선거리 (지도)', true], ['traffic', '교통', true], ['school', '학군', true], ['env', '환경', true], ['hoje', '호재', true],
+    ['@', '위쪽 — 위치'], ['map', '위치와 역 직선거리 (지도)', true],      /* 입지 비교 표(교통·학군·환경·호재)는 2026.12 [비교표]·[한 단지 입지]로 옮김 */
     ['@', '그래프'], ['vol', '거래 건수 막대', true], ['peak', '전고·전저 표시', true],
     ['@', '거래 걸러내기'], ['noDirect', '직거래 숨김', true], ['noLow', '1~3층 제외', false],
     ['@', '그래프 아래 표'], ['quote', '호가 흐름과 투자금', true], ['ret', '수익률 표', true], ['basic', '기본 비교표', true], ['monthly', '월별 실거래 비교표', true],
@@ -169,7 +169,7 @@ const Compare = (() => {
 
   /** 입지 비교 표 (위치·교통·학군·환경·호재). 지도 밑에서 체크한 역(강남역 빼고)은 교통 칸에 직접 입력 줄로 더해짐 */
   function fillLoc() {
-    if (!last || !(opt.traffic || opt.school || opt.env || opt.hoje)) return;
+    if (!last || !$('cmpLoc')) return;                                   // 2026.12: 입지 비교 표는 없앰 ([비교표] 탭의 입지 양식이 맡음)
     const extra = pickedStations().filter(h => !/^강남/.test(h.name));
     Loc.fill($('cmpLoc'), last.map(r => ({ r, title: `${NAMES[r.i]} · ${r.name}`, cls: CLS[r.i] })), ['place', 'traffic', 'school', 'env', 'hoje'].filter(k => opt[k === 'place' ? 'traffic' : k]), { stations: extra });      // 📍 위치는 교통 체크를 따라감
   }
