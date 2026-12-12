@@ -186,7 +186,7 @@ const NaverLink = (() => {
     }
     idx.asOf = regionFile([...work.values()][0]).asOf;
     setTimeout(() => saveFile('index.json', idx), 400 * k);
-    U.toast(`파일 ${k + 1}개를 받습니다. 모두 GitHub의 data/naver 폴더에 올리세요.`);
+    U.toast(`파일 ${k + 1}개를 받습니다. 모두 자료 저장소(apt-data)의 data/naver 폴더에 올리세요. (화면 저장소 apt-dashboard-pro 가 아니에요)`);
   }
 
   /* ── 화면 ── */
@@ -267,7 +267,7 @@ const NaverLink = (() => {
       </div>
       ${work.size > 1 ? `<div class="nltabs">${[...work.values()].map(x => `<button data-region="${esc(x.code)}" class="${x.code === cur ? 'on' : ''}">${esc(x.label || x.code)}</button>`).join('')}</div>` : ''}
       ${body}
-      <div class="nlsec"><b>이미 올린 지역</b> <span class="sub">— GitHub data/naver 폴더 기준</span>
+      <div class="nlsec"><b>이미 올린 지역</b> <span class="sub">— 자료 저장소(apt-data) data/naver 폴더 기준</span>
         ${up.length ? `<table><tr><th>지역</th><th class="n">네이버 단지</th><th class="n">연결</th><th class="n">${HH_MIN}세대 이상</th><th>날짜</th><th></th></tr>${up.sort((a, b) => String(a[1].label).localeCompare(String(b[1].label), 'ko')).map(([c, x]) => `<tr><td>${esc(x.label || c)}</td><td class="n">${x.n}</td><td class="n">${x.linked} (${x.n ? Math.round(x.linked / x.n * 100) : 0}%)</td><td class="n">${x.big ?? ''}</td><td>${esc(x.at || '')}</td><td><button class="mini" data-open-up="${esc(c)}">다시 보기</button></td></tr>`).join('')}</table>` : '<p class="sub">아직 없어요. 첫 지역을 올리면 여기에 보여요.</p>'}
       </div>
     </div>`;

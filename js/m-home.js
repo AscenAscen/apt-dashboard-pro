@@ -14,7 +14,7 @@
   const AKEY = 'apt.aui.v1', HKEY = 'apt.m.home';
   const FKEY = 'apt.aui.fresh', WKEY = 'apt.aui.watch', GKEY = 'apt.aui.graph', QKEY = 'apt.aui.q', RKEY = 'apt.aui.rg';
   const DEF_ON = ['fresh', 'hoga', 'hero', 'watch', 'onepan', 'backup'];
-  const CARDS = [['fresh', '새 실거래 알림'], ['hoga', '이번 달 호가 입력 진행'], ['hero', '내 트래킹 요약'], ['watch', '관심 단지 실거래 (최대 5개)'], ['onepan', '한판정리 요약'], ['backup', '백업·동기화 상태'],
+  const CARDS = [['fresh', '새 실거래 알림'], ['hoga', '이번 달 호가 입력 진행'], ['hero', '내 트래킹 요약'], ['watch', '관심 단지 실거래 (최대 5개)'], ['onepan', '한판정리 요약'], ['backup', '백업·동기화 상태'], ['land', '랜드마크 시세'],
     ['oneline', '오늘의 한 줄 요약'], ['rise', '전저점 대비 상승 TOP'], ['recent', '최근 거래 소식'], ['graph', '관심 단지 그래프 (1개)'],
     ['qry', '조건별 거래 조회'], ['hinew', '신고가 경신 단지'], ['rcov', '전고점 회복률'], ['rdist', '전저점 대비 상승률 분포'],
     ['memo', '빠른 메모'], ['todo', '오늘 할 일'], ['term', '오늘의 부동산 용어'], ['week', '이번 주 일정표']];
@@ -339,6 +339,31 @@
     };
   }
 
+  /* ═════ 랜드마크 시세 (PC [랜드마크] 탭과 같은 저장소 apt.land.v1) ═════ */
+  function cLand() {
+    const map = Store.get('apt.land.v1', {}) || {}, ids = Object.keys(map), G = CONFIG.GRADES || [], ym = M.thisYm();
+    const goBtn = mini('data-goland', '랜드마크 호가 적기', true);
+    if (!ids.length) return { body: `<p class="m-sub">랜드마크(대장 단지)를 PC [랜드마크] 탭에서 고르고 등급을 매기면, 여기서 대표 시세와 변화를 한눈에 봐요.</p><div class="m-chips" style="margin-top:8px">${mini('data-pcland', 'PC 랜드마크 탭')}</div>` };
+    const rank = (k) => { const i = G.findIndex(g => g.k === k); return i < 0 ? 99 : i; };
+    const gOf = (k) => G.find(g => g.k === k) || { name: k || '-', color: '#888' };
+    const L = ids.map(id => { const p = Kit.parseId(id), l = map[id], q = Kit.quote(l); return { id, p, l, q, chg: q && q.p && q.s != null && q.p.s != null ? q.s - q.p.s : null }; })
+      .sort((a, b) => rank(a.l.grade) - rank(b.l.grade) || (b.q ? b.q.s || 0 : 0) - (a.q ? a.q.s || 0 : 0));
+    const done = L.filter(x => x.l.quotes && x.l.quotes[ym] && x.l.quotes[ym].s != null).length;
+    const cnt = G.map(g => [g, L.filter(x => x.l.grade === g.k).length]).filter(x => x[1]);
+    const ups = L.filter(x => x.chg > 0).length, dns = L.filter(x => x.chg < 0).length;
+    hLand = L.slice(0, 6);
+    return {
+      right: `<span class="m-sub">${M.thisYm() % 100}월 입력 ${done}/${L.length}</span>`,
+      body: `<div class="m-chips" style="margin:4px 0 6px">${cnt.map(([g, n]) => `<span class="m-chip" title="${esc(g.name)}" style="cursor:default;white-space:nowrap;border-color:${esc(g.color)};color:${esc(g.color)}">${esc(g.k)} ${n}곳</span>`).join('')}<span class="m-sub" style="align-self:center;white-space:nowrap">지난 기록보다 ▲${ups} ▼${dns}</span></div>
+        <div class="m-list">${hLand.map((x, i) => `<button class="m-li" data-hland="${i}"><span class="m-grow"><span style="display:block;font-size:14px"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${esc(gOf(x.l.grade).color)};margin-right:6px"></i>${esc(x.l.name || x.p.name)} <span class="m-sub">${x.p.g}㎡</span></span>
+            <span class="m-sub">${esc(x.p.dong || '')}${x.q ? ` · ${ymTxt(x.q.ym)} 기록` : ''}</span></span>
+            <span style="text-align:right"><b style="font-size:15px">${x.q && x.q.s != null ? eok(x.q.s) : '<span class="m-sub">호가 없음</span>'}</b>${x.chg ? `<span class="m-sub" style="display:block;color:${x.chg > 0 ? 'var(--up)' : 'var(--down)'}">${x.chg > 0 ? '▲' : '▼'}${+(Math.abs(x.chg) / 10000).toFixed(2)}억</span>` : ''}</span></button>`).join('')}</div>
+        ${L.length > 6 ? `<p class="m-sub" style="margin:6px 0 0">외 ${L.length - 6}곳</p>` : ''}
+        <div class="m-chips" style="margin-top:8px">${goBtn}</div>`,
+    };
+  }
+  let hLand = [];
+
   /* ═════ 백업·동기화 상태 ═════ */
   let bkSeq = 0, bkBusy = false;
   function cBackup() {
@@ -623,7 +648,7 @@
   }
 
   /* ═════ 카드 그리기 ═════ */
-  const RENDER = { fresh: cFresh, hoga: cHoga, hero: cHero, watch: cWatch, onepan: cOnepan, backup: cBackup, oneline: cOneline, rise: cRise, recent: cRecent, graph: cGraph,
+  const RENDER = { fresh: cFresh, hoga: cHoga, hero: cHero, watch: cWatch, onepan: cOnepan, backup: cBackup, land: cLand, oneline: cOneline, rise: cRise, recent: cRecent, graph: cGraph,
     qry: cQry, hinew: cHinew, rcov: cRcov, rdist: cRdist, memo: cMemo, todo: cTodo, term: cTerm, week: cWeek };
   let root = null;
   function cardHtml(id, d) {
@@ -667,6 +692,9 @@
     if ((b = q('[data-off]'))) { const l = layout(); l.on = l.on.filter(x => x !== b.dataset.off); saveLayout(l); toast(`[${cname(b.dataset.off)}] 카드를 뺐어요. 아래 [＋ 카드 추가]에서 다시 넣을 수 있어요.`); return draw(); }
     if (q('[data-manage]')) return openManage();
     if ((b = q('[data-go]'))) return M.go(b.dataset.go);
+    if (q('[data-goland]')) { Store.set('apt.m.rec', Object.assign({}, Store.get('apt.m.rec', null) || {}, { tab: 'land' })); return M.go('record'); }
+    if (q('[data-pcland]')) return M.toPc('land');
+    if ((b = q('[data-hland]'))) { const x = hLand[+b.dataset.hland]; if (x) M.openComplex({ code: x.p.code, key: x.p.key, name: x.l.name || x.p.name, sido: x.l.sido, sgg: x.l.sgg || x.p.sgg, dong: x.l.dong || x.p.dong, jibun: x.l.jibun || x.p.jibun, g: x.p.g, nv: x.l.nv }); return; }
     if (q('[data-fresh]')) return freshCheck(true);
     if (q('[data-seen]')) { try { Tracking.markSeen(); } catch (err) { console.error(err); } toast('확인했어요.'); return draw(); }
     if ((b = q('[data-wpick]'))) return openPick(b.dataset.wpick);

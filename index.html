@@ -33,11 +33,11 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <script>
   /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
-  var BUILD = '68cdc413';
-  var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css', 'css/mobilenav.css', 'css/atlasui.css'];
+  var BUILD = 'adf63748';
+  var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css'];
   var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
   function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
-  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=68cdc413' + BUILD + '" onerror="cssRaw()">');
+  if (RAW) cssRaw(); else document.write('<link rel="stylesheet" href="css/bundle.css?v=adf63748' + BUILD + '" onerror="cssRaw()">');
 </script>
 </head>
 <body>
@@ -1395,7 +1395,7 @@
       </div>
     </div>
     <table class="coltbl"><thead><tr><th>수집 창의 기능</th><th>언제 쓰나요</th><th>결과를 어디에 올리나요</th></tr></thead><tbody>
-      <tr><td><b>단지 목록</b></td><td>새 지역의 네이버 단지 목록을 만들 때</td><td>시세트래킹 → 🔗 네이버 단지 연결 (파일은 저장소 data/naver 폴더에)</td></tr>
+      <tr><td><b>단지 목록</b></td><td>새 지역의 네이버 단지 목록을 만들 때</td><td>시세트래킹 → 🔗 네이버 단지 연결 (파일은 자료 저장소 <b>apt-data</b> 의 data/naver 폴더에)</td></tr>
       <tr><td><b>내 단지 호가</b></td><td>한판정리 · 시세트래킹 · 전수조사에서 받은 <b>수집용 엑셀</b>로 호가를 모을 때</td><td>각 탭의 <b>② 수집 결과 올리기</b></td></tr>
       <tr><td><b>지역 호가</b></td><td>지역 전체 단지 호가를 한 번에 조사할 때 (구 하나 10~30분)</td><td>전수조사 → 네이버 결과 올리기</td></tr>
     </tbody></table>
@@ -1529,7 +1529,7 @@
    · 지금: 모든 파일을 "동시에" 받기 시작하고, 실행은 목록 순서대로 (async=false)
    · 엑셀 라이브러리(lib/xlsx.full.min.js)는 엑셀 버튼을 누를 때 needXLSX() 로 불러옵니다 */
 (function () {
-  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/tabgroups.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landboard.js', 'js/land.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/alerts.js', 'js/alerts2.js', 'js/compact.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/mobilenav.js', 'js/atlasui.js', 'js/naverlink.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/onepan.js', 'js/smapstyles.js', 'js/sisemap2.js', 'js/app.js'];
+  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/common.js', 'js/tabgroups.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landboard.js', 'js/land.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/alerts.js', 'js/alerts2.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/naverlink.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/onepan.js', 'js/smapstyles.js', 'js/sisemap2.js', 'js/app.js'];
   /* 자주 안 여는 큰 탭은 묶음에서 빼서 "그 탭을 처음 열 때" 받습니다 (scripts/build_bundle.py 가 js/lazy-탭이름.js 로 만듦).
      ?raw=1 로 열면 위 FILES 목록대로 전부 바로 읽으므로 이 표는 쓰지 않습니다. */
   window.LAZY_JS = { smap: ['js/smapstyles.js', 'js/sisemap2.js'], onepan: ['js/onepan-core.js', 'js/onepan.js'], onepage: ['js/onepage.js'], imjangmap: ['js/imjangmap.js'], yardmap: ['js/yardmap.js'] };
