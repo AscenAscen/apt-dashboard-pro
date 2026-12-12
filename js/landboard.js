@@ -140,7 +140,7 @@ const LandBoard = (() => {
       const style = `grid-column:${cell.col + 1};grid-row:${cell.row + 1} / span 3`;
       if (!top) return `<div class="cell empty" style="${style}" title="${esc(cell.n)} — S 단지 없음"><div class="r1">${esc(cell.n)}</div><div class="r2"></div><div class="r3">미등록</div></div>`;
       const p = top.sale, extra = list.length - 1, bg = p ? COLORS[bandOf(b, p.price)] : '#eee';
-      const price = p ? `${eok(p.price)}억 <i class="${isOld(p.d) ? 'old' : ''}">${fmtDate(p.d)}</i>` : '<span style="font-weight:400;color:#777">거래 없음</span>';
+      const price = p ? `${eok(p.price)}억 <i class="${isOld(p.d) ? 'old' : ''}">${fmtDate(p.d)}</i>` : `<span style="font-weight:400;color:#777">${top.rl && top.rl.pending ? '읽는 중…' : '거래 없음'}</span>`;
       return `<div class="cell${selCell === i ? ' sel' : ''}" data-i="${i}" style="${style}" title="${esc(top.l.name)} ${pyeong(top.l.g)} (${top.l.g}㎡)${p ? ` · 실거래 ${p.price.toLocaleString()}만원 · ${p.d}` : ''}">
         <div class="r1">${esc(cell.n)}${extra ? `<span class="plus">+${extra}</span>` : ''}</div>
         <div class="r2"><span>${esc(top.l.name)}</span><small>${pyeong(top.l.g)}</small></div>
@@ -200,7 +200,8 @@ const LandBoard = (() => {
   /** list = Land.all() (모든 등급). 이 중 S 만 판에 올립니다.  opts.onPick(랜드마크) = 칸·줄을 눌렀을 때,  opts.info(랜드마크) = Real 요약 */
   async function draw(list, opts) {
     await prepare(); wire(); last = opts || null;
-    infos = list.filter(l => l.grade === 'S').map(l => { const rl = Real.get(l.id) || {}; return { l, rl, sale: rl.sale || null, peak: rl.peak || null }; });
+    const getRl = (opts && opts.real) || ((l) => Real.get(l.id));     // opts.real = 판을 먼저 그릴 때 쓰는 요약 실거래 (js/land.js)
+    infos = list.filter(l => l.grade === 'S').map(l => { const rl = getRl(l) || {}; return { l, rl, sale: rl.sale || null, peak: rl.peak || null }; });
     try { window.__lbStatus = await Data.status(); } catch (e) { /* 무시 */ }
     const nm = infos.filter(x => cellOf.metro.get(x.l.code) != null).length, nl = infos.filter(x => cellOf.local.get(x.l.code) != null).length;
     const orphans = infos.filter(x => cellOf.metro.get(x.l.code) == null && cellOf.local.get(x.l.code) == null);

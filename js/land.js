@@ -4,6 +4,8 @@
    · S(대표) 등급은 "판"(js/landboard.js)에 시군구 칸별 최근 실거래가로 표시, 칸을 누르면 단지 카드(가격·전고 대비·추세)
    · 랜드마크 대비 격차: 내 단지(시세트래킹)가 랜드마크보다 얼마나 싼지
    등급 이름·색은 js/config.js 의 GRADES 에서 바꿉니다. 좌표는 저장하지 않고 열 때마다 다시 찾습니다.
+   · (2026.12) 판 바로 보여 주기: ② 이 기기에 기억해 둔 지난 판 → ① 자료 저장소의 단지 요약(data/cx/시도.json, 매일 배포 때 만듦)
+     순서로 판을 먼저 그리고, 단지별 자세한 실거래(아래 표·카드용)는 그 뒤에 읽어서 다시 그림
    ───────────────────────────────────────────────────────── */
 const Land = (() => {
   const $ = (id) => document.getElementById(id);
@@ -18,9 +20,48 @@ const Land = (() => {
   /** 'YYYY-MM-DD'(또는 시각 숫자) → '11.26' (입력일 표시용) */
   const qdText = (at) => { const m = typeof at === 'string' ? at.match(/^\d{4}-(\d{2})-(\d{2})/) : null; if (m) return `${m[1]}.${m[2]}`; if (typeof at === 'number' && at > 1e9) { const d = new Date(at); return `${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; } return ''; };
   const all = () => Object.keys(map).map(id => ({ ...Kit.parseId(id), ...map[id] })).sort((a, b) => rank(a.grade) - rank(b.grade) || a.name.localeCompare(b.name, 'ko'));
+  /* ── 판 바로 보여 주기 (2026.12) ──
+     fast: 단지번호 → 요약 실거래 { sale:{price,d,floor}, peak:{price}, recent:{price}, rent:{price}, fast:1 }
+     자세한 실거래(Real)를 다 읽으면 그쪽이 늘 우선입니다. */
+  const FKEY = 'atlasLandFast.v1';     // 지난 판 기억 (이 기기에만 · 동기화·백업에는 안 들어감)
+  const fast = new Map();
+  const rlOf = (id) => Real.get(id) || fast.get(id) || null;
+  const mkFast = (sale, saleD, floor, peak, recent, rent) => (sale ? { sale: { price: sale, d: saleD, floor: floor ?? '-' }, peak: peak ? { price: peak } : null, recent: recent ? { price: recent } : null, rent: rent ? { price: rent } : null, fast: 1 } : null);
+  /** ② 지난번에 그린 판 (이 기기에 기억해 둔 것) */
+  function fastFromSnap(list) {
+    let j = null; try { j = JSON.parse(localStorage.getItem(FKEY) || 'null'); } catch (e) { /* 무시 */ }
+    if (!j || !j.items) return 0;
+    let n = 0;
+    for (const l of list) { const a = j.items[l.id]; if (!a || fast.has(l.id)) continue; const x = mkFast(...a); if (x) { fast.set(l.id, x); n++; } }
+    return n;
+  }
+  /** ① 자료 저장소의 단지 요약 (시도마다 파일 1개) → 받은 만큼 fast 를 새 값으로 */
+  async function fastFromCx(list) {
+    const need = new Set(list.map(l => l.id)), sds = [...new Set(list.map(l => String(l.code).slice(0, 2)))];
+    const files = await Promise.all(sds.map(sd => Data.cx(sd).catch(() => null)));
+    let n = 0;
+    for (const j of files) {
+      if (!j || !Array.isArray(j.rows)) continue;
+      const c = {}; (j.cols || []).forEach((k, i) => { c[k] = i; });
+      const at = (r, k, i) => r[c[k] ?? i];
+      for (const r of j.rows) {
+        const id = `${r[0]}|${r[1]}#${r[2]}`; if (!need.has(id)) continue;
+        const x = mkFast(at(r, 'sale', 5), at(r, 'saleD', 6), c.saleF != null ? r[c.saleF] : null, at(r, 'peak', 8), at(r, 'recent', 10), at(r, 'rent', 7));
+        if (x) { fast.set(id, x); n++; }
+      }
+    }
+    return n;
+  }
+  /** 자세한 실거래까지 읽은 뒤 → 다음에 바로 보여 줄 판 기억 */
+  function saveSnap(list) {
+    const items = {};
+    for (const l of list) { const r = Real.get(l.id); if (r && r.sale) items[l.id] = [r.sale.price, r.sale.d, r.sale.floor ?? null, r.peak ? r.peak.price : null, r.recent ? r.recent.price : null, r.rent ? r.rent.price : null]; }
+    try { localStorage.setItem(FKEY, JSON.stringify({ v: 1, t: Date.now(), items })); } catch (e) { /* 저장 공간이 없으면 건너뜀 */ }
+  }
+
   /** 랜드마크의 지금 가격: 이 탭의 시세 기록에 적은 매매 호가 → 없으면 최근 실거래 */
   function price(l) {
-    const q = Kit.quote(map[l.id]), rl = Real.get(l.id);
+    const q = Kit.quote(map[l.id]), rl = rlOf(l.id);
     return q?.s != null ? { v: q.s, quoted: true, p: q.p?.s ?? null } : rl?.sale ? { v: rl.sale.price, quoted: false, p: null } : null;
   }
   /** 같은 시군구에서 등급이 가장 높은 랜드마크와 견준 값 (내 분석 탭의 "랜드마크 대비" 칸) */
@@ -73,15 +114,25 @@ const Land = (() => {
   async function loadReal(list) {
     const by = new Map(); list.forEach(l => { if (!by.has(l.code)) by.set(l.code, []); by.get(l.code).push(l); });
     const jobs = [...by.values()], total = jobs.length; let done = 0;
-    const msg = document.getElementById('lbMsg');
-    const worker = async () => { while (jobs.length) { const part = jobs.shift(); try { await Real.load(part); } catch (e) { console.warn(e); } done++; if (msg && total > 3) msg.textContent = `실거래를 읽는 중… 지역 ${done}/${total}`; } };
+    const msg = document.getElementById('lbMsg'), early = list.some(l => fast.has(l.id));
+    const worker = async () => { while (jobs.length) { const part = jobs.shift(); try { await Real.load(part); } catch (e) { console.warn(e); } done++; if (msg && total > 3) msg.textContent = early ? `판은 요약 자료로 먼저 보여 드려요 · 아래 표에 쓸 자세한 실거래를 읽는 중… 지역 ${done}/${total}` : `실거래를 읽는 중… 지역 ${done}/${total}`; } };
     await Promise.all(Array.from({ length: 6 }, worker));
   }
+  let seq = 0;
   async function render() {
-    const list = all();
+    const my = ++seq, list = all();
     $('ldEmpty').hidden = list.length > 0; $('ldBody').hidden = !list.length;
     if (!list.length) return;
+    const waiting = () => list.some(l => !Real.get(l.id));           // 자세한 실거래를 아직 다 못 읽었으면 판을 먼저
+    if (waiting()) {
+      if (fastFromSnap(list)) await draw(true).catch(console.error);   // ② 지난 판 (0초)
+      if (my !== seq) return;
+      if (await fastFromCx(list).catch(e => { console.warn(e); return 0; })) { if (my !== seq) return; await draw(true).catch(console.error); }   // ① 단지 요약 (최신)
+      if (my !== seq) return;
+    }
     await loadReal(list);
+    if (my !== seq) return;                                            // 그사이 다시 그리기를 시작했으면 이번 것은 그만
+    saveSnap(list);
     table(list);
     quoteTable(list);
     const b = $('ldBase').value;
@@ -92,7 +143,7 @@ const Land = (() => {
   }
 
   function info(l) {
-    const p = price(l), rl = Real.get(l.id) || {}, tr = Tracking.has(l.id) ? Tracking.rec(l.id) : null;     // 시세트래킹에서 직접 고친 전고점·전저점이 있으면 그 값
+    const p = price(l), rl = rlOf(l.id) || {}, tr = Tracking.has(l.id) ? Tracking.rec(l.id) : null;     // 시세트래킹에서 직접 고친 전고점·전저점이 있으면 그 값
     const peak = tr?.peakO ?? rl.peak?.price, trough = tr?.troughO ?? rl.trough?.price;
     const dv = p ? (p.quoted ? p.v : (Data.refPrice(rl) ?? p.v)) : null;      // 하락률·상승률: 호가, 없으면 최근 월평균
     return { p, rl, peak, trough, drop: dv && peak ? (dv / peak - 1) * 100 : null, rise: dv && trough ? (dv / trough - 1) * 100 : null };
@@ -163,7 +214,7 @@ const Land = (() => {
     ].join('') + `<div style="grid-column:1/-1">${Loc.summary(l)}</div>`;      // 입지 메모(단지 비교에서 적은 값)도 함께
   }
   /** 판 그리기 (S 등급만 올라감 — 실제 그리기는 js/landboard.js) */
-  function draw() { return LandBoard.draw(all(), { onPick: (l) => card(l) }); }
+  function draw(early) { return LandBoard.draw(all(), { onPick: (l) => card(l), real: early ? (l) => rlOf(l.id) || { pending: 1 } : null }); }
 
   async function init() {
     regions = await Data.regions();
