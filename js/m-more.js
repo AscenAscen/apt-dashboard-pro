@@ -1,0 +1,251 @@
+/* ─────────────────────────────────────────────────────────
+   m-more.js — 휴대폰 새 화면의 [더보기] (2026.12 · M5)
+   찾아보기
+   · 단지 검색 · 실거래 (M.openSearch)
+   · 공급: 지역(시도 › 시군구)을 고르면 연도별 입주 물량 막대 + 적정 수요선(인구 × 0.5%) + 입주 예정 단지 목록
+           막대를 누르면 그 해 입주 단지만 · 단지를 누르면 평형별 분양가 (자료: data/supply.json 청약홈 · population.json)
+   · 전수조사 보기: 지역 × 달 묶음별로 적어 둔 호가 (Tracking.allRecords — PC [전수조사] ① 내 조사 기록과 같은 묶음)
+           조사 이름·메모·완료 표시는 PC 에서 적은 것을 보여 줌 · 단지를 누르면 단지 상세
+   · 알림: 텔레그램 실거래 알림 상태와 최근 보낸 알림 (Google 로그인 · 보기 전용, 단지 등록은 PC)
+   설정
+   · 화면 밝기 (어둡게 · 밝게 · 기기 설정 따라) · 색 (그린 · 블루) · 하단 메뉴 (순서·숨기기) · 홈 카드
+   · 동기화 · 백업 · PC 화면
+   저장: apt.m.ui (밝기·색·하단 메뉴) · apt.m.sup (공급에서 고른 지역) — 이 기기
+   ───────────────────────────────────────────────────────── */
+(() => {
+  const { esc, I } = M;
+  const $ = (s, r = document) => r.querySelector(s);
+  const toast = (t) => U.toast(t);
+  const DEMAND = 0.005;
+  const nowYm = () => { const t = new Date(); return t.getFullYear() * 100 + t.getMonth() + 1; };
+  const ymTxt = (m) => `${String(Math.floor(m / 100)).slice(2)}.${String(m % 100).padStart(2, '0')}`;
+  const eok = (v) => (v == null ? '-' : `${+(v / 10000).toFixed(2)}억`);
+  let regsP = null;
+  const regions = () => (regsP || (regsP = Data.regions().catch(() => [])));
+  const regName = (list, c) => { const r = list.find(x => x[0] === c); return r ? `${r[1].replace(/(특별시|광역시|특별자치시|특별자치도|도)$/, '')} ${r[2]}` : c; };
+
+  /* ═════════ 공급 ═════════ */
+  async function openSupply() {
+    const body = M.sheet('<p class="m-empty">공급 자료를 불러오는 중…</p>', { full: true });
+    const [regs, sp, pp] = await Promise.all([regions(), Data.json('supply.json', null).catch(() => null), Data.json('population.json', null).catch(() => null)]);
+    if (!body.isConnected) return;
+    const items = ((sp && sp.items) || []).filter(it => it.mv && it.hh);
+    if (!items.length) { body.innerHTML = `<div class="cx-head"><div class="cx-name">공급</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div><p class="m-empty">공급 자료(data/supply.json)를 불러오지 못했어요.</p>`; return; }
+    const pop = (pp && pp.byCode) || {};
+    const sidos = [...new Set(regs.map(r => r[1]))];
+    const st = Object.assign({ sido: '서울특별시', sgg: '', year: 0 }, Store.get('apt.m.sup', null) || {});
+    if (!sidos.includes(st.sido)) st.sido = sidos[0];
+    const draw = () => {
+      const sggs = regs.filter(r => r[1] === st.sido);
+      if (st.sgg && !sggs.some(r => r[0] === st.sgg)) st.sgg = '';
+      const codes = new Set(st.sgg ? [st.sgg] : sggs.map(r => r[0]));
+      const mine = items.filter(it => codes.has(it.c));
+      const Y = Math.floor(nowYm() / 100), ys = []; for (let y = Y - 2; y <= Y + 4; y++) ys.push(y);
+      const sum = new Map(ys.map(y => [y, 0])); mine.forEach(it => { const y = Math.floor(it.mv / 100); if (sum.has(y)) sum.set(y, sum.get(y) + it.hh); });
+      const cs = [...codes], pk = cs.filter(c => pop[c] && pop[c].pop), people = pk.reduce((t, c) => t + pop[c].pop, 0);
+      const demand = pk.length === cs.length && people ? Math.round(people * DEMAND) : null;
+      // 막대 (SVG)
+      const W = 360, H = 190, padL = 8, padR = 8, top = 22, bot = 30, bw = (W - padL - padR) / ys.length;
+      const max = Math.max(1, demand || 0, ...sum.values()) * 1.12;
+      const yOf = (v) => top + (H - top - bot) * (1 - v / max);
+      const bars = ys.map((y, i) => {
+        const v = sum.get(y), x = padL + i * bw + bw * 0.16, w = bw * 0.68, yy = yOf(v), past = y < Y, sel = st.year === y;
+        const fill = past ? 'var(--line2)' : y === Y ? 'var(--acc)' : 'var(--acc-line)';
+        const over = demand && v > demand;
+        return `<g class="sp-b" data-y="${y}"><rect x="${padL + i * bw}" y="0" width="${bw}" height="${H}" fill="transparent"/>
+          <rect x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0, H - bot - yy).toFixed(1)}" rx="4" fill="${fill}" opacity="${st.year && !sel ? 0.35 : 1}"/>
+          <text x="${(x + w / 2).toFixed(1)}" y="${(yy - 6).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="${over ? 'var(--up)' : 'var(--text2)'}">${v ? (v >= 10000 ? (v / 10000).toFixed(1) + '만' : v.toLocaleString()) : ''}</text>
+          <text x="${(x + w / 2).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="11.5" fill="${sel ? 'var(--acc-text)' : 'var(--sub)'}" font-weight="${sel || y === Y ? 700 : 400}">${String(y).slice(2)}년</text></g>`;
+      }).join('');
+      const dl = demand ? `<line x1="${padL}" x2="${W - padR}" y1="${yOf(demand).toFixed(1)}" y2="${yOf(demand).toFixed(1)}" stroke="var(--text)" stroke-dasharray="5 4" stroke-width="1.2" opacity=".7"/>
+        <text x="${W - padR}" y="${(yOf(demand) - 5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--text2)">적정 수요 ${demand.toLocaleString()}</text>` : '';
+      // 목록: 고른 해 / 아니면 입주 예정(이번 달부터)
+      const now = nowYm();
+      const list = (st.year ? mine.filter(it => Math.floor(it.mv / 100) === st.year) : mine.filter(it => it.mv >= now)).sort((a, b) => a.mv - b.mv || b.hh - a.hh);
+      const nextY = sum.get(Y + 1) || 0, thisY = sum.get(Y) || 0;
+      body.innerHTML = `<div class="cx-head"><div class="m-grow"><div class="cx-name">공급 · 입주 물량</div><div class="m-sub">청약홈 자료${sp.asOf ? ` · ${esc(String(sp.asOf).slice(0, 10))} 기준` : ''}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        <div class="m-row" style="margin-top:12px"><select class="m-input" data-sido aria-label="시도">${sidos.map(s => `<option${s === st.sido ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
+          <select class="m-input" data-sgg aria-label="시군구"><option value="">전체</option>${sggs.map(r => `<option value="${r[0]}"${r[0] === st.sgg ? ' selected' : ''}>${esc(r[2])}</option>`).join('')}</select></div>
+        <div class="sp-sum"><div><span>${Y}년 입주</span><b>${thisY.toLocaleString()}</b></div><div><span>${Y + 1}년 입주</span><b>${nextY.toLocaleString()}</b></div><div><span>적정 수요(1년)</span><b>${demand ? demand.toLocaleString() : '-'}</b></div></div>
+        <svg class="sp-bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="연도별 입주 물량">${bars}${dl}</svg>
+        <p class="m-note" style="margin:2px 0 8px">막대를 누르면 그 해 입주 단지만 보여요.${demand ? ' 빨간 숫자는 적정 수요보다 많은 해예요.' : ' (인구 자료가 없는 지역은 적정 수요선이 없어요)'} 세대수는 청약홈 공고 기준이라 공고 없이 짓는 단지는 빠질 수 있어요.</p>
+        <div class="m-row" style="justify-content:space-between"><b style="font-size:15px">${st.year ? `${st.year}년 입주 단지` : '입주 예정 단지'} <span class="m-sub">${list.length}곳</span></b>${st.year ? '<button class="m-btn sm" data-all>입주 예정 전체 보기</button>' : ''}</div>
+        <div>${list.slice(0, 150).map((it, i) => `<button class="sp-row" data-i="${i}"><span class="sp-mv${it.mv < now ? ' past' : ''}">${ymTxt(it.mv)}</span>
+            <span class="sp-nm"><b>${esc(it.nm)}${it.reb ? '<span class="sp-tag">정비</span>' : ''}</b><span class="m-sub">${esc([st.sgg ? '' : it.sg, it.dg].filter(Boolean).join(' '))}</span></span>
+            <span class="sp-hh">${it.hh.toLocaleString()}<small>세대</small></span></button>`).join('') || '<p class="m-empty">이 지역에 해당하는 단지가 없어요.</p>'}
+          ${list.length > 150 ? `<p class="m-note" style="text-align:center">앞 150곳만 보여요. 지역을 좁혀 보세요.</p>` : ''}</div>`;
+      body.onclick = (e) => {
+        const t = e.target, b = t.closest('.sp-b');
+        if (b) { const y = +b.dataset.y; st.year = st.year === y ? 0 : y; Store.set('apt.m.sup', st); return draw(); }
+        if (t.closest('[data-all]')) { st.year = 0; Store.set('apt.m.sup', st); return draw(); }
+        const r = t.closest('.sp-row'); if (r) supplyItem(list[+r.dataset.i]);
+      };
+      body.onchange = (e) => {
+        const t = e.target;
+        if (t.dataset.sido != null) { st.sido = t.value; st.sgg = ''; st.year = 0; }
+        else if (t.dataset.sgg != null) { st.sgg = t.value; st.year = 0; }
+        else return;
+        Store.set('apt.m.sup', st); draw();
+      };
+    };
+    draw();
+  }
+  function supplyItem(it) {
+    const rows = (it.m || []).map(m => ({ ty: String(m[0]).replace(/^0+/, ''), a: m[1], n: m[2], p: m[3] })).sort((a, b) => a.a - b.a);
+    M.sheet(`<div class="cx-head"><div class="m-grow"><div class="cx-name">${esc(it.nm)}</div><div class="m-sub">${esc(it.ad || [it.sd, it.sg, it.dg].join(' '))}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+      <div class="sp-sum"><div><span>입주</span><b>${ymTxt(it.mv)}</b></div><div><span>세대수</span><b>${it.hh.toLocaleString()}</b></div><div><span>모집 공고</span><b>${it.pub ? `${String(it.pub).slice(2, 4)}.${String(it.pub).slice(4, 6)}` : '-'}</b></div></div>
+      ${it.bd ? `<p class="m-sub" style="margin:4px 0 0">시공 ${esc(it.bd)}</p>` : ''}
+      ${rows.length ? `<table class="mt-t"><thead><tr><th>주택형</th><th>전용</th><th>공급</th><th>분양가(최고)</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.ty)}</td><td>${r.a}㎡ <span class="m-sub">${CONFIG.toPyeong(r.a)}평</span></td><td>${r.n ?? '-'}</td><td>${r.p ? eok(r.p) : '-'}</td></tr>`).join('')}</tbody></table>` : '<p class="m-empty">주택형 정보가 없어요.</p>'}
+      ${it.url ? `<a class="m-btn block" style="margin-top:14px" href="${esc(it.url)}" target="_blank" rel="noopener">청약홈 공고 보기 ${I.ext}</a>` : ''}`);
+  }
+
+  /* ═════════ 전수조사 보기 ═════════ */
+  async function openSurvey() {
+    const body = M.sheet('<p class="m-empty">조사 기록을 모으는 중…</p>', { full: true });
+    const regs = await regions();
+    if (!body.isConnected) return;
+    const groups = new Map();
+    for (const { id, rec, tracked } of Tracking.allRecords()) {
+      const p = Kit.parseId(id);
+      for (const m of Object.keys(rec.quotes || {})) {
+        const q = rec.quotes[m]; if (!q || (q.s == null && q.r == null)) continue;
+        const k = `${p.code}|${m}`;
+        if (!groups.has(k)) groups.set(k, { code: p.code, ym: +m, list: [] });
+        groups.get(k).list.push({ id, p, q, rec, tracked, at: (rec.qt || {})[m] || '' });
+      }
+    }
+    const meta = Store.get('apt.surveyMeta.v1', {}) || {};
+    const all = [...groups.values()].sort((a, b) => b.ym - a.ym || regName(regs, a.code).localeCompare(regName(regs, b.code), 'ko'));
+    const ymL = (ym) => `${String(Math.floor(ym / 100)).slice(2)}년 ${ym % 100}월`;
+    const open = new Set();
+    let fReg = '';
+    const draw = () => {
+      const codes = [...new Set(all.map(g => g.code))];
+      const list = all.filter(g => !fReg || g.code === fReg);
+      body.innerHTML = `<div class="cx-head"><div class="m-grow"><div class="cx-name">전수조사 기록</div><div class="m-sub">지역 ${codes.length}곳 · 달 ${new Set(all.map(g => g.ym)).size}개 · 보기 전용</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        ${codes.length > 1 ? `<select class="m-input" data-reg style="margin:12px 0 8px"><option value="">전체 지역</option>${codes.map(c => `<option value="${c}"${c === fReg ? ' selected' : ''}>${esc(regName(regs, c))}</option>`).join('')}</select>` : '<div style="height:12px"></div>'}
+        ${list.map((g, gi) => {
+          const k = `${g.code}|${g.ym}`, mk = `${g.code}||${g.ym}`, mt = meta[mk] || {}, s = g.list.map(x => x.q.s).filter(v => v != null);
+          const avg = s.length ? s.reduce((a, b) => a + b, 0) / s.length : null, last = g.list.map(x => x.at).sort().pop() || '';
+          const dongs = new Map(); g.list.forEach(x => { const d = x.p.dong || ''; if (!dongs.has(d)) dongs.set(d, []); dongs.get(d).push(x); });
+          return `<div class="sv-g${mt.done ? ' done' : ''}"><button class="sv-gh" data-g="${esc(k)}"><span class="m-grow"><b>${esc(regName(regs, g.code))}</b><small>${ymL(g.ym)}${mt.name ? ` · ${esc(mt.name)}` : ''} · ${g.list.length}개 · 동 ${dongs.size}곳${last ? ` · ${esc(last.slice(5).replace('-', '.'))}` : ''}</small></span>
+            <span class="sv-avg">${avg != null ? eok(avg) : '-'}<small>평균 매매</small></span><span class="m-sub">${open.has(k) ? '▲' : '▼'}</span></button>
+            ${open.has(k) ? `<div class="sv-dl">${mt.memo ? `<p class="m-note" style="padding:8px 14px;margin:0">📝 ${esc(mt.memo)}</p>` : ''}${[...dongs.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ko')).map(([d, xs]) => `<div class="sv-dong">${esc(d || '동 없음')} · ${xs.length}개</div>` +
+              xs.sort((a, b) => (a.q.s ?? 1e12) - (b.q.s ?? 1e12)).map(x => `<button class="sv-cx" data-cx="${gi}|${esc(x.id)}"><span class="m-grow">${x.tracked ? '★ ' : ''}${esc(x.p.name)} <small>${x.p.g}㎡</small></span><span class="v"><b>${x.q.s != null ? eok(x.q.s) : '-'}</b><small>전 ${x.q.r != null ? eok(x.q.r) : '-'}${x.q.sn != null ? ` · 매물 ${x.q.sn}` : ''}</small></span></button>`).join('')).join('')}</div>` : ''}</div>`;
+        }).join('') || '<p class="m-empty">아직 조사 기록이 없어요.<br>PC [전수조사] 탭에서 지역을 불러와 호가를 적으면 여기에 쌓여요.</p>'}
+        <p class="m-note" style="text-align:center;margin-top:12px">★ = 시세트래킹에 담은 단지 · 조사 이름·메모·완료 표시는 PC [전수조사]에서 적어요</p>`;
+    };
+    draw();
+    body.addEventListener('click', (e) => {
+      const t = e.target, g = t.closest('[data-g]');
+      if (g) { const k = g.dataset.g; if (open.has(k)) open.delete(k); else open.add(k); return draw(); }
+      const c = t.closest('[data-cx]');
+      if (c) { const id = c.dataset.cx.split('|').slice(1).join('|'), p = Kit.parseId(id), rec = Tracking.rec(id) || {}; M.openComplex({ code: p.code, key: p.key, name: p.name, sgg: p.sgg, dong: p.dong, jibun: p.jibun, g: p.g, nv: rec.nv }); }
+    });
+    body.addEventListener('change', (e) => { if (e.target.dataset.reg != null) { fReg = e.target.value; draw(); } });
+  }
+
+  /* ═════════ 알림 (보기 전용) ═════════ */
+  async function openAlerts() {
+    const body = M.sheet('<p class="m-empty">알림 상태를 불러오는 중…</p>', { full: true });
+    const head = `<div class="cx-head"><div class="m-grow"><div class="cx-name">알림</div><div class="m-sub">새 실거래가 신고되면 텔레그램으로 알려 줘요</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>`;
+    const parse = (t) => { try { return typeof t === 'string' ? JSON.parse(t) : t || null; } catch (e) { return null; } };
+    if (typeof FbSync === 'undefined' || !FbSync.configured()) { body.innerHTML = head + '<p class="m-empty">Google 로그인(Firebase) 설정이 없어 알림을 볼 수 없어요.</p>'; return; }
+    let data = null;
+    try {
+      await FbSync.load();
+      const u = await FbSync.user();
+      if (u) {
+        const col = firebase.firestore().collection('users').doc(u.uid).collection('autosync');
+        const [a, as, b, bs] = await Promise.all(['alerts', 'alertstate', 'alerts2', 'alert2state'].map(n => col.doc(n).get()));
+        data = { a: a.exists ? parse(a.data().json) : null, p: as.exists ? parse(as.data().pub) : null, b: b.exists ? parse(b.data().json) : null, q: bs.exists ? parse(bs.data().pub) : null };
+      }
+    } catch (e) { body.innerHTML = head + `<p class="m-empty">알림 상태를 불러오지 못했어요.<br>${esc(e.message || e)}</p>`; return; }
+    if (!body.isConnected) return;
+    if (!data) { body.innerHTML = head + `<div class="m-card m-soon" style="margin:16px 0"><b>Google 로그인이 필요해요</b><p class="m-note">PC 에서 등록한 알림 단지와 보낸 알림 기록을 보려면 같은 Google 계정으로 로그인해요.</p><button class="m-btn pri" data-sync>로그인 · 동기화 설정</button></div>`; body.onclick = (e) => { if (e.target.closest('[data-sync]')) { M.close(); M.openSync(); } }; return; }
+    const pill = (pub, on) => { if (on === 0) return '<span class="al-pill bad"><i></i>꺼져 있음</span>'; if (!pub || !pub.lastRun) return '<span class="al-pill wait"><i></i>서버가 아직 확인하지 않음</span>'; return `<span class="al-pill ok"><i></i>마지막 확인 ${esc(String(pub.lastRun).slice(5, 16))}</span>`; };
+    const nA = (data.a && Array.isArray(data.a.items)) ? data.a.items.length : 0, nB = data.b && Array.isArray(data.b.items) ? data.b.items.length : 0;
+    const logs = [...((data.p && data.p.log) || []).map(l => ({ ...l, k: '보유' })), ...((data.q && data.q.log) || []).map(l => ({ ...l, k: '트래킹' }))]
+      .sort((x, y) => String(y.at || '').localeCompare(String(x.at || ''))).slice(0, 40);
+    body.innerHTML = head + `
+      <div class="m-card" style="margin-top:14px"><div class="m-row" style="justify-content:space-between"><b>🏠 보유 단지 알림</b>${pill(data.p, data.a ? (data.a.on ? 1 : 0) : null)}</div><p class="m-sub" style="margin:6px 0 0">등록 단지 ${nA}곳</p></div>
+      <div class="m-card" style="margin-top:8px"><div class="m-row" style="justify-content:space-between"><b>📈 트래킹 단지 알림</b>${pill(data.q, data.b ? (data.b.on === 0 ? 0 : 1) : null)}</div><p class="m-sub" style="margin:6px 0 0">${data.b ? `감시 단지 ${nB}곳` : '아직 설정하지 않았어요'}</p></div>
+      <div class="mo-gt" style="margin-top:16px">최근 보낸 알림</div>
+      <div class="al-log">${logs.map(l => `<div class="al-li"><b>${esc(l.name || l.k)}</b> <span class="m-sub" style="display:inline">${esc(l.k)}</span><span class="m-sub">${esc(l.at || '')}</span><div>${esc(l.text || '')}</div></div>`).join('') || '<p class="m-empty">아직 보낸 알림이 없어요.</p>'}</div>
+      <p class="m-note" style="margin-top:12px">알림 단지 등록·빼기와 폴더 고르기는 PC [알림] 탭에서 해요.</p>
+      <button class="m-btn block" data-pc>${I.pc} PC 알림 탭 열기</button>`;
+    body.onclick = (e) => { if (e.target.closest('[data-pc]')) M.toPc('alerts'); };
+  }
+
+  /* ═════════ 하단 메뉴 설정 ═════════ */
+  function openNav() {
+    const body = M.sheet('<div id="nvBox"></div>');
+    const get = () => { const n = M.ui().nav || {}; const order = (Array.isArray(n.order) ? n.order.filter(k => M.MID.includes(k)) : []).concat(M.MID).filter((k, i, a) => a.indexOf(k) === i); return { order, off: Array.isArray(n.off) ? n.off.filter(k => M.MID.includes(k)) : [] }; };
+    const put = (n) => { M.setUi({ nav: n }); M.buildNav(); if (M.cur() === 'more') M.show('more', true); else { const c = M.cur(); document.querySelectorAll('#mNav button').forEach(b => b.classList.toggle('on', b.dataset.go === c)); } };      // 더보기의 '숨긴 메뉴' 칸도 바로 바뀜
+    const sc = (id) => M.SCREENS.find(s => s.id === id);
+    const draw = () => {
+      const n = get();
+      const row = (s, fixed, i) => `<div class="nv-row${!fixed && n.off.includes(s.id) ? ' off' : ''}"><span class="ic">${I[s.ic]}</span><span class="nm">${esc(s.name)}</span>
+        ${fixed ? '<span class="m-sub">고정</span>' : `<button class="m-chip${n.off.includes(s.id) ? '' : ' on'}" data-tg="${s.id}">${n.off.includes(s.id) ? '숨김' : '보임'}</button>
+        <button class="m-icon" style="width:36px;height:36px" data-up="${i}"${i ? '' : ' disabled'} aria-label="위로">▲</button><button class="m-icon" style="width:36px;height:36px" data-dn="${i}"${i < n.order.length - 1 ? '' : ' disabled'} aria-label="아래로">▼</button>`}</div>`;
+      $('#nvBox', body).innerHTML = `<div class="cx-head"><div><div class="cx-name">하단 메뉴</div><div class="m-sub">순서를 바꾸거나 숨겨요 · 숨긴 화면은 더보기에서 열 수 있어요</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        <div style="margin-top:8px">${row(M.SCREENS[0], true)}${n.order.map((id, i) => row(sc(id), false, i)).join('')}${row(M.SCREENS[M.SCREENS.length - 1], true)}</div>
+        <button class="m-btn block" style="margin-top:12px" data-reset>처음 상태로</button>`;
+    };
+    draw();
+    body.addEventListener('click', (e) => {
+      const t = e.target, n = get(); let b;
+      if ((b = t.closest('[data-tg]'))) { const id = b.dataset.tg; n.off = n.off.includes(id) ? n.off.filter(x => x !== id) : [...n.off, id]; }
+      else if ((b = t.closest('[data-up]')) || (b = t.closest('[data-dn]'))) { const i = +(b.dataset.up ?? b.dataset.dn), j = b.dataset.up != null ? i - 1 : i + 1; if (j < 0 || j >= n.order.length) return; [n.order[i], n.order[j]] = [n.order[j], n.order[i]]; }
+      else if (t.closest('[data-reset]')) { n.order = M.MID.slice(); n.off = []; }
+      else return;
+      put(n); draw();
+    });
+  }
+
+  /* ═════════ 더보기 화면 ═════════ */
+  const item = (act, ic, name, sub, right = '›') => `<button class="mo-it" data-act="${act}"><span class="mo-ic">${ic}</span><span class="m-grow">${name}${sub ? ` <span class="m-sub">${sub}</span>` : ''}</span><span class="m-sub">${right}</span></button>`;
+  M.register('more', {
+    mount(el) {
+      const u = M.ui(), a = u.accent || 'green', th = u.theme || 'dark';
+      const hidden = ((u.nav && u.nav.off) || []).filter(k => M.MID.includes(k)).map(k => M.SCREENS.find(s => s.id === k));
+      el.innerHTML = `<div class="m-top"><h1>더보기</h1><span data-syncpill>${''}</span></div><div class="m-pad">
+        ${hidden.length ? `<div class="mo-gt">숨긴 메뉴</div><div class="mo-grp">${hidden.map(s => item('go:' + s.id, I[s.ic], esc(s.name), '')).join('')}</div>` : ''}
+        <div class="mo-gt">찾아보기</div><div class="mo-grp">
+          ${item('search', I.search, '단지 검색 · 실거래', '')}
+          ${item('supply', I.chart, '공급', '연도별 입주 물량 · 입주 예정')}
+          ${item('survey', I.doc, '전수조사 기록', '지역 × 달별 호가')}
+          ${item('alerts', I.bell, '알림', '텔레그램 실거래 알림')}</div>
+        <div class="mo-gt">설정</div><div class="mo-grp">
+          <div class="mo-it" style="cursor:default"><span class="mo-ic">${I.gear}</span><span class="m-grow">화면 밝기</span>
+            <div class="seg mo-seg">${[['dark', '어둡게'], ['light', '밝게'], ['auto', '자동']].map(([k, n]) => `<button data-thm="${k}" class="${th === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+          <div class="mo-it" style="cursor:default"><span class="mo-ic">${I.gear}</span><span class="m-grow">색</span>
+            <div class="seg mo-seg">${[['green', '그린'], ['blue', '블루']].map(([k, n]) => `<button data-acc="${k}" class="${a === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+          ${item('nav', I.menu, '하단 메뉴', '순서 · 숨기기')}
+          ${item('home', I.home, '홈 카드', '켜고 끄기 · 순서')}
+          <button class="mo-it" data-act="sync"><span class="mo-ic">${I.cloud}</span><span class="m-grow">동기화 · 백업</span><span data-syncpill="in"></span></button></div>
+        <div class="mo-gt">PC에서만 쓰는 기능</div><div class="mo-grp" style="padding:12px 14px">
+          <p class="m-note" style="margin:0">단지 추가·정리 · 원페이지 · 비교 · 시세그룹핑 · 단지 수 · 위성지도 · 내분석 · 공급지도 엑셀 올리기 · 수집용 엑셀 받기</p>
+          <button class="m-btn block" style="margin-top:10px" data-topc>${I.pc} PC 화면으로 보기</button>
+          <p class="m-note" style="margin:8px 0 0">PC 화면에서 휴대폰 새 화면으로 돌아오려면 주소를 <b>…/m.html</b> 로 열면 돼요.</p></div>
+        <p class="m-note" style="text-align:center;margin:18px 0">휴대폰 화면 ${esc(window.MBUILD || '')}</p></div>`;
+      M.paintPills();
+      el.addEventListener('click', (e) => {
+        const t = e.target;
+        const th2 = t.closest("[data-thm]"); if (th2) { M.setUi({ theme: th2.dataset.thm }); M.applyAccent(); return M.show('more', true); }
+        const ac = t.closest('[data-acc]'); if (ac) { M.setUi({ accent: ac.dataset.acc }); M.applyAccent(ac.dataset.acc); return M.show('more', true); }
+        if (t.closest('[data-topc]')) { if (confirm('PC 화면으로 바꿀까요?\n다시 휴대폰 화면을 쓰려면 주소를 …/m.html 로 열면 돼요.')) M.toPc('', true); return; }
+        const b = t.closest('[data-act]'); if (!b) return;
+        const act = b.dataset.act;
+        if (act.startsWith('go:')) return M.go(act.slice(3));
+        if (act === 'search') return M.openSearch();
+        if (act === 'supply') return openSupply();
+        if (act === 'survey') return openSurvey();
+        if (act === 'alerts') return openAlerts();
+        if (act === 'nav') return openNav();
+        if (act === 'home') return M.homeManage ? M.homeManage() : M.go('home');
+        if (act === 'sync') return M.openSync();
+      });
+    },
+  });
+})();

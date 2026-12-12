@@ -639,6 +639,7 @@
     if (keep) { const i = document.getElementById(keep.id); if (i) { i.value = keep.v; i.focus(); } }
     if (ids.includes('backup')) backupFill();
   }
+  M.homeManage = () => openManage();          // 더보기 › 설정 › 홈 카드에서 부름
   function openManage() {
     const body = M.sheet('<div id="hmBox"></div>');
     const drawM = () => {

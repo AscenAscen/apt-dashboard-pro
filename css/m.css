@@ -14,6 +14,19 @@
   --acc: #4C7DFF; --acc-ink: #FFFFFF; --acc-soft: #22335C; --acc-line: #3D5FA8; --acc-text: #D6E4FF; --nav-on: #8FB1FF;
   --hero: #17223A; --hero-line: #2E4370; --hero-sub: #9FB4E0; --map: #161C28; --road: #252E40;
 }
+/* 밝은 화면 (설정 › 화면 밝기) — <html data-theme="light"> */
+[data-theme="light"], [data-theme="light"][data-accent="green"] {
+  --bg: #F3F6F4; --card: #FFFFFF; --line: #E1E8E3; --line2: #D2DCD6; --navline: #D9E2DC;
+  --btn: #EEF3F0; --input: #F6F9F7; --sub: #5F7369; --text: #14201A; --text2: #2C3A33; --mute: #4F6158;
+  --acc: #1E9E62; --acc-ink: #FFFFFF; --acc-soft: #DFF3E8; --acc-line: #86CDA8; --acc-text: #0F6A40; --nav-on: #128A52;
+  --hero: #E5F4EB; --hero-line: #B3DEC6; --hero-sub: #2F7A55; --map: #E8EEEA; --road: #D7E0DA;
+}
+[data-theme="light"][data-accent="blue"] {
+  --bg: #F3F5F9; --card: #FFFFFF; --line: #E0E5EE; --line2: #D1D8E4; --navline: #D7DDE8;
+  --btn: #EEF1F7; --input: #F6F8FB; --sub: #5E6878; --text: #141A26; --text2: #2C3444; --mute: #4D5767;
+  --acc: #3566E8; --acc-ink: #FFFFFF; --acc-soft: #E0E9FF; --acc-line: #9DB6F2; --acc-text: #1D4AB8; --nav-on: #2F5FD8;
+  --hero: #E6EDFD; --hero-line: #B9CBF4; --hero-sub: #3557A8; --map: #E9EDF3; --road: #D8DEE8;
+}
 :root { --up: #FF7A7A; --down: #6CB4FF; --gold: #F5B942; --gold-soft: #3A2A10; --gold-line: #8A6420; --ok: #6FD3A0;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); color-scheme: dark; }
 
@@ -292,3 +305,48 @@ body.m-imj #toast { bottom: calc(var(--safe-b) + 200px); }
 .ld-gh { font-size: 13px; font-weight: 700; color: var(--gc); margin: 6px 2px -2px; }
 .rc-card.ld { border-left: 3px solid var(--gc); }
 .ld-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--gc); margin-right: 6px; vertical-align: middle; }
+
+[data-theme="light"] { --up: #D93B3B; --down: #2A6FD6; --gold: #A86B0C; --gold-soft: #FFF2DB; --gold-line: #E2B866; --ok: #1E9E62; color-scheme: light; }
+[data-theme="light"] .m-card, [data-theme="light"] .mo-grp, [data-theme="light"] #mNav { box-shadow: 0 1px 3px rgba(20, 32, 26, .06); }
+
+/* ── 더보기 (M5) ── */
+.mo-badge { font-size: 11px; color: var(--acc-text); background: var(--acc-soft); border-radius: 8px; padding: 2px 7px; margin-left: 6px; }
+.mo-seg { width: 168px; flex: none; }
+.mo-seg button { min-height: 34px; font-size: 13px; }
+.sp-bars { width: 100%; height: auto; display: block; }
+.sp-bars text { font-family: inherit; }
+.sp-b { cursor: pointer; }
+.sp-row { display: flex; align-items: center; gap: 10px; padding: 11px 2px; border-bottom: 1px solid var(--line); width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0;
+  color: var(--text); text-align: left; font-family: inherit; cursor: pointer; }
+.sp-mv { flex: none; width: 52px; text-align: center; font-size: 12px; color: var(--acc-text); background: var(--acc-soft); border-radius: 8px; padding: 4px 0; font-weight: 600; }
+.sp-mv.past { color: var(--sub); background: var(--btn); }
+.sp-nm { flex: 1; min-width: 0; } .sp-nm b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-hh { flex: none; text-align: right; font-size: 14px; font-weight: 600; } .sp-hh small { display: block; font-weight: 400; font-size: 11px; color: var(--sub); }
+.sp-tag { font-size: 10.5px; color: var(--gold); border: 1px solid var(--gold-line); border-radius: 6px; padding: 0 5px; margin-left: 4px; font-weight: 400; }
+.sp-sum { display: flex; gap: 8px; margin: 10px 0 4px; }
+.sp-sum > div { flex: 1; background: var(--btn); border-radius: 12px; padding: 8px 10px; }
+.sp-sum b { display: block; font-size: 17px; } .sp-sum span { font-size: 11px; color: var(--sub); }
+.mt-t { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+.mt-t th, .mt-t td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.mt-t th { color: var(--sub); font-weight: 400; font-size: 11.5px; }
+.mt-t td:first-child, .mt-t th:first-child { text-align: left; }
+.sv-g { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 8px; overflow: hidden; }
+.sv-gh { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; background: none; border: 0; color: var(--text); text-align: left; font-family: inherit; cursor: pointer; }
+.sv-gh b { font-size: 15px; } .sv-gh .m-grow small { display: block; color: var(--sub); font-size: 12px; }
+.sv-gh .sv-avg { text-align: right; font-size: 14px; font-weight: 600; } .sv-gh .sv-avg small { display: block; font-weight: 400; color: var(--sub); font-size: 11px; }
+.sv-g.done .sv-gh b::after { content: ' ✓'; color: var(--acc-text); }
+.sv-dl { border-top: 1px solid var(--line); }
+.sv-dong { padding: 6px 14px; font-size: 12px; color: var(--sub); background: var(--btn); }
+.sv-cx { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--line); width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0;
+  color: var(--text); text-align: left; font-family: inherit; font-size: 14px; cursor: pointer; }
+.sv-cx .m-grow small { color: var(--sub); }
+.sv-cx .v { text-align: right; } .sv-cx .v small { display: block; font-size: 11px; color: var(--sub); }
+.al-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; border-radius: 99px; background: var(--btn); color: var(--text2); }
+.al-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--sub); } .al-pill.ok i { background: var(--ok); } .al-pill.bad i { background: var(--up); } .al-pill.wait i { background: var(--gold); }
+.al-log { margin-top: 8px; }
+.al-li { padding: 9px 2px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.al-li b { font-size: 13.5px; } .al-li .m-sub { display: block; }
+.nv-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.nv-row .ic { width: 34px; height: 34px; border-radius: 10px; background: var(--btn); display: flex; align-items: center; justify-content: center; color: var(--text2); flex: none; }
+.nv-row.off .ic, .nv-row.off .nm { opacity: .45; }
+.nv-row .nm { flex: 1; font-size: 15px; }

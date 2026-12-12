@@ -51,18 +51,30 @@ const M = (() => {
   const toast = (t) => U.toast(t);
   const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
 
-  /* ── 색 (그린 · 블루) ── */
-  const THEME = { green: '#0A0F0C', blue: '#0B0F17' };
+  /* ── 색 (그린 · 블루) · 밝기 (어둡게 · 밝게 · 기기 설정 따라) ── */
+  const THEME = { green: '#0A0F0C', blue: '#0B0F17' }, LIGHT = { green: '#F3F6F4', blue: '#F3F5F9' };
+  const darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const isLight = () => { const t = ui().theme || 'dark'; return t === 'light' || (t === 'auto' && darkMq && !darkMq.matches); };
   function applyAccent(a) {
-    a = THEME[a] ? a : 'green';
+    a = THEME[a] ? a : (ui().accent && THEME[ui().accent] ? ui().accent : 'green');
+    const light = isLight();
     document.documentElement.setAttribute('data-accent', a);
-    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', THEME[a]);
+    document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', (light ? LIGHT : THEME)[a]);
   }
+  if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', () => { if ((ui().theme || 'dark') === 'auto') applyAccent(); });
 
   /* ── 하단 메뉴 · 화면 바꾸기 ── */
+  /** 하단 메뉴에 보일 화면 (설정 › 하단 메뉴에서 순서·숨기기. 홈은 맨 앞, 더보기는 맨 뒤 고정) */
+  const MID = ['onepan', 'map', 'record'];
+  function navList() {
+    const n = ui().nav || {}, off = new Set(Array.isArray(n.off) ? n.off : []);
+    const order = (Array.isArray(n.order) ? n.order.filter(k => MID.includes(k)) : []).concat(MID).filter((k, i, a) => a.indexOf(k) === i);
+    return [SCREENS[0], ...order.filter(k => !off.has(k)).map(k => SCREENS.find(x => x.id === k)), SCREENS[SCREENS.length - 1]];
+  }
   function buildNav() {
     const nav = $('#mNav');
-    nav.innerHTML = SCREENS.map(s => `<button type="button" data-go="${s.id}" aria-label="${s.name}">${I[s.ic]}<span>${s.name}</span></button>`).join('');
+    nav.innerHTML = navList().map(s => `<button type="button" data-go="${s.id}" aria-label="${s.name}">${I[s.ic]}<span>${s.name}</span></button>`).join('');
     nav.onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); };
   }
   function go(id) { if (location.hash !== '#/' + id) location.hash = '#/' + id; else show(id); }
@@ -77,6 +89,7 @@ const M = (() => {
     try { (screens[s.id] || soon(s)).mount(host); } catch (e) { console.error(e); v.innerHTML = `<div class="m-card m-soon"><b>화면을 그리지 못했어요</b><span class="m-sub">${esc(e.message || e)}</span></div>`; }
     v.scrollTop = top;
     $('#mNav').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.go === s.id));
+    if (!$('#mNav').querySelector('.on') && s.id !== 'more') { const mb = $('#mNav').querySelector('[data-go="more"]'); if (mb) mb.classList.add('on'); }      // 하단 메뉴에서 숨긴 화면은 [더보기]에 불이 들어옴
   }
   const route = () => { const m = location.hash.match(/^#\/(\w+)/); show(m ? m[1] : 'home'); };
   /** 다른 곳에서 기록이 바뀌었을 때 지금 화면을 다시 그림 (입력 중이거나 창이 열려 있으면 미룸) */
@@ -397,5 +410,5 @@ const M = (() => {
   }
   boot().catch((e) => { console.error(e); const b = $('#mBoot'); if (b) b.innerHTML = `<p style="padding:20px;color:#f88">시작하지 못했어요: ${esc(e.message || e)}<br><a href="index.html?pc=t">PC 화면으로 열기</a></p>`; });
 
-  return { paintPills, go, show, register, refresh, sheet, close, openSearch, openComplex, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking, chartSvg, typing, cur: () => cur, stackOpen: () => stack.length > 0 };
+  return { paintPills, go, show, register, ui, setUi, applyAccent, buildNav, SCREENS, MID, refresh, sheet, close, openSearch, openComplex, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking, chartSvg, typing, cur: () => cur, stackOpen: () => stack.length > 0 };
 })();
