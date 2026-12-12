@@ -725,8 +725,8 @@ const Survey = (() => {
     const mt = meta()[nvMetaKey(reg[0])], nNv = rows.filter(r => r.nv).length;
     const head = nvInfo.has
       ? `🔗 <b>네이버 단지 목록 기준</b> · 네이버 단지 ${nvInfo.n.toLocaleString()}개 (목록 기준일 ${U.esc(nvInfo.asOf || '-')}) · 실거래가 없는 단지도 나와요 <span class="tag">네이버</span>`
-      : `이 지역은 아직 <b>네이버 단지 목록</b>이 없어서 실거래 단지로 보여 줘요. (가이드·설정 → 🔗 네이버 단지 연결에서 만들어 올리면 네이버 단지 기준이 돼요)${nNv ? ` · 네이버 번호가 붙은 평형 ${nNv}개` : ''}`;
-    const up = mt && mt.at
+      : `이 지역은 아직 <b>네이버 단지 목록</b>이 없어서 실거래 단지로 보여 줘요.<span class="own-only"> (가이드·설정 → 🔗 네이버 단지 연결에서 만들어 올리면 네이버 단지 기준이 돼요)</span>${nNv ? ` · 네이버 번호가 붙은 평형 ${nNv}개` : ''}`;
+    const up = !(typeof Access === 'undefined' || Access.canCollect()) ? '' : mt && mt.at
       ? `<br>📥 <b>네이버 시세 업데이트: ${U.esc(mt.at)}</b> → ${Tracking.ymLabel(mt.ym)} 칸 · ${mt.n}개 평형` + ((mt.list || []).length > 1 ? ` <small>(이전: ${mt.list.slice(1, 4).map(x => `${U.esc(String(x.at).slice(0, 10))} → ${x.ym % 100}월`).join(', ')})</small>` : '')
       : '<br>📥 아직 이 지역에 네이버 시세를 올린 적이 없어요. <a href="#atlas-collector">아틀라스 수집 버튼</a>의 [지역 호가] 결과 파일을 <b>[📥 네이버 시세 올리기]</b>로 올리세요.';
     el.innerHTML = head + up;

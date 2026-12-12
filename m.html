@@ -8,12 +8,19 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/atlas-192.png">
 <link rel="apple-touch-icon" href="icons/atlas-180.png">
+<script src="js/owner.js"></script>
+<script>
+  /* 누가 쓰는지 먼저 표시 (js/access.js 가 로그인 확인 뒤 다시 맞춤) — 주인 파일(js/owner.js)이 없으면 지금까지처럼 모두 보임 */
+  (function () { try { var c = document.documentElement.classList, r = JSON.parse(localStorage.getItem('atlas.role') || '{}');
+    if (!window.ATLAS_OWNER) { c.add('is-owner', 'can-col', 'owner-unset'); return; }
+    if (r.uid && r.uid === window.ATLAS_OWNER) c.add('is-owner', 'can-col'); else if (r.col) c.add('can-col'); } catch (e) {} })();
+</script>
 <script>
   /* 휴대폰 새 화면 (2026.12 M0). PC 화면은 index.html 입니다.
      · 이 페이지를 직접 열면 "PC 화면 고정"(?pc=1 로 켠 것)을 풉니다.
      · 묶음 파일은 scripts/build_mobile.py 가 만듭니다 → js/m-core.js(기록·동기화 공통) · MBUILD 값  */
-  var MBUILD = '921f1292';
-  var M_CORE = ['js/safety.js', 'js/kakao.js', 'js/kit.js', 'js/regfix.js', 'js/tracking.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js'];
+  var MBUILD = '94ad8af9';
+  var M_CORE = ['js/safety.js', 'js/kakao.js', 'js/kit.js', 'js/regfix.js', 'js/tracking.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/access.js', 'js/landbase.js'];
   var M_APP = ['js/m-shell.js', 'js/m-home.js', 'js/m-onepan.js', 'js/m-map.js', 'js/m-imjang.js', 'js/m-record.js', 'js/m-more.js'];
   var RAW = /[?&]raw=1/.test(location.search);
   try { localStorage.removeItem('atlas.forcePc'); } catch (e) {}

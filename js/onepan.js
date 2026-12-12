@@ -193,7 +193,7 @@ const OnePan = (() => {
         <button type="button" id="opGoCnt" class="ghost" title="표 아래 지역별 매물 개수로 내려가요">📊 매물 개수 ↓</button>
       </div>
       <p class="opnote">가로는 서울 → 경기 순으로 지역, 세로는 <b>네이버 매매 호가</b>(또는 <b>투자금</b>) 억대 칸이에요. 호가는 올린 <b>달별로 기록</b>돼서 🗓 기준 달로 지난 판을 볼 수 있어요. 호가가 없는 카드는 맨 아래 <b>호가 없음</b> 줄에 모여요. 카드를 누르면 평형 넣기/빼기·네이버 페이지·빼기를 할 수 있어요.
-      <br>호가 넣기: <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 <a href="#atlas-collector">아틀라스 수집 버튼</a> <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. 이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요.</p>
+      <br><span class="col-only">호가 넣기: <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 <a href="#atlas-collector">아틀라스 수집 버튼</a> <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. </span><span class="col-no">호가 보기: <b>📈 시세트래킹 단지로 보기</b>를 켜면 시세트래킹에 직접 적은 호가로 한판을 정리해 볼 수 있어요. </span>이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요.</p>
       <div class="opwrap" id="opWrap"></div>
       <section class="oppanel" id="opFavP"></section>
       <section class="oppanel" id="opCntP"></section>`;
@@ -823,7 +823,7 @@ const OnePan = (() => {
     const f = S.opts.rf || { ps: [59, 74, 84], gmin: 0, gmax: 0, hh: 300, yr: 0, kinds: ['A01', 'A04', 'B01'] };
     const m = modal();
     m.innerHTML = `<div class="modalbox" style="width:min(720px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>🗺 지역 전체 넣기</strong><span class="grow"></span><button data-close>닫기</button></div>
-      <p class="hint" style="margin:6px 0">고른 지역의 네이버 단지 중 조건에 맞는 단지·평형을 한꺼번에 넣어요. <b>호가는 모으지 않아요</b> — 넣은 카드는 "호가 없음" 줄에 모였다가, ① 수집용 엑셀 → 수집 버튼 → ② 결과 올리기로 호가를 넣으면 억대 칸으로 올라가요.</p>
+      <p class="hint" style="margin:6px 0">고른 지역의 네이버 단지 중 조건에 맞는 단지·평형을 한꺼번에 넣어요. <b>호가는 모으지 않아요</b> — 넣은 카드는 "호가 없음" 줄에 모여요<span class="col-only">. ① 수집용 엑셀 → 수집 버튼 → ② 결과 올리기로 호가를 넣으면 억대 칸으로 올라가요</span>.</p>
       <div class="oprow"><label>지역 <select id="opRg">${regs.map(([c, r]) => `<option value="${c}">${esc(r.label.replace(/^(서울특별시|경기도|인천광역시)\s*/, ''))} (${r.n}${inPan(c) ? ` · 판에 ${inPan(c)}` : ''})</option>`).join('')}</select></label></div>
       <div class="oprow"><span>평형</span><span class="presets" id="opRPs">${[59, 74, 84].map(b => `<button type="button" data-b="${b}" class="${f.ps.includes(b) ? 'on' : ''}">${b}</button>`).join('')}<button type="button" data-b="all" class="${!f.ps.length ? 'on' : ''}">전체 평형</button></span>
         <label>전용 <input type="number" id="opRGmin" min="0" style="width:70px" value="${f.gmin || ''}" placeholder="㎡~"> ~ <input type="number" id="opRGmax" min="0" style="width:70px" value="${f.gmax || ''}" placeholder="~㎡"></label></div>
@@ -1185,7 +1185,7 @@ const OnePan = (() => {
       const ysAll = ymsOf(S.H).slice().reverse();
       m.innerHTML = `<div class="modalbox" style="width:min(860px,100%);max-height:94vh;overflow:auto"><div class="bar"><strong>📈 ${esc(S.it.nm)} ${S.g}㎡ 호가 변화</strong><span class="grow"></span>
         ${rgSeg(rg, 'card')} <button type="button" id="opGPng">🖼 그래프 저장</button> <button data-close>닫기</button></div>
-        ${ysAll.length ? '' : '<p>아직 달별 기록이 없어요. ② 수집 결과를 올리면 쌓여요.</p>'}
+        ${ysAll.length ? '' : '<p>아직 달별 기록이 없어요.<span class="col-only"> ② 수집 결과를 올리면 쌓여요.</span></p>'}
         ${ysAll.length === 1 ? '<p class="hint" style="margin:4px 0">기록이 한 달뿐이라 점 하나로 보여요. 두 달 이상 모이면 선이 돼요.</p>' : ''}
         <p class="hint" style="margin:4px 0">선 = 매매 · 전세 · 세낀 최저 · 투자금(억) / 막대 = 매매 매물 수(오른쪽 눈금). 아래 이름을 누르면 켜고 꺼요.</p>
         <div class="gbox"><canvas id="opGC"></canvas></div><div id="opGT" style="max-height:30vh;overflow:auto"></div></div>`;
@@ -1292,7 +1292,7 @@ const OnePan = (() => {
       const tbl = ys.length < 1 ? '' : `<table class="gtbl"><tr><th data-sk="ord">지역</th><th data-sk="sp">매매 ${y0 ? ymShort(y0) + '→' : ''}${ymShort(y1)} ${sk === 'sp' ? '↓' : ''}</th><th data-sk="rp">전세 ${y0 ? ymShort(y0) + '→' : ''}${ymShort(y1)} ${sk === 'rp' ? '↓' : ''}</th><th data-sk="n">비교 카드</th></tr>
         ${trows.map(a => `<tr><td><a data-col="${a.code}">${esc(regName(a.code))}</a></td><td>${cell(a.s0, a.s1)}${pc(a.sp)}</td><td>${cell(a.r0, a.r1)}${pc(a.rp)}</td><td>${a.n}장</td></tr>`).join('')}</table>`;
       P.innerHTML = head('rc', '📊 지역별 매물 개수', `${kseg} ${rgSeg(o.rg, 'rc')} ${fair}`) + (!o.open ? '' : !ys.length
-        ? '<p class="hint" style="margin:8px 0 2px">아직 달별 기록이 없어요. ② 수집 결과를 올리면 지역별 매물 수가 달마다 쌓여요.</p>'
+        ? '<p class="hint" style="margin:8px 0 2px">아직 달별 기록이 없어요.<span class="col-only"> ② 수집 결과를 올리면 지역별 매물 수가 달마다 쌓여요.</span></p>'
         : `<div class="gchips">${codes.map((c, i) => `<span data-code="${c}" class="${on.includes(c) ? '' : 'off'}" title="누르면 그래프에서 켜고 꺼요"><i style="background:${PAL[i % PAL.length]}"></i>${esc(regName(c))}</span>`).join('')}</div>
           ${ys.length === 1 ? '<p class="hint" style="margin:4px 0">기록이 한 달뿐이라 점으로 보여요. 두 달 이상 모이면 선이 되고 증감이 계산돼요.</p>' : ''}
           <div class="gbox"><canvas id="opCntC"></canvas></div>${tbl}

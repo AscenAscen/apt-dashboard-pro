@@ -83,6 +83,7 @@ const TabGroups = (() => {
   }
   /** 메뉴 그룹 — 실제로 있는 탭만 (names: Map id→이름) */
   function menu(names) {
+    if (typeof Access !== 'undefined' && !Access.isOwner()) { names = new Map(names); names.delete('alerts'); names.delete('alerts2'); }   // 🔔 알림은 주인만 (js/access.js)
     const used = new Set(), out = MENU.map(([g, ids]) => [g, ids.filter(id => names.has(id) && !isMember(id) && !used.has(id) && used.add(id))]);
     const rest = [...names.keys()].filter(id => !used.has(id) && !isMember(id) && !REMOVED[id]);
     if (rest.length) out.push(['기타', rest]);

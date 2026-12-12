@@ -215,7 +215,7 @@
           ${item('search', I.search, '단지 검색 · 실거래', '')}
           ${item('supply', I.chart, '공급', '연도별 입주 물량 · 입주 예정')}
           ${item('survey', I.doc, '전수조사 기록', '지역 × 달별 호가')}
-          ${item('alerts', I.bell, '알림', '텔레그램 실거래 알림')}</div>
+          ${(typeof Access === 'undefined' || Access.isOwner()) ? item('alerts', I.bell, '알림', '텔레그램 실거래 알림') : ''}</div>
         <div class="mo-gt">설정</div><div class="mo-grp">
           <div class="mo-it" style="cursor:default"><span class="mo-ic">${I.gear}</span><span class="m-grow">화면 밝기</span>
             <div class="seg mo-seg">${[['dark', '어둡게'], ['light', '밝게'], ['auto', '자동']].map(([k, n]) => `<button data-thm="${k}" class="${th === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
@@ -225,7 +225,7 @@
           ${item('home', I.home, '홈 카드', '켜고 끄기 · 순서')}
           <button class="mo-it" data-act="sync"><span class="mo-ic">${I.cloud}</span><span class="m-grow">동기화 · 백업</span><span data-syncpill="in"></span></button></div>
         <div class="mo-gt">PC에서만 쓰는 기능</div><div class="mo-grp" style="padding:12px 14px">
-          <p class="m-note" style="margin:0">단지 추가·정리 · 원페이지 · 비교 · 시세그룹핑 · 단지 수 · 위성지도 · 내분석 · 공급지도 엑셀 올리기 · 수집용 엑셀 받기</p>
+          <p class="m-note" style="margin:0">단지 추가·정리 · 원페이지 · 비교 · 시세그룹핑 · 단지 수 · 위성지도 · 내분석 · 공급지도 엑셀 올리기${(typeof Access === 'undefined' || Access.canCollect()) ? ' · 수집용 엑셀 받기' : ''}</p>
           <button class="m-btn block" style="margin-top:10px" data-topc>${I.pc} PC 화면으로 보기</button>
           <p class="m-note" style="margin:8px 0 0">PC 화면에서 휴대폰 새 화면으로 돌아오려면 주소를 <b>…/m.html</b> 로 열면 돼요.</p></div>
         <p class="m-note" style="text-align:center;margin:18px 0">휴대폰 화면 ${esc(window.MBUILD || '')}</p></div>`;
@@ -241,7 +241,7 @@
         if (act === 'search') return M.openSearch();
         if (act === 'supply') return openSupply();
         if (act === 'survey') return openSurvey();
-        if (act === 'alerts') return openAlerts();
+        if (act === 'alerts') return (typeof Access === 'undefined' || Access.isOwner()) ? openAlerts() : null;   // 🔔 알림은 주인만 (js/access.js)
         if (act === 'nav') return openNav();
         if (act === 'home') return M.homeManage ? M.homeManage() : M.go('home');
         if (act === 'sync') return M.openSync();

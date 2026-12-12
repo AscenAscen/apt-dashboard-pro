@@ -277,7 +277,8 @@
       .sort((a, b) => rank(a.grade) - rank(b.grade) || (a.sgg || '').localeCompare(b.sgg || '', 'ko') || a.name.localeCompare(b.name, 'ko'));
     const gb = (k) => G.find(g => g.k === k) || { k, name: k || '등급 없음', color: '#888' };
     let lastG = null;
-    box.innerHTML = `
+    const lbp = typeof LandBase !== 'undefined' ? LandBase.pending() : null;     // 주인이 기본 랜드마크를 새로 올렸을 때 (js/landbase.js)
+    box.innerHTML = `${lbp ? `<div class="m-card" style="margin:8px 0"><b>🆕 새 기본 랜드마크가 있어요</b><p class="m-note" style="margin:4px 0">${esc(lbp.asOf)} · 새 단지 ${lbp.add.length}곳${lbp.up.length ? ` · 등급 바뀜 ${lbp.up.length}곳` : ''} — 직접 고친 등급·뺀 단지·적은 호가는 그대로예요.</p><div class="m-row" style="gap:8px"><button class="m-btn pri" data-lb="go">반영하기</button><button class="m-btn" data-lb="later">나중에</button></div></div>` : ''}
       <div class="m-chips rc-chips">${[['', '전체'], ...G.map(g => [g.k, g.name])].map(([k, n]) => `<button class="m-chip${ui.lgr === k ? ' on' : ''}" data-lgr="${esc(k)}">${esc(n)}</button>`).join('')}</div>
       <p class="m-note rc-tip">${ymL(ym)} 매매·전세 호가를 적어요. 비워 두면 지난 기록이 그대로 쓰여요.</p>
       <div class="rc-list">${list.map((l, i) => {
@@ -289,6 +290,8 @@
           <div class="rc-grid two">${inp('s', eokIn(q.s), '매매')}${inp('r', eokIn(q.r), '전세')}</div></div>`;
       }).join('') || '<p class="m-empty">이 등급의 랜드마크가 없어요.</p>'}</div>`;
     box.onclick = (e) => {
+      const lb = e.target.closest('[data-lb]');
+      if (lb) { if (lb.dataset.lb === 'go') { const n = LandBase.apply(); U.toast(`기본 랜드마크를 반영했어요 (${n}곳)`); } else LandBase.later(); drawLand(box); return; }
       const t = e.target, g = t.closest('[data-lgr]');
       if (g) { ui.lgr = g.dataset.lgr; saveUi(); return draw(); }
       const card = t.closest('.rc-card'); if (!card) return;

@@ -36,6 +36,7 @@ const App = (() => {
     opt = opt || {};
     if (typeof TabGroups !== 'undefined') {
       if (TabGroups.REMOVED[name]) name = TabGroups.REMOVED[name];
+      if ((name === 'alerts' || name === 'alerts2') && typeof Access !== 'undefined' && !Access.isOwner()) name = 'start';   // 🔔 알림은 주인만 (js/access.js)
       if (!opt.exact && TabGroups.isHost(name)) name = TabGroups.entry(name);
     }
     if (!document.getElementById('tab-' + name)) return;
@@ -221,5 +222,8 @@ const App = (() => {
     const reg = () => navigator.serviceWorker.register('sw.js').catch(() => {});
     if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
   }
+  if (typeof Access !== 'undefined') Access.onChange(() => {          // 주인이 아니게 되면 알림 탭에서 나감
+    const cur = document.querySelector('main.tab:not([hidden])'); if (cur && /^tab-alerts2?$/.test(cur.id) && !Access.isOwner()) showTab('start');
+  });
   return { showMap, showTab };
 })();

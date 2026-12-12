@@ -376,7 +376,7 @@ const M = (() => {
           <div class="mo-it" style="cursor:default"><span class="mo-ic">${I.gear}</span><span class="m-grow">색</span>
             <div class="seg" style="width:150px"><button data-acc="green" class="${a === 'green' ? 'on' : ''}">그린</button><button data-acc="blue" class="${a === 'blue' ? 'on' : ''}">블루</button></div></div></div>
         <div class="mo-gt">PC에서만 쓰는 기능</div><div class="mo-grp" style="padding:12px 14px">
-          <p class="m-note" style="margin:0">원페이지 · 비교 · 시세그룹핑 · 단지 수 · 시장신호 · 위성지도 · 내분석 · 공급지도 엑셀 올리기 · 수집용 엑셀 받기</p>
+          <p class="m-note" style="margin:0">원페이지 · 비교 · 시세그룹핑 · 단지 수 · 시장신호 · 위성지도 · 내분석 · 공급지도 엑셀 올리기${(typeof Access === 'undefined' || Access.canCollect()) ? ' · 수집용 엑셀 받기' : ''}</p>
           <button class="m-btn block" style="margin-top:10px" data-topc>${I.pc} PC 화면으로 보기</button>
           <p class="m-note" style="margin:8px 0 0">PC 화면에서 휴대폰 새 화면으로 돌아오려면 주소를 <b>…/m.html</b> 로 열면 돼요.</p></div>
         <p class="m-note" style="text-align:center;margin:18px 0">휴대폰 화면 ${esc(window.MBUILD || '')}</p></div>`;

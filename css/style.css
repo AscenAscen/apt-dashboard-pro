@@ -1358,3 +1358,11 @@ td small .ptout, td small .pthot { margin-top: 2px; }
 .tabmorepop .mpgrid .mp > .pin.on { opacity: 1; }
 .tabmorepop .mpgrid .mp > .pin:hover { opacity: 1; background: var(--panel2, var(--hover)); }
 .tabmorepop .mpgrid .mp.mtop > [data-go]:not(.on) { border: 0; font-weight: 800; }
+
+/* ── 2026.12 다른 사용자: 주인만 / 수집 버튼 사용자만 보이는 것 (js/access.js 가 <html> 에 is-owner · can-col 을 붙임) ── */
+html:not(.is-owner) .own-only, html:not(.is-owner) #tabs button[data-tab="alerts"], html:not(.is-owner) #tabs button[data-tab="alerts2"],
+html:not(.is-owner) #tab-alerts, html:not(.is-owner) #tab-alerts2, html:not(.is-owner) #btnHealth.hbtn, html:not(.is-owner) #maint-panel,
+html:not(.is-owner) #nlGuide, html:not(.is-owner) [data-tab="guide"] .tabdot { display: none !important; }
+html:not(.can-col) .col-only, html:not(.can-col) #atlas-collector, html:not(.can-col) #nqSec, html:not(.can-col) #opXls, html:not(.can-col) #opUp,
+html:not(.can-col) #opRemind, html:not(.can-col) #opRGoX, html:not(.can-col) #btnSvNv { display: none !important; }
+html.can-col .col-no { display: none !important; }

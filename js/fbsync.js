@@ -10,6 +10,7 @@
 const FbSync = (() => {
   const VER = '10.14.1', BASE = `https://www.gstatic.com/firebasejs/${VER}/`, CHUNK = 250000;
   let loadP = null, app = null, auth = null, db = null, authReady = null, onChange = () => {};
+  const extra = [];                    // 다른 파일이 더 듣는 곳 (access.js 권한 확인 등) — listen(fn)
 
   const cfg = () => window.FIREBASE_CONFIG || {};
   const configured = () => { const c = cfg(); return !!(c.apiKey && c.projectId); };
@@ -33,7 +34,7 @@ const FbSync = (() => {
       const c = cfg();
       app = firebase.apps.length ? firebase.app() : firebase.initializeApp({ apiKey: c.apiKey, authDomain: c.authDomain || `${c.projectId}.firebaseapp.com`, projectId: c.projectId, appId: c.appId || undefined });
       auth = firebase.auth(app); db = firebase.firestore(app);
-      authReady = new Promise((res) => { let first = true; auth.onAuthStateChanged((u) => { if (first) { first = false; res(u); } try { onChange(u); } catch (e) { console.error(e); } }); });
+      authReady = new Promise((res) => { let first = true; auth.onAuthStateChanged((u) => { if (first) { first = false; res(u); } try { onChange(u); } catch (e) { console.error(e); } extra.forEach(f => { try { f(u); } catch (e) { console.error(e); } }); }); });
       auth.getRedirectResult().catch((e) => console.warn('Google 로그인(이동 방식) 결과', e));
       await authReady;
     })().catch((e) => { loadP = null; throw e; });
@@ -126,5 +127,6 @@ const FbSync = (() => {
     });
   }
 
-  return { configured, load, user, current, signIn, signOut, get, put, setOnChange, sleep, bkList, bkGet, bkPut };
+  const listen = (fn) => { if (typeof fn === 'function') extra.push(fn); };
+  return { configured, load, user, current, signIn, signOut, get, put, setOnChange, listen, sleep, bkList, bkGet, bkPut };
 })();

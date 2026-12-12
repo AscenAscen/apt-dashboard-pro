@@ -216,7 +216,7 @@ const Land = (() => {
     $('ldTable').onchange = (e) => { const id = e.target.closest('tr')?.dataset.id; if (id && e.target.dataset.grade != null) { map[id].grade = e.target.value; save(); render(); } };
     $('ldTable').onclick = (e) => {
       const id = e.target.closest('tr')?.dataset.id; if (!id) return;
-      if (e.target.dataset.del != null) { if (!confirm(`${map[id].name} 을(를) 랜드마크 목록에서 뺄까요?`)) return; delete map[id]; save(); $('ldCard').innerHTML = ''; render(); }
+      if (e.target.dataset.del != null) { if (!confirm(`${map[id].name} 을(를) 랜드마크 목록에서 뺄까요?`)) return; delete map[id]; if (typeof LandBase !== 'undefined') LandBase.noteDelete(id); save(); $('ldCard').innerHTML = ''; render(); }
       if (e.target.dataset.track != null && !Tracking.has(id)) { const l = all().find(x => x.id === id), rl = Real.get(id); Tracking.add([{ ...l, buildYear: rl?.buildYear, st: { last: rl?.sale } }]); render(); }
     };
     $('ldCard').onclick = async (e) => {
@@ -228,8 +228,37 @@ const Land = (() => {
     };
     fillSgg(last?.code);
     inited = true;
+    baseBar();
   }
-  const open = () => { if (inited) render(); };
+  /** 기본 랜드마크 (js/landbase.js): 주인 = 📤 공개 칸 · 다른 사용자 = 새 목록 [반영하기] 안내 */
+  async function baseBar() {
+    const el = $('ldBaseBar'); if (!el || typeof LandBase === 'undefined') return;
+    await LandBase.fetchBase();
+    const owner = typeof Access === 'undefined' || Access.isOwner(), b = LandBase.base();
+    if (owner) {
+      if (typeof Access !== 'undefined' && Access.unset()) { el.hidden = true; return; }       // 주인을 정하기 전엔 공개 칸을 안 보여 줌
+      el.hidden = false;
+      el.innerHTML = `<div class="bar"><strong>📤 기본 랜드마크 공개</strong><span class="hint" style="margin-left:8px">다른 사용자에게 처음부터 들어갈 목록 — <b>단지·등급만</b> 담고 호가 기록은 담지 않아요</span><span class="grow"></span><button id="btnLdPub">📤 기본 목록으로 공개</button></div>
+        <p class="hint" style="margin:4px 0 0">지금 내 랜드마크 <b>${Object.keys(map).length}곳</b> · 공개된 목록: ${b ? `<b>${U.esc(b.asOf || '')}</b> (${Object.keys(b.items).length}곳)` : '아직 없음'}<br>
+        단추를 누르면 <code>landmarks.json</code> 이 받아져요 → GitHub <b>apt-data</b> 저장소의 <b>data/shared</b> 폴더에 올리면(같은 이름이면 덮어쓰기) 다른 사용자 화면에 반영돼요.</p>`;
+      $('btnLdPub').onclick = () => {
+        const j = LandBase.publishJson();
+        if (!j.n) return U.toast('공개할 랜드마크가 없어요.');
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(j, null, 1)], { type: 'application/json' })); a.download = 'landmarks.json';
+        document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        U.toast(`landmarks.json (${j.n}곳)을 받았어요. apt-data 저장소의 data/shared 폴더에 올려 주세요.`);
+      };
+      return;
+    }
+    const p = LandBase.pending();
+    if (!p) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = `<div class="bar"><strong>🆕 새 기본 랜드마크가 있어요</strong><span class="hint" style="margin-left:8px">${U.esc(p.asOf)} · 새 단지 ${p.add.length}곳${p.up.length ? ` · 등급 바뀜 ${p.up.length}곳` : ''}</span><span class="grow"></span><button id="btnLdBaseGo" class="primary">반영하기</button><button id="btnLdBaseLater">나중에</button></div>
+      <p class="hint" style="margin:4px 0 0">직접 고친 등급과 직접 뺀 단지는 그대로 둬요. 적어 둔 호가도 그대로예요.</p>`;
+    $('btnLdBaseGo').onclick = () => { const n = LandBase.apply(); U.toast(`기본 랜드마크를 반영했어요 (${n}곳).`); baseBar(); };
+    $('btnLdBaseLater').onclick = () => { LandBase.later(); el.hidden = true; };
+  }
+  const open = () => { if (inited) { render(); baseBar(); } };
   const reload = () => { map = Store.get(KEY, {}); months = (Store.get(MKEY, []) || []).slice().sort((a, b) => b - a); const t = document.getElementById('tab-land'); if (inited && t && !t.hidden) render().catch(console.error); };   // 자동 동기화에서 받은 뒤에도 달 순서 유지 · 열려 있으면 다시 그림
   const has = (id) => !!map[id];
   /** 다른 탭(앞마당)에서 호가 넣기: patch = { s, r } (만원, null 이면 지움). 입력일(qt)도 함께 기록 */

@@ -516,7 +516,7 @@ const SiseMap2 = (() => {
     const lab = (nvIdx[code] && nvIdx[code].label) || ((await Kit.regions()).get(code) || []).slice(1, 3).join(' ');
     if (!lab || !geocoder) return;
     geocoder.addressSearch(lab, (rs, stt) => { if (stt === kakao.maps.services.Status.OK && rs[0]) { map.setLevel(6); map.setCenter(KMap.LL({ lat: +rs[0].y, lng: +rs[0].x })); } });
-    U.toast(`${lab}: 네이버 단지 목록이 아직 없는 지역이라 단지 라벨은 안 나와요. (가이드·설정의 수집 버튼으로 "단지 목록"을 올리면 나와요)`);
+    U.toast(`${lab}: 네이버 단지 목록이 아직 없는 지역이라 단지 라벨은 안 나와요. ${typeof Access === 'undefined' || Access.isOwner() ? '(가이드·설정의 수집 버튼으로 "단지 목록"을 올리면 나와요)' : '(준비되는 대로 추가돼요)'}`);
   }
   function fitTo(codes) {
     const pts = codes.flatMap(c => (loaded.get(c) || []).filter(passCx)).map(cx => ({ lat: cx.lat, lng: cx.lng }));
@@ -574,7 +574,7 @@ const SiseMap2 = (() => {
       const keep = new Set(codes);
       for (const code of codes.slice(0, MAX_REG)) if (!st.codes.includes(code)) await addRegion(code, { quiet: true, keep });
       trimRegions(keep); chips();
-      if (!codes.length) say('지도 가운데 지역은 네이버 단지 목록이 아직 없어요. (가이드·설정의 수집 버튼으로 "단지 목록"을 올리면 나와요)');
+      if (!codes.length) say('지도 가운데 지역은 네이버 단지 목록이 아직 없어요. ' + (typeof Access === 'undefined' || Access.isOwner() ? '(가이드·설정의 수집 버튼으로 "단지 목록"을 올리면 나와요)' : '(준비되는 대로 추가돼요)'));
     } finally { autoBusy = false; }
   }
 

@@ -122,6 +122,7 @@ const Guide = (() => {
   }
   /** 위쪽 탭의 [가이드·설정]에 빨간 점 (K-apt 갱신 · 브이월드 키 30일 이내) — 접속하고 조금 뒤 한 번만 확인 */
   async function tabDot() {
+    if (typeof Access !== 'undefined' && !Access.isOwner()) return;     // 정기 점검 빨간 점은 주인만
     try {
       const i = await maintInfo(), b = document.querySelector('[data-tab="guide"]');
       if (!b || b.querySelector('.tabdot')) return;
@@ -150,15 +151,22 @@ const Guide = (() => {
   /* (월간 리포트는 2026.12 메뉴 개편으로 없앰 — 원페이지 탭이 월간 보고서를 맡음) */
 
   let colP = null;              // 수집 버튼 파일(js/collector.js)을 한 번만 받기 (2026.12 월간 리포트를 지울 때 같이 지워졌던 줄 복구)
+  /** 수집 버튼 내용: ① Firebase(shared/collector — 주인·명단만 받음) → ② 아직 옮기기 전이면 사이트의 js/collector.js */
   function loadCollector() {
     if (window.ATLAS_COLLECTOR) return Promise.resolve(window.ATLAS_COLLECTOR);
-    if (!colP) colP = new Promise((res, rej) => {
+    if (!colP) colP = (async () => {
+      try { const c = typeof Access !== 'undefined' ? await Access.collector() : null; if (c) return (window.ATLAS_COLLECTOR = c); } catch (e) { /* 아래 파일로 */ }
+      return loadCollectorFile();
+    })().catch((e) => { colP = null; throw e; });
+    return colP;
+  }
+  function loadCollectorFile() {
+    return new Promise((res, rej) => {
       const sc = document.createElement('script'); sc.src = 'js/collector.js?t=' + Math.floor(Date.now() / 6e5);   // 10분마다 새로 확인
       sc.onload = () => (window.ATLAS_COLLECTOR ? res(window.ATLAS_COLLECTOR) : rej(new Error('collector.js 내용이 비어 있어요')));
-      sc.onerror = () => { colP = null; rej(new Error('js/collector.js 파일을 찾지 못했어요. 저장소 js 폴더에 올렸는지 확인해 주세요.')); };
+      sc.onerror = () => rej(new Error('수집 버튼을 받지 못했어요. Google 로그인했는지 확인해 주세요. (주인: 👥 다른 사용자 · 권한 → 📦 수집 버튼 파일을 올렸는지 확인)'));
       document.head.appendChild(sc);
     });
-    return colP;
   }
   function colCss() {
     if (document.getElementById('colCss')) return;
@@ -201,7 +209,8 @@ const Guide = (() => {
 
   function init() {
     applyFont();
-    setTimeout(tabDot, 4000);                        // 접속 4초 뒤 정기 점검 확인 → 필요하면 탭에 빨간 점
+    setTimeout(tabDot, 4000);
+    if (typeof Access !== 'undefined') Access.onChange(() => { const g = $('tab-guide'); if (g && !g.hidden) open(); if (!Access.isOwner()) { const d = document.querySelector('[data-tab="guide"] .tabdot'); if (d) d.remove(); } });                        // 접속 4초 뒤 정기 점검 확인 → 필요하면 탭에 빨간 점
     $('colBm').addEventListener('click', (e) => { e.preventDefault(); $('colMsg').innerHTML = '누르는 게 아니라, <b>누른 채로 즐겨찾기 줄까지 끌어다 놓는</b> 버튼이에요.'; });
     document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[href="#atlas-collector"]'); if (a) { e.preventDefault(); goCollector(); } });
     $('fontSel').value = Store.get('apt.font', '1');
@@ -209,6 +218,11 @@ const Guide = (() => {
     $('btnHealth').onclick = () => health().then(() => U.toast('다시 확인했습니다.'));
     $('btnLogClear').onclick = () => { if (confirm('호가 수정 이력을 모두 지울까요? (적어 둔 호가는 그대로입니다)')) { QLog.clear(); logTable(); } };
   }
-  function open() { maint(); collectorPanel(); health(); aliasTable(); logTable(); }
+  function open() {
+    const own = typeof Access === 'undefined' || Access.isOwner(), col = typeof Access === 'undefined' || Access.canCollect();
+    if (own) { maint(); health(); }                   // 정기 점검·수집 상태는 주인만 (js/access.js)
+    if (col) collectorPanel();                        // 수집 버튼은 주인 + 명단만
+    aliasTable(); logTable();
+  }
   return { init, open, applyFont, goCollector };
 })();

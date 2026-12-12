@@ -37,7 +37,7 @@ const CmdK = (() => {
   /* ── 결과 만들기 ── */
   function tabHits(q) {
     const w = norm(q); if (!w) return [];
-    return [...document.querySelectorAll('#tabs button[data-tab]')].map(b => ({ t: 'tab', tab: b.dataset.tab, name: b.childNodes[0].textContent.trim() }))
+    return [...document.querySelectorAll('#tabs button[data-tab]')].filter(b => typeof Access === 'undefined' || Access.isOwner() || !/^alerts2?$/.test(b.dataset.tab)).map(b => ({ t: 'tab', tab: b.dataset.tab, name: b.childNodes[0].textContent.trim() }))
       .filter(x => norm(x.name).includes(w)).slice(0, 4);
   }
   async function regionHits(q) {

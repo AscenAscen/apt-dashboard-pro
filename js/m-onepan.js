@@ -87,7 +87,7 @@
         <button class="m-chip${o.trk ? ' on' : ''}" data-trk>트래킹 단지</button><button class="m-chip${o.cmp ? ' on' : ''}" data-cmp>지난 호가와 비교</button></div>
         <p class="m-sub" style="margin:0 0 4px">${o.trk ? '시세트래킹 단지로 보는 중 · ' : ''}${o.vm ? `${C.ymLabel(o.vm)} 기록 · ` : ''}${o.axis === 'inv' ? '투자금 기준' : '매매 호가 기준'} (억)${last && !o.trk ? ` · 최근 올림 ${esc(String(last.at).slice(0, 10))}` : ''}${B.hid ? ` · 숨김 ${B.hid}` : ''}</p></div>
       <div class="m-pad" id="opBody" style="padding-bottom:80px">${body}</div>
-      ${o.trk ? '' : `<button class="m-btn pri op-fab" data-up>⬆ 수집 결과 올리기</button>`}
+      ${o.trk || !(typeof Access === 'undefined' || Access.canCollect()) ? '' : `<button class="m-btn pri op-fab" data-up>⬆ 수집 결과 올리기</button>`}
       <input type="file" id="mOpFile" accept=".xlsx,.json" hidden>`;
   }
   function go(d) {
@@ -255,10 +255,10 @@
     const body = M.sheet(`<div class="cx-head"><div class="cx-name">한판정리</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
       <div class="mo-grp" style="margin-top:10px">
         <button class="mo-it" data-m="add"><span class="mo-ic">＋</span><span class="m-grow">단지 넣기</span><span class="m-sub">›</span></button>
-        ${o.trk ? '' : `<button class="mo-it" data-m="up"><span class="mo-ic">⬆</span><span class="m-grow">② 수집 결과 올리기 <span class="m-sub">.xlsx · .json</span></span><span class="m-sub">›</span></button>`}
+        ${o.trk || !(typeof Access === 'undefined' || Access.canCollect()) ? '' : `<button class="mo-it" data-m="up"><span class="mo-ic">⬆</span><span class="m-grow">② 수집 결과 올리기 <span class="m-sub">.xlsx · .json</span></span><span class="m-sub">›</span></button>`}
         <button class="mo-it" data-m="regs"><span class="mo-ic">${I.pin}</span><span class="m-grow">지역 고르기</span><span class="m-sub">›</span></button>
-        <button class="mo-it" data-m="pc"><span class="mo-ic">${I.pc}</span><span class="m-grow">PC 화면에서 열기 <span class="m-sub">수집용 엑셀·한판 엑셀/이미지·설정</span></span><span class="m-sub">›</span></button></div>
-      <p class="m-note" style="margin-top:12px">① 수집용 엑셀 받기는 PC에서 해요. 수집 버튼으로 모은 결과 파일(.xlsx 또는 .json)을 휴대폰에 받아 두었다면 여기서 바로 올릴 수 있어요.</p>`);
+        <button class="mo-it" data-m="pc"><span class="mo-ic">${I.pc}</span><span class="m-grow">PC 화면에서 열기 <span class="m-sub">${(typeof Access === 'undefined' || Access.canCollect()) ? '수집용 엑셀·' : ''}한판 엑셀/이미지·설정</span></span><span class="m-sub">›</span></button></div>
+      ${(typeof Access === 'undefined' || Access.canCollect()) ? '<p class="m-note" style="margin-top:12px">① 수집용 엑셀 받기는 PC에서 해요. 수집 버튼으로 모은 결과 파일(.xlsx 또는 .json)을 휴대폰에 받아 두었다면 여기서 바로 올릴 수 있어요.</p>' : '<p class="m-note" style="margin-top:12px">호가는 시세트래킹에 직접 적고 <b>트래킹 단지</b>로 보면 한판으로 정리돼요.</p>'}`);
     body.addEventListener('click', (e) => {
       const b = e.target.closest('[data-m]'); if (!b) return;
       const k = b.dataset.m; M.close();
