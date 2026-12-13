@@ -9,6 +9,9 @@
    단계: 0단계(뼈대·빈 판) → 1단계(단지 넣기·평형 넣고 빼기) → 2단계(엑셀로 호가 넣기) → 3단계(지역 전체) → 4단계(시세트래킹 보기) → 5단계(설정·휴대폰)
    2026.12 가격대·지역 거르기: 억대 칸을 직접 눌러 가격대 고르기 · 빈 줄 저절로 접기 · 머리글/판 위 🔎 표시로 지역 고르기(검색·보기/숨기기) · 접기
      ("투자금 ○억 이하" 칸은 이 기능으로 바뀜 — 아래 '가격대·지역 거르기' 부분)
+   2026.12 빈 값 채우기 (🔴 채우기 ▾): 매매 호가가 없으면 최근 매매 실거래(빨강·날짜) · 전세 호가가 없으면 지난 전세 호가(주황) → 전세 실거래(빨강)
+     매매가 실거래인 카드는 전세도 빨강(출처 글자는 그대로). 기간 안에 없으면 "최근거래 없음"/"전세 없음" · 매매 값이 없는 카드는 맨 아래 "가격 없음" 줄
+     계산은 js/onepan-core.js (휴대폰과 같이 씀) · 채운 값은 저장하지 않아요
    ───────────────────────────────────────────────────────── */
 const OnePan = (() => {
   const root = document.getElementById('tab-onepan');
@@ -57,6 +60,14 @@ const OnePan = (() => {
 .opbxpre button{width:auto!important;padding:3px 10px!important;font-size:12px;margin:0!important}
 #tab-onepan .opcard .p2{display:block;font-size:10.5px;color:var(--sub,#8b949e)}
 #tab-onepan .opcard small.alt{font-size:9.5px;color:var(--sub,#8b949e);margin-left:1px}
+#tab-onepan .opcard .fr,#tab-onepan .opcard .fr em,#tab-onepan .opcard .fr small{color:#ef4444!important}
+#tab-onepan .opcard .fo,#tab-onepan .opcard .fo small{color:#f59e0b!important}
+#tab-onepan .opcard small.src{font-size:9.5px;margin-left:1px;font-weight:400}
+#tab-onepan .opcard .nx{color:var(--sub,#8b949e)}
+#tab-onepan .opfillm label{display:flex;gap:6px;align-items:center;white-space:nowrap}
+#tab-onepan .opfillm select{font-size:12px;padding:1px 4px}
+#tab-onepan .opfillm .fh{font-size:11px;color:var(--sub,#8b949e);margin:6px 0 0;white-space:normal;max-width:300px;line-height:1.45}
+#tab-onepan #opFillB.on{border-color:#ef4444;color:#ef4444}
 #tab-onepan .opseg{display:inline-flex;align-items:center;gap:0;font-size:13px}
 #tab-onepan .opseg button{border-radius:0;padding:4px 10px;margin:0}
 #tab-onepan .opseg button:first-of-type{border-radius:8px 0 0 8px;margin-left:6px}#tab-onepan .opseg button:last-of-type{border-radius:0 8px 8px 0;border-left:0}
@@ -204,6 +215,8 @@ const OnePan = (() => {
             <label title="전세가율이 높을수록 카드 왼쪽 띠가 진한 초록"><input type="checkbox" data-sh="rateBar"> 전세가율 색 띠</label>
             <span class="oprow" style="margin:4px 0 0"><button type="button" data-sha="1">모두 켜기</button><button type="button" data-sha="0">모두 끄기</button><button type="button" data-sha="d">기본값</button></span>
           </span></span>
+        <span class="opdd" id="opFillDD"><button type="button" id="opFillB" title="호가가 없을 때 실거래·지난 호가로 채워 보여 줘요 (저장은 안 해요)">🔴 빈 값 채우기 ▾</button>
+          <span class="opddm opfillm" id="opFillM" hidden></span></span>
         <label><input type="checkbox" id="opStarOnly"> ★만 보기</label>
         <label>태그 <select id="opTagF"></select></label>
         <label title="비교 달보다 매물 수가 30% 넘게 늘거나 줄어든 카드만"><input type="checkbox" id="opSurgeOnly"> 매물 급증·급감만</label>
@@ -255,7 +268,7 @@ const OnePan = (() => {
     document.addEventListener('click', (e) => { const mm = document.getElementById('opShowM'); if (mm && !mm.hidden && !e.target.closest('#opShowDD')) mm.hidden = true; });
     $('opShowM').onchange = (e) => {
       const k = e.target.dataset.sh;
-      if (k) { S.opts.show[k] = e.target.checked; if (k === 'real' && e.target.checked) Real.load(); }
+      if (k) { S.opts.show[k] = e.target.checked; if (k === 'real' && e.target.checked) realLoad(); }
       if (e.target.dataset.shc) S.opts.cmp = e.target.checked;
       saveOpts(); syncFilters(); render();
     };
@@ -264,8 +277,18 @@ const OnePan = (() => {
       const v = b.dataset.sha, on = v === '1';
       if (v === 'd') { S.opts.show = { ...DEF_OPTS.show }; S.opts.rent = true; S.opts.ls = true; }
       else { Object.keys(DEF_OPTS.show).forEach(k => { S.opts.show[k] = on; }); S.opts.rent = on; S.opts.ls = on; S.opts.cmp = on; }
-      if (S.opts.show.real) Real.load();
+      if (S.opts.show.real) realLoad();
       saveOpts(); syncFilters(); render();
+    };
+    // 🔴 빈 값 채우기
+    $('opFillB').onclick = (e) => { e.stopPropagation(); const mm = $('opFillM'); mm.hidden = !mm.hidden; if (!mm.hidden) fillMenu(); };
+    document.addEventListener('click', (e) => { const mm = document.getElementById('opFillM'); if (mm && !mm.hidden && !e.target.closest('#opFillDD')) mm.hidden = true; });
+    $('opFillM').onchange = (e) => {
+      const t = e.target, fl = S.fill;
+      if (t.dataset.fon) fl[t.dataset.fon].on = t.checked;
+      if (t.dataset.fper) fl[t.dataset.fper].per = +t.value || 12;
+      if (t.dataset.rfb) { S.opts.rfb = t.value; saveOpts(); }
+      C.saveFill(); syncFilters(); realLoad(); render();
     };
     $('opStarOnly').onchange = () => { S.opts.f2.star = $('opStarOnly').checked; saveOpts(); render(); };
     $('opTagF').onchange = () => { S.opts.f2.tag = $('opTagF').value; saveOpts(); render(); };
@@ -343,6 +366,7 @@ const OnePan = (() => {
   }
   function m3sync() {
     const $ = (id) => document.getElementById(id);
+    const fb = $('opFillB'); if (fb) { const n = (S.fill.sr.on ? 1 : 0) + (S.fill.rr.on ? 1 : 0); fb.classList.toggle('on', n > 0); fb.textContent = `🔴 빈 값 채우기${n ? ` ${n}` : ''} ▾`; }
     $('opShowM').querySelectorAll('input[data-sh]').forEach(x => { x.checked = !!S.opts.show[x.dataset.sh]; });
     $('opShowM').querySelector('input[data-shc]').checked = !!S.opts.cmp;
     $('opStarOnly').checked = !!S.opts.f2.star; $('opSurgeOnly').checked = !!S.opts.f2.surge;
@@ -350,13 +374,37 @@ const OnePan = (() => {
     $('opTagF').innerHTML = `<option value="">전체</option>${[...tags].map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}`;
     $('opTagF').value = tags.has(S.opts.f2.tag) ? S.opts.f2.tag : '';
   }
+  /** 실거래 자료 불러오기 (켜진 기능에 필요한 해만 · 판에 있는 지역만) → 다 오면 다시 그림 */
+  function realLoad() {
+    if (!Real.on()) return;
+    const codes = (S.opts.trk && typeof Tracking !== 'undefined' ? Tracking.all() : Object.values(S.items)).map(it => it.code);
+    Real.load(codes, () => { if (!root.hidden) render(); });
+  }
+  /** 🔴 빈 값 채우기 메뉴 */
+  function fillMenu() {
+    const fl = S.fill, per = (k) => `<select data-fper="${k}">${C.FILL_PER.map(n => `<option value="${n}" ${+fl[k].per === n ? 'selected' : ''}>최근 ${n % 12 ? n + '개월' : n / 12 + '년'}</option>`).join('')}</select>`;
+    document.getElementById('opFillM').innerHTML = `
+      <label><input type="checkbox" data-fon="sr" ${fl.sr.on ? 'checked' : ''}> <b style="color:#ef4444">매매</b> 호가 없으면 실거래 ${per('sr')}</label>
+      <label style="margin-top:6px"><b style="color:#f59e0b">전세</b> 호가 없으면 지난 호가 <select data-rfb="1">${[['m3', '최근 3개월'], ['m6', '최근 6개월'], ['m12', '최근 1년'], ['none', '안 씀']].map(([v, t]) => `<option value="${v}" ${S.opts.rfb === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label><input type="checkbox" data-fon="rr" ${fl.rr.on ? 'checked' : ''}> 그래도 없으면 <b style="color:#ef4444">전세</b> 실거래 ${per('rr')}</label>
+      <p class="fh"><span style="color:#ef4444">빨강</span> = 국토부 실거래(날짜), <span style="color:#f59e0b">주황</span> = 지난달 호가. 매매가 실거래인 카드는 전세도 빨강이에요.<br>
+      매매는 직거래 빼고 층 상관없이 가장 최근 거래, 전세는 월세 빼고 가장 최근 거래예요 (갱신 계약도 섞여 있어요). 기간 안에 없으면 "최근거래 없음"·"전세 없음".<br>
+      채운 값은 화면에서만 계산하고 호가 기록에는 저장하지 않아요. 이 설정은 기기마다 따로예요.</p>`;
+  }
   const eokD = (d) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d) >= 10000 ? (Math.abs(d) / 10000).toFixed(2).replace(/\.?0+$/, '') + '억' : Math.abs(d).toLocaleString() + '만'}`;
   function cardHtml(c) {
     const it = c.it, q = c.q || {}, yy = it.yr ? `’${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}세대` : '';
     const inv = S.opts.axis === 'inv';
     const altTxt = c.rAlt ? `(${q.rAltYm % 100}월)` : '';
-    const rentV = q.r != null ? eok(q.r) : c.rAlt ? `${eok(q.rAlt)}<small class="alt" title="이번 달 전세 호가가 없어 ${ymLabel(q.rAltYm)} 전세 호가를 썼어요">${altTxt}</small>` : '';
-    const rent = S.opts.rent && rentV ? ` · 전세 ${rentV}` : '';
+    // 전세: 호가 → 지난 호가(주황) → 실거래(빨강). 매매가 실거래(빨강)면 전세도 빨강 + 출처 글자
+    const red = !!c.sR;
+    const rentV = q.r != null ? (red ? `<span class="fr">${eok(q.r)}<small class="src">(호가)</small></span>` : eok(q.r))
+      : c.rAlt ? `<span class="${red ? 'fr' : 'fo'}">${eok(q.rAlt)}<small class="src" title="이번 달 전세 호가가 없어 ${ymLabel(q.rAltYm)} 전세 호가를 썼어요">(${q.rAltYm % 100}월 호가)</small></span>`
+      : c.rR ? `<span class="fr" title="국토부 전세 실거래 ${dFull(c.rR.d)} · ${c.rR.floor}층">${eok(c.rR.price)}<small class="src">(${dShort(c.rR.d)})</small></span>` : '';
+    const rentNo = c.s != null ? ' · <span class="nx">전세 없음</span>' : '';
+    const rent = S.opts.rent ? (rentV ? ` · 전세 ${rentV}` : rentNo) : '';
+    const saleV = c.sR ? `<span class="fr" title="매매 호가가 없어 국토부 매매 실거래 ${dFull(c.sR.d)} · ${c.sR.floor}층 거래를 썼어요">매매 <em>${eok(c.s)}</em><small class="src">(${dShort(c.sR.d)})</small></span>` : `매매 <em>${eok(c.s)}</em>`;
+    const noTxt = c.sNo ? '<span class="nx">최근거래 없음</span>' : '<span class="nx">호가 없음</span>';
     let cmp = '';
     if (S.opts.cmp && c.cmp) {
       const k = c.cmp.kind, pv = c.cmp.prev, what = inv ? '투자금' : '매매';
@@ -365,19 +413,20 @@ const OnePan = (() => {
     }
     const skTag = q.sk ? '<span class="tg" title="세입자 없는 매물이 없어 세 낀 매물 최저가">세낀</span>' : '';
     let line;
-    if (!inv) line = `<span class="p">${c.g}㎡ · ${c.s != null ? `매매 <em>${eok(c.s)}</em>${skTag}${rent}` : `호가 없음${rent}`}${cmp}</span>`;
-    else if (c.inv != null) line = `<span class="p">${c.g}㎡ · 투자금 <em>${eok(c.inv)}${c.rAlt ? '*' : ''}</em> · 전세가율 <em>${c.rate}%${c.rAlt ? '*' : ''}</em>${cmp}</span><span class="p2">매매 ${eok(c.s)}${skTag} · 전세 ${rentV}</span>`;
-    else line = `<span class="p">${c.g}㎡ · ${c.s != null ? `매매 <em>${eok(c.s)}</em>${skTag} · 전세 호가 없음` : '호가 없음'}${cmp}</span>`;
+    const fx = c.rAlt || c.rR || c.sR ? '*' : '';
+    if (!inv) line = `<span class="p">${c.g}㎡ · ${c.s != null ? `${saleV}${skTag}${rent}` : `${noTxt}${rent}`}${cmp}</span>`;
+    else if (c.inv != null) line = `<span class="p${c.sR ? ' fr' : ''}">${c.g}㎡ · 투자금 <em>${eok(c.inv)}${fx}</em> · 전세가율 <em>${c.rate}%${fx}</em>${cmp}</span><span class="p2">${saleV}${skTag} · 전세 ${rentV}</span>`;
+    else line = `<span class="p">${c.g}㎡ · ${c.s != null ? `${saleV}${skTag} · <span class="nx">전세 없음</span>` : noTxt}${cmp}</span>`;
     const nt = c.note || {}, sh = S.opts.show || {};
     const star = sh.star && nt.star ? '<span class="st" title="별표">★</span>' : '';
     const tags = sh.tag && (nt.tags || []).length ? nt.tags.map(t => `<span class="tgu">${esc(t)}</span>`).join('') : '';
     const surge = sh.surge && c.surge != null ? ` <span class="sg ${c.surge > 0 ? 'up' : 'dn'}" title="매물 수 ${esc(q.prev && q.prev.at || '')} ${q.prev && q.prev.sn}개 → ${q.sn}개">${c.surge > 0 ? '🔺' : '🔻'}매물 ${c.surge > 0 ? '+' : ''}${c.surge}%</span>` : '';
-    const rl = sh.real && c.s != null ? Real.of(it, c.g) : null;
+    const rl = sh.real && c.s != null && !c.sR ? Real.of(it, c.g) : null;
     const real = rl ? `<span class="rl" title="국토부 최근 매매 실거래 ${String(rl.d).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')} · ${rl.floor}층">실거래 ${eok(rl.price)}(${String(rl.d).slice(2, 4)}.${+String(rl.d).slice(4, 6)}) 대비 호가 <b class="${c.s >= rl.price ? 'up' : 'dn'}">${c.s >= rl.price ? '+' : ''}${((c.s / rl.price - 1) * 100).toFixed(1)}%</b></span>` : '';
     const memo = sh.memo && nt.memo ? `<span class="mm" title="${esc(nt.memo)}">📝 ${esc(String(nt.memo).slice(0, 40))}${String(nt.memo).length > 40 ? '…' : ''}</span>` : '';
     const bar = sh.rateBar && c.rate != null ? ` style="border-left-color:rgba(48,164,108,${Math.min(1, Math.max(.15, (c.rate - 40) / 40)).toFixed(2)})"` : '';
     const old = !it.trk && !S.opts.vm && q.at && (Date.now() - new Date(String(q.at).replace(' ', 'T')).getTime()) > 30 * 864e5;
-    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}"${bar} data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.ym ? ` · ${ymLabel(q.ym)} 기록` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${q.atText ? ` · ${esc(q.atText)}` : ''}${old ? ' (30일 넘은 호가)' : ''}${c.rAlt ? ` · * 전세는 ${ymLabel(q.rAltYm)} 호가로 계산` : ''} · 눌러서 메뉴">` +
+    return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}"${bar} data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.ym ? ` · ${ymLabel(q.ym)} 기록` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${q.atText ? ` · ${esc(q.atText)}` : ''}${old ? ' (30일 넘은 호가)' : ''}${c.rAlt ? ` · * 전세는 ${ymLabel(q.rAltYm)} 호가로 계산` : ''}${c.sR ? ` · 매매는 ${dFull(c.sR.d)} 실거래` : ''}${c.rR ? ` · 전세는 ${dFull(c.rR.d)} 실거래` : ''} · 눌러서 메뉴">` +
       `${star}<b>${esc(it.nm)}</b>${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>${tags}` + line.replace(/<\/span>$/, `${surge}</span>`) + real + memo +
       (S.opts.ls !== false && q.ls != null && (c.s == null || q.ls < c.s) ? `<span class="lx" title="세 낀 매물까지 포함한 최저 호가${q.lsd ? ' · 그 매물 입주가능일: ' + esc(q.lsd) : ''}">세낀 최저 ${eok(q.ls)}${q.lsd ? ` · ${esc(String(q.lsd).replace(/\s*이후.*$/, '').slice(0, 14))}` : ''}</span>` : '') + `</button>`;
   }
@@ -561,6 +610,7 @@ const OnePan = (() => {
 
   function render() {
     const wrap = document.getElementById('opWrap'); if (!wrap) return;
+    realLoad();
     const bs = bands(), got = cards(), hid = got.hid;
     let list = got.list;
     list.forEach(c => { c.cmp = cmpOf(c, bs); });
@@ -623,19 +673,19 @@ const OnePan = (() => {
     }
     if (showSel && bot < bs.length - 1) { const n = listR.filter(c => { const k = bandIdx(bs, c.v); return k > bot; }).length; rows += `<tr class="opext" data-ext="down"><td colspan="${W}"><span>▼ 아래로 한 칸 넓히기 · ${esc(bs[bot + 1].label)}${n ? ` (그 아래 카드 ${n}장)` : ''}</span></td></tr>`; }
     const nor = inv && list.some(c => rowOf(bs, c) === 'nor') ? `<tr class="none"><th class="band" title="매매 호가는 있는데 전세 호가가 없어(최근 3개월에도 없음) 투자금을 계산하지 못한 카드">전세 호가 없음</th>${cols.map(c => td(c, 'nor')).join('')}</tr>` : '';
-    const none = pOn ? '' : `<tr class="none"><th class="band">호가 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;   // 가격대를 고르면 호가 없음 줄은 숨김
+    const none = pOn ? '' : `<tr class="none"><th class="band" title="매매 값이 없는 카드 (호가 없음${S.fill.sr.on ? ' · 기간 안 실거래도 없음' : ''})">가격 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;   // 가격대를 고르면 호가 없음 줄은 숨김
     root.dataset.size = S.opts.size || 'm';
     wrap.innerHTML = pager + `<table class="opboard"><thead>${head}</thead><tbody>${rows}${nor}${none}</tbody></table>`;
-    const nCx = S.opts.trk ? new Set(list.map(c => c.it.id)).size : Object.keys(S.items).length, nCard = list.length, nQ = list.filter(c => c.s != null).length;
+    const nCx = S.opts.trk ? new Set(list.map(c => c.it.id)).size : Object.keys(S.items).length, nCard = list.length, nQ = list.filter(c => c.s != null && !c.sR).length;
     const last = (S.opts.log || [])[0];
     document.getElementById('opUpd').textContent = S.opts.vm ? `🗓 ${ymLabel(S.opts.vm)} 기록으로 보는 중${S.opts.trk ? ' (시세트래킹)' : ''}` : S.opts.trk ? '📈 시세트래킹 단지를 보는 중 (각 단지의 가장 최근 달 호가 · 읽기만 해요)' : last ? `호가 업데이트: ${String(last.at).slice(0, 16)} (${last.n}장)` : '아직 올린 호가가 없어요';
     const cc = (k) => list.filter(c => c.cmp && c.cmp.kind === k).length;
-    const nAlt = list.filter(c => c.rAlt).length;
+    const nAlt = list.filter(c => c.rAlt).length, nSR = list.filter(c => c.sR).length, nRR = list.filter(c => c.rR).length;
     const cmpTxt = S.opts.cmp ? ` · ${cmpName()} 대비${inv ? ' 투자금' : ''} 오름 ${cc('up')} · 내림 ${cc('dn')} · 그대로 ${cc('same')}${cc('new') ? ` · 새 호가 ${cc('new')}` : ''}${cmpHid ? ` · 그대로이거나 비교할 호가가 없는 카드 ${cmpHid}장 숨김` : ''}` : '';
     G.draw();
     remind();
     document.getElementById('opCapT').textContent = `· ${S.opts.vm ? ymLabel(S.opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장`;
-    document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · *지난 전세로 계산 ${nAlt}장` : ''}${cmpTxt}`);
+    document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · 지난 전세 호가 ${nAlt}장` : ''}${nSR ? ` · 매매 실거래로 채움 ${nSR}장` : ''}${nRR ? ` · 전세 실거래로 채움 ${nRR}장` : ''}${cmpTxt}`);
     F.draw(all);
   }
   /** 판의 지역 열 전체 (시세트래킹 보기면 시세트래킹에 있는 지역만) */
@@ -776,17 +826,22 @@ const OnePan = (() => {
   function boardXlsDlg() {
     const vis0 = boardCards(false), all0 = boardCards(true);
     if (!all0.length) return U.toast('한판에 카드가 없어요. 먼저 단지를 넣어 주세요.');
-    const bx = { lo: '', hi: '', none: false, ...(S.opts.bx || {}) };
+    const bx = { lo: '', hi: '', none: false, regs: [], ...(S.opts.bx || {}) };
+    const regAll = (() => { const used = new Set(all0.map(c => c.it.code)), cols0 = columns(); return cols0.filter(c => used.has(c)).concat([...used].filter(c => !cols0.includes(c))); })();
+    const regSel = new Set((bx.regs || []).filter(c => regAll.includes(c)));   // 비면 전체
     const PRE = [['전체', '', ''], ['~5억', '', 5], ['5~10억', 5, 10], ['10~15억', 10, 15], ['15~20억', 15, 20], ['20~30억', 20, 30], ['30억~', 30, '']];
     const m = modal();
     m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>📥 한판 엑셀 받기</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:0">호가가 채워진 한판을 엑셀로 받아요. 시트 두 장이에요 — <b>한판</b>(화면 모양 그대로) · <b>목록</b>(카드 한 장 = 한 줄, 정렬·필터·계산용).<br>
       ${S.opts.trk ? '지금은 📈 시세트래킹 단지로 보는 중이라 그 화면을 받아요.<br>' : ''}호가가 들어 있으니 <b>내 컴퓨터에만</b> 두세요.</p>
+      <div style="margin-top:8px"><b style="font-size:13px">지역</b> <span class="hint" id="opBxRegN"></span>
+        <span class="oprow" style="display:inline-flex;gap:4px;margin:0 0 0 6px"><button type="button" class="chip" data-rq="all">모두</button><button type="button" class="chip" data-rq="11">서울만</button><button type="button" class="chip" data-rq="41">경기만</button><button type="button" class="chip" data-rq="view">지금 판에 보이는 지역</button></span>
+        <div id="opBxReg" style="display:flex;flex-wrap:wrap;gap:2px 10px;max-height:120px;overflow:auto;margin-top:4px;font-size:12.5px">${regAll.map(c => `<label><input type="checkbox" data-reg="${c}"> ${esc(regName(c))}</label>`).join('')}</div></div>
       <div class="oprow" style="flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">
-        <b style="font-size:13px">가격대 (매매 호가)</b>
+        <b style="font-size:13px">가격대 (매매${S.fill.sr.on ? ' · 실거래로 채운 값 포함' : ' 호가'})</b>
         <input type="number" id="opBxLo" min="0" step="0.5" placeholder="최소" style="width:62px" value="${bx.lo}">억 이상 ~
         <input type="number" id="opBxHi" min="0" step="0.5" placeholder="최대" style="width:62px" value="${bx.hi}">억 미만
-        <label style="font-size:12.5px"><input type="checkbox" id="opBxNone" ${bx.none ? 'checked' : ''}> 호가 없는 카드도 넣기</label></div>
+        <label style="font-size:12.5px"><input type="checkbox" id="opBxNone" ${bx.none ? 'checked' : ''}> 가격 없는 카드도 넣기</label></div>
       <div class="oprow chips opbxpre" style="flex-wrap:wrap;gap:4px;margin-top:4px" id="opBxPre">${PRE.map(([t, lo, hi]) => `<button type="button" class="chip" data-lo="${lo}" data-hi="${hi}">${t}</button>`).join('')}</div>
       <div class="hint" id="opBxCnt" style="margin:6px 0 2px"></div>
       <button class="primary" id="opBxVis"></button>
@@ -796,9 +851,30 @@ const OnePan = (() => {
     const $i = (id) => document.getElementById(id);
     const read = () => {
       const lo = $i('opBxLo').value.trim(), hi = $i('opBxHi').value.trim();
-      return { lo: lo === '' ? '' : +lo, hi: hi === '' ? '' : +hi, none: $i('opBxNone').checked };
+      return { lo: lo === '' ? '' : +lo, hi: hi === '' ? '' : +hi, none: $i('opBxNone').checked, regs: [...regSel] };
     };
+    const drawReg = () => {
+      document.querySelectorAll('#opBxReg input[data-reg]').forEach(x => { x.checked = !regSel.size || regSel.has(x.dataset.reg); });
+      $i('opBxRegN').textContent = regSel.size ? `${regSel.size}곳 / ${regAll.length}곳` : `전체 ${regAll.length}곳`;
+    };
+    $i('opBxReg').onchange = (e) => {
+      const c = e.target.dataset.reg; if (!c) return;
+      if (!regSel.size) regAll.forEach(x => regSel.add(x));
+      if (e.target.checked) regSel.add(c); else regSel.delete(c);
+      if (!regSel.size) { regSel.add(c); U.toast('지역을 하나 이상 골라 주세요.'); }
+      if (regSel.size === regAll.length) regSel.clear();
+      drawReg(); upd();
+    };
+    m.querySelector('.modalbox').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-rq]'); if (!b) return;
+      const q = b.dataset.rq; regSel.clear();
+      if (q === '11' || q === '41') regAll.filter(c => c.startsWith(q)).forEach(c => regSel.add(c));
+      else if (q === 'view') { const v = new Set(vis0.map(c => c.it.code)); regAll.filter(c => v.has(c)).forEach(c => regSel.add(c)); }
+      if (regSel.size === regAll.length) regSel.clear();
+      drawReg(); upd();
+    });
     const pass = (r) => (c) => {
+      if (regSel.size && !regSel.has(c.it.code)) return false;
       if (c.s == null) return r.none;
       const e = c.s / 10000;
       return (r.lo === '' || e >= r.lo) && (r.hi === '' || e < r.hi);
@@ -809,12 +885,12 @@ const OnePan = (() => {
       const r = read(), f = pass(r), vis = vis0.filter(f), all = all0.filter(f), ranged = r.lo !== '' || r.hi !== '';
       cur = { r, vis, all };
       $i('opBxCnt').innerHTML = ranged || !r.none
-        ? `조건: ${ranged ? `<b>${r.lo === '' ? '' : r.lo + '억 이상'}${r.lo !== '' && r.hi !== '' ? ' ~ ' : ''}${r.hi === '' ? '' : r.hi + '억 미만'}</b>` : '<b>모든 가격</b>'}${r.none ? ' · 호가 없는 카드 포함' : ' · 호가 없는 카드 빼고'}`
-        : '조건: <b>모든 가격</b> · 호가 없는 카드 포함';
+        ? `조건: ${ranged ? `<b>${r.lo === '' ? '' : r.lo + '억 이상'}${r.lo !== '' && r.hi !== '' ? ' ~ ' : ''}${r.hi === '' ? '' : r.hi + '억 미만'}</b>` : '<b>모든 가격</b>'}${r.none ? ' · 가격 없는 카드 포함' : ' · 가격 없는 카드 빼고'}`
+        : '조건: <b>모든 가격</b> · 가격 없는 카드 포함';
       if (r.lo !== '' && r.hi !== '' && r.lo >= r.hi) $i('opBxCnt').innerHTML += ' — <span style="color:#ef4444">최소가 최대보다 작아야 해요</span>';
       $i('opBxVis').textContent = `지금 화면에 보이는 카드만 (${vis.length}장)`;
       $i('opBxVis').disabled = !vis.length;
-      $i('opBxAll').textContent = `필터 없이 전체 (${all0.length}장 중 ${all.length}장)`;
+      $i('opBxAll').textContent = `화면 필터 없이 (${all0.length}장 중 ${all.length}장)`;
       const same = vis0.length === all0.length;
       $i('opBxAll').disabled = same || !all.length;
       $i('opBxWhy').textContent = same ? '아래 버튼이 꺼진 이유: 지금은 화면 필터(평형·세대수·연식·전용)로 숨긴 카드가 없어서, "보이는 카드만"과 "전체"가 같은 파일이에요. 위 버튼으로 받으면 돼요.'
@@ -827,19 +903,39 @@ const OnePan = (() => {
     const go = (list, isAll) => {
       const r = cur.r; S.opts.bx = r; saveOpts();
       if (r.lo !== '' && r.hi !== '' && r.lo >= r.hi) return U.toast('가격대의 최소가 최대보다 작아야 해요.');
-      m.hidden = true; writeBoardXls(list, isAll, tagOf(r), r);
+      m.hidden = true;
+      const rt = regSel.size ? (regSel.size <= 2 ? [...regSel].map(c => regName(c).replace(/\s+/g, '')).join('+') : `${regSel.size}개지역`) : '';
+      writeBoardXls(list, isAll, [rt, tagOf(r)].filter(Boolean).join('_'), r);
     };
     $i('opBxVis').onclick = () => go(cur.vis, false);
     $i('opBxAll').onclick = () => go(cur.all, true);
-    upd();
+    drawReg(); upd();
+  }
+  /** 색 칠하는 엑셀 도구 (lib/xlsx-style.min.js · 한판 엑셀 받을 때만 한 번 불러옴). 못 불러오면 색 없이 기본 도구로 */
+  let _xsP = null;
+  function needXS() {
+    if (window.XLSXS) return Promise.resolve(window.XLSXS);
+    if (!_xsP) _xsP = new Promise((res, rej) => {
+      const keep = window.XLSX, sc = document.createElement('script'); sc.src = 'lib/xlsx-style.min.js';
+      sc.onload = () => { window.XLSXS = window.XLSX; if (keep) window.XLSX = keep; res(window.XLSXS); };
+      sc.onerror = () => { _xsP = null; if (keep) window.XLSX = keep; rej(new Error('색 엑셀 도구를 못 불러왔어요')); };
+      document.head.appendChild(sc);
+    });
+    return _xsP;
   }
   async function writeBoardXls(list, isAll, ptag, pr) {
-    try { await needXLSX(); } catch (e) { return U.toast(e.message); }
+    let X = null;
+    try { X = await needXS(); } catch (e) { console.warn('[onepan] 색 엑셀', e); }
+    if (!X) { try { await needXLSX(); X = XLSX; } catch (e) { return U.toast(e.message); } }
+    const RED = 'EF4444', ORA = 'F59E0B';
+    const paint = (ws, r, c, rgb, bold) => { const a = X.utils.encode_cell({ r, c }); if (!ws[a]) return; ws[a].s = { ...(ws[a].s || {}), font: { color: { rgb }, ...(bold ? { bold: true } : {}) } }; };
     const bs = bands(), cols0 = columns();
     const sgg = (c) => String((S.regMap.get(c) || [])[2] || c);
     const inv = S.opts.axis === 'inv';
     const bi = (c) => bandIdx(bs, c.v);
-    const bandLab = (c) => { const r = rowOf(bs, c); return r === 'none' ? '호가 없음' : r === 'nor' ? '전세 호가 없음' : bs[r].label; };
+    const bandLab = (c) => { const r = rowOf(bs, c); return r === 'none' ? '가격 없음' : r === 'nor' ? '전세 호가 없음' : bs[r].label; };
+    const sr = (c) => C.srcOf(c);
+    const fillCol = (c) => (c.sR || c.rR ? RED : c.rAlt ? ORA : null);       // 판 칸 글자색: 실거래가 하나라도 있으면 빨강, 지난 호가만 있으면 주황
     const used = [...new Set(list.map(c => c.it.code))];
     let cols = cols0.filter(c => used.includes(c)).concat(used.filter(c => !cols0.includes(c)));
     if ((S.opts.empty || (S.opts.colOnly || []).length) && !isAll && !S.opts.trk) cols = cols0.filter(F.regOk);
@@ -853,10 +949,11 @@ const OnePan = (() => {
     const lsOk = (c) => c.q && c.q.ls != null && (c.s == null || c.q.ls < c.s);
     const cellText = (c) => {
       const q = c.q || {};
-      const rr = c.rr != null ? `${eok(c.rr)}${c.rAlt ? `(${q.rAltYm % 100}월)` : ''}` : '';
-      let t = inv && c.inv != null ? `${c.it.nm} ${c.g}㎡ 투자금 ${eok(c.inv)}${c.rAlt ? '*' : ''} (매매 ${eok(c.s)} / 전세 ${rr} · ${c.rate}%)`
-        : `${c.it.nm} ${c.g}㎡ ${c.s != null ? eok(c.s) : '호가 없음'}${q.sk ? ' 세낀' : ''}`;
-      if (!inv && S.opts.rent && rr) t += ` / 전세 ${rr}`;
+      const rr = c.rr != null ? `${eok(c.rr)}${q.r != null ? (c.sR ? '(호가)' : '') : c.rAlt ? `(${q.rAltYm % 100}월 호가)` : c.rR ? `(실거래 ${dShort(c.rR.d)})` : ''}` : '';
+      const ss = c.s != null ? `${eok(c.s)}${c.sR ? `(실거래 ${dShort(c.sR.d)})` : ''}` : c.sNo ? '최근거래 없음' : '호가 없음';
+      let t = inv && c.inv != null ? `${c.it.nm} ${c.g}㎡ 투자금 ${eok(c.inv)}${c.rAlt || c.rR || c.sR ? '*' : ''} (매매 ${ss} / 전세 ${rr} · ${c.rate}%)`
+        : `${c.it.nm} ${c.g}㎡ ${ss}${q.sk ? ' 세낀' : ''}`;
+      if (!inv && S.opts.rent) t += rr ? ` / 전세 ${rr}` : c.s != null ? ' / 전세 없음' : '';
       if (S.opts.ls !== false && lsOk(c)) t += ` (세낀 최저 ${eok(q.ls)})`;
       const nt = c.note || {};
       if (S.opts.show.star && nt.star) t = '★ ' + t;
@@ -868,7 +965,7 @@ const OnePan = (() => {
     const W = cols.length + 1;
     // 시트 ① 한판: 억대 칸마다 카드 수만큼 줄을 써요 (한 칸에 카드 한 장)
     const prTxt = pr && (pr.lo !== '' || pr.hi !== '') ? ` · 가격대 ${pr.lo === '' ? '' : pr.lo + '억 이상'}${pr.lo !== '' && pr.hi !== '' ? ' ~ ' : ''}${pr.hi === '' ? '' : pr.hi + '억 미만'}` : '';
-    const title = `한판정리 · ${ymd}${S.opts.vm ? ` · ${ymLabel(S.opts.vm)} 기록` : ''} · ${isAll ? '전체' : '보이는 카드'} ${list.length}장${prTxt} · 세로 기준: ${inv ? '투자금(매매−전세)' : S.opts.trk ? '시세트래킹 매매 호가' : '네이버 매매 호가'} · 금액은 억 원${list.some(c => c.rAlt) ? ' · * = 지난 달 전세로 계산' : ''}`;
+    const title = `한판정리 · ${ymd}${S.opts.vm ? ` · ${ymLabel(S.opts.vm)} 기록` : ''} · ${isAll ? '전체' : '보이는 카드'} ${list.length}장${prTxt} · 세로 기준: ${inv ? '투자금(매매−전세)' : S.opts.trk ? '시세트래킹 매매 호가' : '네이버 매매 호가'} · 금액은 억 원${list.some(c => c.rAlt) ? ' · 주황 = 지난 달 전세 호가' : ''}${list.some(c => c.sR || c.rR) ? ' · 빨강 = 국토부 실거래(괄호 안 날짜)' : ''}`;
     const A = [[title, ...Array(W - 1).fill('')], [inv ? '투자금' : '억대', ...cols.map(sgg)]];
     const merges = [{ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(0, W - 1) } }];
     const idxs = list.map(bi).filter(i => i >= 0);
@@ -876,38 +973,52 @@ const OnePan = (() => {
     const blocks = [];
     for (let i = top; i <= bot; i++) blocks.push({ lab: bs[i].label, pick: (c) => bi(c) === i });
     if (inv) blocks.push({ lab: '전세 호가 없음', pick: (c) => rowOf(bs, c) === 'nor', opt: 1 });
-    blocks.push({ lab: '호가 없음', pick: (c) => rowOf(bs, c) === 'none', opt: 1 });
+    blocks.push({ lab: '가격 없음', pick: (c) => rowOf(bs, c) === 'none', opt: 1 });
+    const colorA = [];                                                     // [행, 열, 색]
     for (const b of blocks) {
       const per = cols.map(code => sorted.filter(c => c.it.code === code && b.pick(c)));
       const n = Math.max(1, ...per.map(a => a.length));
       if (b.opt && per.every(a => !a.length)) continue;
       const r0 = A.length;
-      for (let k = 0; k < n; k++) A.push([k ? '' : b.lab, ...per.map(a => (a[k] ? cellText(a[k]) : ''))]);
+      for (let k = 0; k < n; k++) {
+        A.push([k ? '' : b.lab, ...per.map(a => (a[k] ? cellText(a[k]) : ''))]);
+        per.forEach((a, j) => { const c = a[k]; const fc = c && fillCol(c); if (fc) colorA.push([r0 + k, j + 1, fc]); });
+      }
       if (n > 1) merges.push({ s: { r: r0, c: 0 }, e: { r: r0 + n - 1, c: 0 } });
     }
-    const ws1 = XLSX.utils.aoa_to_sheet(A);
+    const ws1 = X.utils.aoa_to_sheet(A);
+    colorA.forEach(([r, c, rgb]) => paint(ws1, r, c, rgb));
+    paint(ws1, 0, 0, '000000', true);
     ws1['!merges'] = merges;
     ws1['!cols'] = [{ wch: 11 }, ...cols.map((_, j) => ({ wch: Math.min(48, Math.max(12, ...A.slice(1).map(r => String(r[j + 1] || '').length * 1.6))) }))];
     // 시트 ② 목록: 카드 한 장 = 한 줄 (금액은 만원 숫자)
-    const head = ['지역', '단지명', '동', '종류', '연식', '세대수', '전용㎡', '매매(만원)', '매매 개수', '전세(만원)', '전세 개수', '투자금(만원)', '전세가율(%)', '투자금 계산 방법', '세낀', '세낀 최저(만원)', '세낀 입주', inv ? '투자금 칸' : '억대 칸',
+    const head = ['지역', '단지명', '동', '종류', '연식', '세대수', '전용㎡', '매매(만원)', '매매 출처', '매매 개수', '전세(만원)', '전세 출처', '전세 개수', '투자금(만원)', '전세가율(%)', '투자금 계산 방법', '세낀', '세낀 최저(만원)', '세낀 입주', inv ? '투자금 칸' : '억대 칸',
       '기록 달', inv ? '비교 달 투자금(만원)' : '비교 달 매매(만원)', '변동(만원)', '비교', '비교 달', '매물 증감(%)', '최근 실거래(만원)', '실거래일', '실거래 대비 호가(%)', '별표', '태그', '메모', '수집일', '네이버번호'];
     const B = [head, ...sorted.map(c => {
       const it = c.it, q = c.q || {}, pv = q.prev || {};
-      const rl = Real.of(it, c.g), nt = c.note || {};
-      const how = c.inv == null ? (c.s == null ? '' : '계산 불가 (전세 없음)') : c.rAlt ? `${ymLabel(q.rAltYm)} 전세 사용` : '이번 달';
+      const rl = c.sR ? null : Real.of(it, c.g), nt = c.note || {};
+      const how = c.inv == null ? (c.s == null ? '' : '계산 불가 (전세 없음)') : [c.sR ? '매매 실거래' : '', c.rAlt ? `${ymLabel(q.rAltYm)} 전세 호가` : c.rR ? '전세 실거래' : ''].filter(Boolean).join(' · ') || '이번 달 호가';
       return [sgg(it.code), it.nm, it.dn || '', KIND[it.kind] || (it.trk ? '' : '아파트'), it.yr || '', it.hh || '', c.g,
-        c.s ?? '', q.sn ?? '', c.rr ?? '', q.r != null ? (q.rn ?? '') : '', c.inv ?? '', c.rate ?? '', how, q.sk ? '세낀' : '', lsOk(c) ? q.ls : '', lsOk(c) ? (q.lsd || '') : '', bandLab(c),
+        c.s ?? '', sr(c).sTxt, c.sR ? '' : (q.sn ?? ''), c.rr ?? '', sr(c).rTxt, q.r != null ? (q.rn ?? '') : '', c.inv ?? '', c.rate ?? '', how, q.sk ? '세낀' : '', lsOk(c) ? q.ls : '', lsOk(c) ? (q.lsd || '') : '', bandLab(c),
         q.ym ? ymLabel(q.ym) : '', c.cmp && c.cmp.pv != null ? c.cmp.pv : '', c.cmp && c.cmp.d != null ? c.cmp.d : '', cmpTxt(c), pv.at ? String(pv.at).slice(0, 16) : '',
         c.surge ?? '', rl ? rl.price : '', rl ? String(rl.d).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3') : '', rl && c.s != null ? Math.round((c.s / rl.price - 1) * 1000) / 10 : '', nt.star ? '★' : '', (nt.tags || []).join(', '), nt.memo || '', it.trk ? (q.atText || '') : (q.at ? String(q.at).slice(0, 16) : ''), it.trk ? '' : (it.n ?? '')];
     })];
-    const ws2 = XLSX.utils.aoa_to_sheet(B);
+    const ws2 = X.utils.aoa_to_sheet(B);
+    const iS = head.indexOf('매매(만원)'), iSs = iS + 1, iR = head.indexOf('전세(만원)'), iRs = iR + 1;
+    sorted.forEach((c, k) => {
+      const r = k + 1;
+      if (c.sR) { paint(ws2, r, iS, RED); paint(ws2, r, iSs, RED); }
+      const rc = c.rR || (c.sR && c.rr != null) ? RED : c.rAlt ? ORA : null;
+      if (rc) { paint(ws2, r, iR, rc); paint(ws2, r, iRs, rc); }
+    });
+    head.forEach((_, i) => paint(ws2, 0, i, '000000', true));
     ws2['!cols'] = head.map((h, i) => ({ wch: Math.min(30, Math.max(String(h).length * 2 + 1, ...B.slice(1, 300).map(r => String(r[i] ?? '').length * 1.4)) + 1) }));
-    ws2['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, B.length - 1), c: head.length - 1 } }) };
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws1, '한판');
-    XLSX.utils.book_append_sheet(wb, ws2, '목록');
+    ws2['!autofilter'] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, B.length - 1), c: head.length - 1 } }) };
+    const wb = X.utils.book_new();
+    X.utils.book_append_sheet(wb, ws1, '한판');
+    X.utils.book_append_sheet(wb, ws2, '목록');
     const tag = `${S.opts.trk ? '시세트래킹_' : ''}${inv ? '투자금기준_' : ''}${S.opts.vm ? S.opts.vm + '기록_' : ''}${isAll ? '전체_' : ''}${ptag ? ptag + '_' : ''}`;
-    XLSX.writeFile(wb, `한판정리_${tag}${ymd.replace(/-/g, '')}.xlsx`);
+    X.writeFile(wb, `한판정리_${tag}${ymd.replace(/-/g, '')}.xlsx`);
     U.toast(`한판 엑셀을 받았어요 (${list.length}장 · 시트 한판 · 목록)`);
   }
 
@@ -1164,10 +1275,12 @@ const OnePan = (() => {
       <div class="oprow"><label>폭 <input type="number" id="opIw" min="0.5" step="0.5" style="width:70px" value="${S.opts.ib.w || 1}"> 억</label>
         <label>범위 <input type="number" id="opIlo" min="0.5" step="0.5" style="width:64px" value="${S.opts.ib.lo ?? 1}"> ~ <input type="number" id="opIhi" min="1" step="1" style="width:64px" value="${S.opts.ib.hi ?? 10}"> 억</label></div>
       <p class="hint" style="margin:4px 0 0" id="opIprev"></p>
-      <h4 style="margin:14px 0 4px">전세 호가가 없을 때 (투자금·전세가율 계산)</h4>
-      <div class="oprow" style="flex-direction:column;align-items:flex-start;gap:4px">
-        <label><input type="radio" name="opRfb" value="m3" ${S.opts.rfb !== 'none' ? 'checked' : ''}> 최근 3개월 안의 전세 호가로 계산 (카드에 * 표시)</label>
-        <label><input type="radio" name="opRfb" value="none" ${S.opts.rfb === 'none' ? 'checked' : ''}> 계산하지 않고 "전세 호가 없음" 줄로</label></div>
+      <h4 style="margin:14px 0 4px">빈 값 채우기 <span class="hint" style="font-weight:400">(판 위 🔴 빈 값 채우기 ▾ 와 같아요 · 실거래 켜기/끄기는 기기마다 따로)</span></h4>
+      <div class="oprow" style="flex-direction:column;align-items:flex-start;gap:6px">
+        <label><input type="checkbox" id="opSFsr" ${S.fill.sr.on ? 'checked' : ''}> 매매 호가가 없으면 최근 매매 실거래 (빨강) <select id="opSFsrP">${C.FILL_PER.map(n => `<option value="${n}" ${+S.fill.sr.per === n ? 'selected' : ''}>최근 ${n % 12 ? n + '개월' : n / 12 + '년'}</option>`).join('')}</select></label>
+        <label>전세 호가가 없으면 지난 전세 호가 (주황) <select id="opSRfb">${[['m3', '최근 3개월'], ['m6', '최근 6개월'], ['m12', '최근 1년'], ['none', '안 씀']].map(([v, t]) => `<option value="${v}" ${S.opts.rfb === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label><input type="checkbox" id="opSFrr" ${S.fill.rr.on ? 'checked' : ''}> 그래도 없으면 최근 전세 실거래 (빨강) <select id="opSFrrP">${C.FILL_PER.map(n => `<option value="${n}" ${+S.fill.rr.per === n ? 'selected' : ''}>최근 ${n % 12 ? n + '개월' : n / 12 + '년'}</option>`).join('')}</select></label>
+        <span class="hint">전세가 끝까지 없으면 투자금 기준 판에서는 "전세 호가 없음" 줄로 가요.</span></div>
       <h4 style="margin:14px 0 4px">카드 크기</h4>
       <div class="presets" id="opSz">${[['s', '작게'], ['m', '보통'], ['l', '크게']].map(([k, n]) => `<button type="button" data-sz="${k}" class="${(S.opts.size || 'm') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <div class="oprow" style="margin-top:14px"><button class="primary" id="opSetOk">저장</button><button data-close>취소</button></div></div>`;
@@ -1222,8 +1335,9 @@ const OnePan = (() => {
       if (band.cuts === null && band.hi <= band.lo) return U.toast('범위의 끝이 시작보다 커야 해요.');
       const ib = readIb(); if (ib.hi <= ib.lo) return U.toast('투자금 칸 범위의 끝이 시작보다 커야 해요.');
       S.opts.order = ord.slice(); S.opts.band = band; S.opts.size = size; S.opts.ib = ib;
-      S.opts.rfb = (m.querySelector('input[name="opRfb"]:checked') || {}).value || 'm3';
-      saveOpts(); m.hidden = true; render(); U.toast('설정을 저장했어요.');
+      S.opts.rfb = $('opSRfb').value || 'm3';
+      S.fill.sr = { on: $('opSFsr').checked, per: +$('opSFsrP').value || 12 }; S.fill.rr = { on: $('opSFrr').checked, per: +$('opSFrrP').value || 12 }; C.saveFill();
+      saveOpts(); m.hidden = true; syncFilters(); render(); U.toast('설정을 저장했어요.');
     };
   }
 
@@ -1260,30 +1374,8 @@ const OnePan = (() => {
     document.getElementById('opCH').onclick = () => { S.opts.colHide = [...new Set([...(S.opts.colHide || []), code])]; S.opts.colOnly = (S.opts.colOnly || []).filter(c => c !== code); S.opts.fFold = false; saveOpts(); m.hidden = true; render(); };
     document.getElementById('opCFA').onclick = () => { S.opts.colFold = (S.opts.colFold || []).length ? [] : columns().filter(c => c !== code); saveOpts(); m.hidden = true; render(); };
   }
-  /** 실거래 대비 호가: 국토부 최근 매매 실거래 (직거래 제외 · 최근 2년) — 지역마다 한 번 불러와 기억 */
-  const Real = (() => {
-    const byCode = new Map(), busy = new Set();
-    let pending = null;
-    function of(it, g) { const m = byCode.get(it.code); return m && it.key ? m.get(`${it.key}#${g}`) || null : null; }
-    async function load() {
-      if (typeof Data === 'undefined' || !Data.loadYears) return;
-      const codes = [...new Set((S.opts.trk && typeof Tracking !== 'undefined' ? Tracking.all() : Object.values(S.items)).map(it => it.code))].filter(c => c && !byCode.has(c) && !busy.has(c));
-      if (!codes.length) return;
-      const y = new Date().getFullYear();
-      U.toast(`실거래 자료를 불러오는 중… (${codes.length}개 지역)`);
-      for (const code of codes) {
-        busy.add(code);
-        try {
-          const data = await Data.loadYears(code, y - 1, y), mm = new Map();
-          Data.eachTrade(data.sale || {}, null, (key, t) => { if (t.direct) return; const k = `${key}#${t.g}`, o = mm.get(k); if (!o || t.d > o.d) mm.set(k, t); });
-          byCode.set(code, mm);
-        } catch (e) { console.warn('[onepan] 실거래', code, e); byCode.set(code, new Map()); }
-        busy.delete(code);
-        clearTimeout(pending); pending = setTimeout(() => { if (S.opts.show.real) render(); }, 300);
-      }
-    }
-    return { of, load };
-  })();
+  /** 실거래 (매매·전세) — js/onepan-core.js 의 OnePanCore.Real (휴대폰과 같이 씀) */
+  const Real = C.Real, dShort = C.dShort, dFull = C.dFull;
 
   /* ── 🖼 한판 이미지 저장 (표 전체를 그림으로 — 직접 그려요) ── */
   function imgDlg() {
@@ -1324,8 +1416,11 @@ const OnePan = (() => {
       const q = c.q || {}, nt = c.note || {}, sh = S.opts.show || {}, L = [];
       L.push({ t: `${sh.star && nt.star ? '★ ' : ''}${c.it.nm}${c.it.yr ? `  ’${String(c.it.yr).slice(2)}` : ''}${c.it.hh ? ` · ${(+c.it.hh).toLocaleString()}세대` : ''}`, b: 1 });
       const ch = S.opts.cmp && c.cmp && (c.cmp.kind === 'up' || c.cmp.kind === 'dn') ? ` ${c.cmp.kind === 'up' ? '▲' : '▼'}${eokD(c.cmp.d).replace(/^[+−]/, '')}` : '';
-      if (inv && c.inv != null) { L.push({ t: `${c.g}㎡ · 투자금 ${eok(c.inv)}${c.rAlt ? '*' : ''} · ${c.rate}%${ch}`, b: 1, k: c.cmp && c.cmp.kind }); L.push({ t: `매매 ${eok(c.s)} · 전세 ${eok(c.rr)}${c.rAlt ? `(${q.rAltYm % 100}월)` : ''}`, s: 1 }); }
-      else L.push({ t: `${c.g}㎡ · ${c.s != null ? `매매 ${eok(c.s)}${q.sk ? ' 세낀' : ''}` : '호가 없음'}${S.opts.rent && c.rr != null ? ` · 전세 ${eok(c.rr)}${c.rAlt ? `(${q.rAltYm % 100}월)` : ''}` : ''}${ch}`, k: c.cmp && c.cmp.kind });
+      const sT = c.sR ? `매매 ${eok(c.s)}(${dShort(c.sR.d)})` : `매매 ${eok(c.s)}${q.sk ? ' 세낀' : ''}`;
+      const rT = c.rr == null ? '' : `${eok(c.rr)}${q.r != null ? (c.sR ? '(호가)' : '') : c.rAlt ? `(${q.rAltYm % 100}월 호가)` : c.rR ? `(${dShort(c.rR.d)})` : ''}`;
+      const fc = c.sR || c.rR ? 'red' : c.rAlt ? 'ora' : '';
+      if (inv && c.inv != null) { L.push({ t: `${c.g}㎡ · 투자금 ${eok(c.inv)}${c.rAlt || c.rR || c.sR ? '*' : ''} · ${c.rate}%${ch}`, b: 1, k: c.cmp && c.cmp.kind, fc: c.sR ? 'red' : '' }); L.push({ t: `${sT} · 전세 ${rT}`, s: 1, fc }); }
+      else L.push({ t: `${c.g}㎡ · ${c.s != null ? sT : c.sNo ? '최근거래 없음' : '호가 없음'}${S.opts.rent ? (rT ? ` · 전세 ${rT}` : c.s != null ? ' · 전세 없음' : '') : ''}${ch}`, k: c.cmp && c.cmp.kind, fc: c.sR ? 'red' : fc });
       if (S.opts.ls !== false && q.ls != null && (c.s == null || q.ls < c.s)) L.push({ t: `세낀 최저 ${eok(q.ls)}`, s: 1, o: 1 });
       if (sh.surge && c.surge != null) L.push({ t: `매물 ${c.surge > 0 ? '+' : ''}${c.surge}%`, s: 1 });
       if (sh.tag && (nt.tags || []).length) L.push({ t: nt.tags.map(t => '#' + t).join(' '), s: 1, o: 1 });
@@ -1336,7 +1431,7 @@ const OnePan = (() => {
     const cardH = (c) => linesOf(c).length * LH + PAD * 2;
     const rowH = rowKeys.map(k => Math.max(30, ...cols.map(code => (cellOf.get(`${code}|${k}`) || []).reduce((a, c) => a + cardH(c) + GAP, 8))));
     const TH = withTitle ? 40 : 0, HH = 30, width = W0 + cols.length * CW;
-    const labOf = (k) => (k === 'none' ? '호가 없음' : k === 'nor' ? '전세 호가 없음' : bs[k].label);
+    const labOf = (k) => (k === 'none' ? '가격 없음' : k === 'nor' ? '전세 호가 없음' : bs[k].label);
     // 높이가 너무 크면 여러 장으로
     const MAXH = Math.floor(15000 / scale), pages = []; let cur = [], h = TH + HH;
     rowKeys.forEach((k, i) => { if (cur.length && h + rowH[i] > MAXH) { pages.push(cur); cur = []; h = TH + HH; } cur.push(i); h += rowH[i]; });
@@ -1367,7 +1462,7 @@ const OnePan = (() => {
             x.fillStyle = COL.card; x.fillRect(cx, cy, CW - 8, ch);
             x.fillStyle = S.opts.show.rateBar && c.rate != null ? `rgba(48,164,108,${Math.min(1, Math.max(.15, (c.rate - 40) / 40)).toFixed(2)})` : c.s == null ? COL.sub : COL.acc; x.fillRect(cx, cy, 3, ch);
             x.textAlign = 'left';
-            L.forEach((l, li) => { x.font = font(l.s ? 10.5 : 11.5, l.b); x.fillStyle = l.o ? '#d97706' : l.s ? COL.sub : COL.text; x.fillText(fit(x, l.t, CW - 20), cx + 9, cy + PAD + LH * li + LH / 2); });
+            L.forEach((l, li) => { x.font = font(l.s ? 10.5 : 11.5, l.b); x.fillStyle = l.fc === 'red' ? '#ef4444' : l.fc === 'ora' ? '#f59e0b' : l.o ? '#d97706' : l.s ? COL.sub : COL.text; x.fillText(fit(x, l.t, CW - 20), cx + 9, cy + PAD + LH * li + LH / 2); });
             cy += ch + GAP;
           }
         });
@@ -1578,7 +1673,6 @@ const OnePan = (() => {
       try { S.regMap = await Kit.regions(); } catch (e) { console.warn('[onepan] 지역 목록', e); }
       shell();
     }
-    if (S.opts.show && S.opts.show.real) Real.load();
     render();
   }
   /** 다른 기기·백업에서 값이 바뀌었을 때 */

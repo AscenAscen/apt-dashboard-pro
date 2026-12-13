@@ -4,6 +4,7 @@
    · 할 수 있는 것: 보기 · 필터(평형·세대수·연식·기준 달·트래킹 단지로 보기) · 단지 넣기·평형 넣고 빼기·단지 빼기 ·
      별표·태그·메모 · ② 수집 결과 올리기(미리보기 → 복구 지점 → 올리기)
    · PC 에서만: ① 수집용 엑셀 받기 · 한판 엑셀/이미지 · 달별 기록 지우기 · 지역 순서·억대 칸 설정
+   · 2026.12 빈 값 채우기: 매매 호가 없으면 실거래(빨강·날짜) · 전세는 지난 호가(주황) → 실거래(빨강) — 필터 창에서 켜고 끔 (기기마다 따로)
    · 계산은 모두 js/onepan-core.js (PC 한판정리 탭과 같은 규칙 · 같은 저장 apt.onepan.v1 / apt.onepanOpts.v1)
    ───────────────────────────────────────────────────────── */
 (() => {
@@ -24,6 +25,7 @@
 
   /* ── 판 계산 (PC render 와 같은 순서: 카드 → 비교 → 칸) ── */
   function board() {
+    if (C.Real.on()) C.Real.load((o => (o.trk && typeof Tracking !== 'undefined' ? Tracking.all() : Object.values(S.items)).map(it => it.code))(S.opts), () => draw());
     const bs = C.bands(), got = C.cards();
     const list = got.list; list.forEach(c => { c.cmp = C.cmpOf(c, bs); });
     const byCode = new Map();
@@ -42,15 +44,19 @@
   function cardHtml(c) {
     const it = c.it, q = c.q || {}, nt = c.note || {}, inv = S.opts.axis === 'inv';
     const yy = it.yr ? `'${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}` : '';
-    const r = q.r != null ? eok(q.r) : c.rAlt ? `${eok(q.rAlt)}<span class="m-sub">(${q.rAltYm % 100}월)</span>` : '';
+    const RED = 'color:#ef4444', ORA = 'color:#f59e0b', red = !!c.sR;
+    const r = q.r != null ? (red ? `<span style="${RED}">${eok(q.r)}(호가)</span>` : eok(q.r))
+      : c.rAlt ? `<span style="${red ? RED : ORA}">${eok(q.rAlt)}(${q.rAltYm % 100}월 호가)</span>`
+      : c.rR ? `<span style="${RED}">${eok(c.rR.price)}(${C.dShort(c.rR.d)})</span>` : (c.s != null ? '<span class="m-sub">없음</span>' : '');
     let ch = '';
     if (c.cmp) {
       const k = c.cmp.kind;
       ch = k === 'up' ? `<span class="m-up">▲${eok(Math.abs(c.cmp.d)).replace('억', '')}</span>` : k === 'dn' ? `<span class="m-down">▼${eok(Math.abs(c.cmp.d)).replace('억', '')}</span>`
         : k === 'same' ? '<span class="m-sub">그대로</span>' : k === 'new' ? '<span class="m-gold">새 호가</span>' : k === 'gone' ? '<span class="m-sub">호가 사라짐</span>' : '';
     }
-    const main = inv ? (c.inv != null ? eok(c.inv) : '-') : (c.s != null ? eok(c.s) : '<span class="m-sub">호가 없음</span>');
-    const sub = inv ? `매매 ${eok(c.s)} · 전세 ${r || '-'}${c.rate != null ? ` · ${c.rate}%` : ''}` : `${c.g}㎡${r ? ` · 전세 ${r}` : ''}${q.sk ? ' · <span class="m-gold">세낀</span>' : ''}`;
+    const main = inv ? (c.inv != null ? `<span${red ? ` style="${RED}"` : ''}>${eok(c.inv)}</span>` : '-')
+      : (c.sR ? `<span style="${RED}">${eok(c.s)}</span><span style="display:block;font-size:11px;${RED}">실거래 ${C.dShort(c.sR.d)}</span>` : c.s != null ? eok(c.s) : `<span class="m-sub">${c.sNo ? '최근거래 없음' : '호가 없음'}</span>`);
+    const sub = inv ? `매매 ${c.sR ? `<span style="${RED}">${eok(c.s)}(${C.dShort(c.sR.d)})</span>` : eok(c.s)} · 전세 ${r || '-'}${c.rate != null ? ` · ${c.rate}%` : ''}` : `${c.g}㎡${r ? ` · 전세 ${r}` : ''}${q.sk ? ' · <span class="m-gold">세낀</span>' : ''}`;
     const tags = (nt.tags || []).map(t => `<span class="op-tag">#${esc(t)}</span>`).join('');
     return `<button type="button" class="op-card${c.s == null ? ' noq' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}">
       <span class="m-grow" style="min-width:0"><span class="op-nm">${nt.star ? '<span class="m-gold">★</span> ' : ''}${esc(it.nm)} <span class="m-sub">${[yy, hh].filter(Boolean).join(' · ')}</span></span>
@@ -76,7 +82,7 @@
       const rows = new Map(); cs.forEach(c => { const k = C.rowOf(B.bs, c); const a = rows.get(k) || []; a.push(c); rows.set(k, a); });
       const sec = (label, arr, extra) => `<div class="op-band${extra || ''}"><span>${esc(label)}</span><span class="m-sub">${arr.length}</span></div>${arr.map(cardHtml).join('')}`;
       body = B.bs.map((b, i) => (rows.get(i) ? sec(b.label, rows.get(i)) : '')).join('') +
-        (rows.get('nor') ? sec('전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec('호가 없음', rows.get('none'), ' none') : '');
+        (rows.get('nor') ? sec('전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec('가격 없음', rows.get('none'), ' none') : '');
     }
     const nCards = N ? B.byCode.get(code).length : 0;
     root.innerHTML = `<div class="m-top"><h1>한판정리</h1><span class="m-row" style="gap:6px"><button class="m-chip${fN ? ' on' : ''}" data-filter>필터${fN ? ' ' + fN : ''}</button><button class="m-chip" data-more aria-label="더 보기">···</button></span></div>
@@ -119,6 +125,11 @@
         <p class="m-label" style="margin-top:12px">세로 칸 기준</p>${`<div class="seg">${[['sale', '매매 호가'], ['inv', '투자금']].map(([v, t]) => `<button data-fax="${v}" class="${o.axis === v ? 'on' : ''}">${t}</button>`).join('')}</div>`}
         <p class="m-label" style="margin-top:12px">칸 안 정렬</p><select class="m-input" data-fsort>${Object.entries(C.SORTS).map(([k, v]) => `<option value="${k}"${k === o.sort ? ' selected' : ''}>${v[0]}</option>`).join('')}</select>
         <p class="m-label" style="margin-top:12px">표시만 골라 보기</p><div class="m-chips" style="flex-wrap:wrap"><button class="m-chip${f2.star ? ' on' : ''}" data-fstar>★ 별표만</button>${tags.map(t => `<button class="m-chip${f2.tag === t ? ' on' : ''}" data-ftag="${esc(t)}">#${esc(t)}</button>`).join('')}</div>
+        <p class="m-label" style="margin-top:12px">빈 값 채우기 <span class="m-sub">(이 기기만)</span></p>
+        <label class="m-row"><input type="checkbox" data-fon="sr"${S.fill.sr.on ? ' checked' : ''}> <span class="m-grow">매매 호가 없으면 <b style="color:#ef4444">실거래</b></span><select class="m-input" style="width:auto" data-fper="sr">${C.FILL_PER.map(n => `<option value="${n}"${+S.fill.sr.per === n ? ' selected' : ''}>${n % 12 ? n + '개월' : n / 12 + '년'}</option>`).join('')}</select></label>
+        <label class="m-row" style="margin-top:6px"><span class="m-grow">전세 호가 없으면 <b style="color:#f59e0b">지난 호가</b></span><select class="m-input" style="width:auto" data-frfb>${[['m3', '3개월'], ['m6', '6개월'], ['m12', '1년'], ['none', '안 씀']].map(([v, t]) => `<option value="${v}"${o.rfb === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="m-row" style="margin-top:6px"><input type="checkbox" data-fon="rr"${S.fill.rr.on ? ' checked' : ''}> <span class="m-grow">그래도 없으면 전세 <b style="color:#ef4444">실거래</b></span><select class="m-input" style="width:auto" data-fper="rr">${C.FILL_PER.map(n => `<option value="${n}"${+S.fill.rr.per === n ? ' selected' : ''}>${n % 12 ? n + '개월' : n / 12 + '년'}</option>`).join('')}</select></label>
+        <p class="m-note" style="margin-top:4px">빨강 = 국토부 실거래(날짜) · 주황 = 지난 호가. 매매가 실거래면 전세도 빨강. 저장은 안 하고 보기만 바뀌어요.</p>
         <button class="m-btn block" style="margin-top:16px" data-freset>필터 모두 풀기</button>`;
     };
     drawF();
@@ -137,6 +148,9 @@
       if (t.hasAttribute('data-fna')) { o.f.hhNa = t.checked; return save(); }
       if (t.hasAttribute('data-fvm')) { o.vm = +t.value || 0; return save(); }
       if (t.hasAttribute('data-fsort')) { o.sort = t.value; return save(); }
+      if (t.dataset.fon) { S.fill[t.dataset.fon].on = t.checked; C.saveFill(); return save(); }
+      if (t.dataset.fper) { S.fill[t.dataset.fper].per = +t.value || 12; C.saveFill(); return save(); }
+      if (t.hasAttribute('data-frfb')) { o.rfb = t.value; return save(); }
     });
   }
 
