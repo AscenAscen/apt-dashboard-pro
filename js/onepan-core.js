@@ -279,8 +279,10 @@ const OnePanCore = (() => {
      지역마다 필요한 해만 한 번 불러와 기억해요. 평형은 전용㎡(내림)로 맞추고, 없으면 ±1㎡까지 같은 평형으로 봐요.
      단지는 네이버 단지 ↔ 실거래 단지 연결(it.key = 동|지번|단지명)로 찾아요 — 연결이 없으면 못 찾음 */
   const Real = (() => {
-    const byCode = new Map(), busy = new Map();       // code → { from, sale: Map(key#g → [거래, 최근부터]), rent }
-    let tm = null;
+    // 2026.12 가볍게: 지역 전체를 정리해 두지 않고, 받은 자료(단지 이름으로 바로 찾을 수 있음)에서
+    //   판에 있는 단지·평형의 거래만 필요할 때 꺼내 기억해 둠 (memo). 자료 자체는 Data 가 이미 기억하고 있어 복사하지 않음
+    const byCode = new Map(), busy = new Map();       // code → { from, data: { sale: {연도: 자료}, rent }, memo: Map }
+    let toasted = false;
     const ymOfD = (d) => Math.floor(d / 100);
     /** 지금 설정에 필요한 가장 이른 해 */
     function needFrom() {
@@ -291,36 +293,48 @@ const OnePanCore = (() => {
       return back ? Math.floor(ymAdd(base, -back) / 100) : 0;
     }
     const on = () => needFrom() > 0;
-    /** 아직 안 불러온 지역을 불러오고, 끝나면 cb() (여러 번 불러도 한 번씩만) */
+    const fresh = (c, from) => byCode.has(c) && byCode.get(c).from <= from;
+    /** 아직 안 불러온 지역을 4곳씩 동시에 받고, 다 받으면 cb() 한 번 (오래 걸리면 1초에 한 번까지만 중간 그리기) */
     async function load(codes, cb) {
       const from = needFrom(); if (!from || typeof Data === 'undefined' || !Data.loadYears) return;
       const y = new Date().getFullYear();
-      const todo = [...new Set(codes)].filter(c => c && !busy.has(c) && !(byCode.has(c) && byCode.get(c).from <= from));
+      const todo = [...new Set(codes)].filter(c => c && !busy.has(c) && !fresh(c, from));
       if (!todo.length) return;
-      if (typeof U !== 'undefined' && U.toast) U.toast(`실거래 자료를 불러오는 중… (${todo.length}개 지역)`);
-      for (const code of todo) {
-        if (busy.has(code) || (byCode.has(code) && byCode.get(code).from <= from)) continue;   // 그사이 다른 호출이 불러옴
-        const job = (async () => {
-          const box = { from, sale: new Map(), rent: new Map() };
-          try {
-            const data = await Data.loadYears(code, from, y);
-            for (const kind of ['sale', 'rent']) {
-              const mm = box[kind];
-              Data.eachTrade(data[kind] || {}, null, (key, t) => { if (t.direct) return; const k = `${key}#${t.g}`; let a = mm.get(k); if (!a) mm.set(k, a = []); a.push({ d: t.d, price: t.price, floor: t.floor }); });
-              for (const a of mm.values()) a.sort((x, z) => z.d - x.d);
-            }
-          } catch (e) { console.warn('[onepan] 실거래', code, e); }
-          byCode.set(code, box);
-        })();
-        busy.set(code, job);
-        await job; busy.delete(code);
-        clearTimeout(tm); tm = setTimeout(() => { if (cb) cb(); }, 250);
-      }
+      if (!toasted && typeof U !== 'undefined' && U.toast) { toasted = true; U.toast(`실거래 자료를 불러오는 중… (${todo.length}개 지역)`); }
+      let last = Date.now(), i = 0;
+      const one = async (code) => {
+        if (busy.has(code) || fresh(code, from)) return;                    // 그사이 다른 호출이 불러옴
+        const job = Data.loadYears(code, from, y)
+          .then(data => { byCode.set(code, { from, data, memo: new Map() }); })
+          .catch(e => { console.warn('[onepan] 실거래', code, e); byCode.set(code, { from, data: { sale: {}, rent: {} }, memo: new Map() }); });
+        busy.set(code, job); await job; busy.delete(code);
+        if (cb && Date.now() - last > 1000) { last = Date.now(); cb(); }      // 오래 걸리면 중간에 한 번씩만
+      };
+      const worker = async () => { while (i < todo.length) await one(todo[i++]); };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      if (cb) cb();                                                          // 다 받은 뒤 한 번
     }
     const ready = (code) => byCode.has(code);
+    /** 한 단지·평형의 거래 (최근부터). 직거래 빼고, 전용㎡(내림)가 같은 것 */
+    function scan(box, kind, key, g) {
+      const out = [], ym = box.data[kind] || {};
+      for (const y in ym) {
+        const ar = (ym[y] || {})[key]; if (!ar) continue;
+        for (const ak in ar) {
+          if (ak.endsWith('d') || Math.floor(parseFloat(ak)) !== g) continue;
+          const f = ar[ak], yy = +y * 10000;
+          for (let i = 0; i < f.length; i += 3) out.push({ d: yy + f[i], price: f[i + 2], floor: f[i + 1] });
+        }
+      }
+      return out.length ? out.sort((x, z) => z.d - x.d) : null;
+    }
+    /** 같은 평형이 없으면 ±1㎡ 까지 */
     function listOf(it, g, kind) {
-      const m = byCode.get(it.code); if (!m || !it.key) return null;
-      const mp = m[kind]; return mp.get(`${it.key}#${g}`) || mp.get(`${it.key}#${g - 1}`) || mp.get(`${it.key}#${g + 1}`) || null;
+      const box = byCode.get(it.code); if (!box || !it.key) return null;
+      const mk = `${kind}|${it.key}|${g}`;
+      if (box.memo.has(mk)) return box.memo.get(mk);
+      const a = scan(box, kind, it.key, g) || scan(box, kind, it.key, g - 1) || scan(box, kind, it.key, g + 1);
+      box.memo.set(mk, a); return a;
     }
     /** base 달까지, per 개월 안의 가장 최근 거래 (없으면 null) */
     function latest(it, g, kind, base, per) {
