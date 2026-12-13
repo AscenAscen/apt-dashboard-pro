@@ -8,7 +8,8 @@
            조사 이름·메모·완료 표시는 PC 에서 적은 것을 보여 줌 · 단지를 누르면 단지 상세
    · 알림: 텔레그램 실거래 알림 상태와 최근 보낸 알림 (Google 로그인 · 보기 전용, 단지 등록은 PC)
    설정
-   · 화면 밝기 (어둡게 · 밝게 · 기기 설정 따라) · 색 (그린 · 블루) · 하단 메뉴 (순서·숨기기) · 홈 카드
+   · 화면 밝기 (어둡게 · 밝게 · 기기 설정 따라) · 색 (그린 · 블루) · 하단 메뉴 (가운데 3칸 고르기) · 홈 카드
+   · 찾아보기에는 하단 메뉴에 없는 메뉴만 나옵니다 (예: 기록을 하단에서 빼면 여기에 '기록'이 생김)
    · 동기화 · 백업 · PC 화면
    저장: apt.m.ui (밝기·색·하단 메뉴) · apt.m.sup (공급에서 고른 지역) — 이 기기
    ───────────────────────────────────────────────────────── */
@@ -177,29 +178,39 @@
     body.onclick = (e) => { if (e.target.closest('[data-pc]')) M.toPc('alerts'); };
   }
 
-  /* ═════════ 하단 메뉴 설정 ═════════ */
+  /* 하단 메뉴·더보기에서 여는 창 (m-shell.js 의 M.acts) */
+  M.acts.supply = () => openSupply();
+  M.acts.survey = () => openSurvey();
+  M.acts.alerts = () => ((typeof Access === 'undefined' || Access.isOwner()) ? openAlerts() : null);   // 🔔 알림은 주인만 (js/access.js)
+
+  /* ═════════ 하단 메뉴 설정 (가운데 3칸 고르기 · 홈·더보기 고정) ═════════ */
   function openNav() {
     const body = M.sheet('<div id="nvBox"></div>');
-    const get = () => { const n = M.ui().nav || {}; const order = (Array.isArray(n.order) ? n.order.filter(k => M.MID.includes(k)) : []).concat(M.MID).filter((k, i, a) => a.indexOf(k) === i); return { order, off: Array.isArray(n.off) ? n.off.filter(k => M.MID.includes(k)) : [] }; };
-    const put = (n) => { M.setUi({ nav: n }); M.buildNav(); if (M.cur() === 'more') M.show('more', true); else { const c = M.cur(); document.querySelectorAll('#mNav button').forEach(b => b.classList.toggle('on', b.dataset.go === c)); } };      // 더보기의 '숨긴 메뉴' 칸도 바로 바뀜
-    const sc = (id) => M.SCREENS.find(s => s.id === id);
+    const after = () => { if (M.cur() === 'more') M.show('more', true); else M.markNav(); };      // 더보기 › 찾아보기 목록도 바로 바뀜
     const draw = () => {
-      const n = get();
-      const row = (s, fixed, i) => `<div class="nv-row${!fixed && n.off.includes(s.id) ? ' off' : ''}"><span class="ic">${I[s.ic]}</span><span class="nm">${esc(s.name)}</span>
-        ${fixed ? '<span class="m-sub">고정</span>' : `<button class="m-chip${n.off.includes(s.id) ? '' : ' on'}" data-tg="${s.id}">${n.off.includes(s.id) ? '숨김' : '보임'}</button>
-        <button class="m-icon" style="width:36px;height:36px" data-up="${i}"${i ? '' : ' disabled'} aria-label="위로">▲</button><button class="m-icon" style="width:36px;height:36px" data-dn="${i}"${i < n.order.length - 1 ? '' : ' disabled'} aria-label="아래로">▼</button>`}</div>`;
-      $('#nvBox', body).innerHTML = `<div class="cx-head"><div><div class="cx-name">하단 메뉴</div><div class="m-sub">순서를 바꾸거나 숨겨요 · 숨긴 화면은 더보기에서 열 수 있어요</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
-        <div style="margin-top:8px">${row(M.SCREENS[0], true)}${n.order.map((id, i) => row(sc(id), false, i)).join('')}${row(M.SCREENS[M.SCREENS.length - 1], true)}</div>
-        <button class="m-btn block" style="margin-top:12px" data-reset>처음 상태로</button>`;
+      const s = M.navSlots(), P = M.pool();
+      const opts = (cur) => P.map(p => `<option value="${p.id}"${p.id === cur ? ' selected' : ''}>${esc(p.full)}</option>`).join('');
+      const fixed = (sc) => `<div class="nv-row"><span class="ic">${I[sc.ic]}</span><span class="nm">${esc(sc.name)}</span><span class="m-sub">고정</span></div>`;
+      $('#nvBox', body).innerHTML = `<div class="cx-head"><div><div class="cx-name">하단 메뉴</div><div class="m-sub">가운데 3칸에 넣을 메뉴를 골라요</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        <div style="margin-top:8px">${fixed(M.SCREENS[0])}
+          ${s.map((id, i) => { const p = M.poolItem(id); return `<div class="nv-row"><span class="ic">${I[p.ic]}</span><span class="nm">${i + 1}번째 칸</span>
+            <select class="m-input" data-slot="${i}" style="width:auto;min-width:150px;max-width:58%" aria-label="${i + 1}번째 칸 메뉴">${opts(id)}</select></div>`; }).join('')}
+          ${fixed(M.SCREENS[M.SCREENS.length - 1])}</div>
+        <p class="m-note" style="margin:10px 0 0">· 이미 다른 칸에 있는 메뉴를 고르면 두 칸이 자리를 바꿔요.<br>· 하단에서 뺀 메뉴는 더보기 › 찾아보기에 나와요.<br>· 이 휴대폰에만 저장돼요 (PC와 따로).</p>
+        <button class="m-btn block" style="margin-top:12px" data-reset>기본값으로 (한판 · 지도 · 검색)</button>`;
     };
     draw();
+    body.addEventListener('change', (e) => {
+      const sel = e.target.closest('[data-slot]'); if (!sel) return;
+      const i = +sel.dataset.slot, id = sel.value, s = M.navSlots(), j = s.indexOf(id);
+      if (j === i) return;
+      if (j >= 0) { s[j] = s[i]; toast('두 칸의 자리를 서로 바꿨어요.'); }
+      s[i] = id;
+      M.setNavSlots(s); after(); draw();
+    });
     body.addEventListener('click', (e) => {
-      const t = e.target, n = get(); let b;
-      if ((b = t.closest('[data-tg]'))) { const id = b.dataset.tg; n.off = n.off.includes(id) ? n.off.filter(x => x !== id) : [...n.off, id]; }
-      else if ((b = t.closest('[data-up]')) || (b = t.closest('[data-dn]'))) { const i = +(b.dataset.up ?? b.dataset.dn), j = b.dataset.up != null ? i - 1 : i + 1; if (j < 0 || j >= n.order.length) return; [n.order[i], n.order[j]] = [n.order[j], n.order[i]]; }
-      else if (t.closest('[data-reset]')) { n.order = M.MID.slice(); n.off = []; }
-      else return;
-      put(n); draw();
+      if (!e.target.closest('[data-reset]')) return;
+      M.setNavSlots(M.DEF_SLOTS.slice()); after(); draw(); toast('기본값(한판 · 지도 · 검색)으로 돌렸어요.');
     });
   }
 
@@ -208,20 +219,16 @@
   M.register('more', {
     mount(el) {
       const u = M.ui(), a = u.accent || 'green', th = u.theme || 'dark';
-      const hidden = ((u.nav && u.nav.off) || []).filter(k => M.MID.includes(k)).map(k => M.SCREENS.find(s => s.id === k));
+      const onNav = new Set(M.navSlots()), browse = M.pool().filter(p => !onNav.has(p.id));      // 하단 메뉴에 없는 것만 (하단에 넣으면 여기서 빠짐)
       el.innerHTML = `<div class="m-top"><h1>더보기</h1><span data-syncpill>${''}</span></div><div class="m-pad">
-        ${hidden.length ? `<div class="mo-gt">숨긴 메뉴</div><div class="mo-grp">${hidden.map(s => item('go:' + s.id, I[s.ic], esc(s.name), '')).join('')}</div>` : ''}
         <div class="mo-gt">찾아보기</div><div class="mo-grp">
-          ${item('search', I.search, '단지 검색 · 실거래', '')}
-          ${item('supply', I.chart, '공급', '연도별 입주 물량 · 입주 예정')}
-          ${item('survey', I.doc, '전수조사 기록', '지역 × 달별 호가')}
-          ${(typeof Access === 'undefined' || Access.isOwner()) ? item('alerts', I.bell, '알림', '텔레그램 실거래 알림') : ''}</div>
+          ${browse.map(p => item('go:' + p.id, I[p.ic], esc(p.full), esc(p.sub || ''))).join('') || '<p class="m-note" style="padding:12px 14px;margin:0">모든 메뉴가 하단에 있어요.</p>'}</div>
         <div class="mo-gt">설정</div><div class="mo-grp">
           <div class="mo-it" style="cursor:default"><span class="mo-ic">${I.gear}</span><span class="m-grow">화면 밝기</span>
             <div class="seg mo-seg">${[['dark', '어둡게'], ['light', '밝게'], ['auto', '자동']].map(([k, n]) => `<button data-thm="${k}" class="${th === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
           <div class="mo-it" style="cursor:default"><span class="mo-ic">${I.gear}</span><span class="m-grow">색</span>
             <div class="seg mo-seg">${[['green', '그린'], ['blue', '블루']].map(([k, n]) => `<button data-acc="${k}" class="${a === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
-          ${item('nav', I.menu, '하단 메뉴', '순서 · 숨기기')}
+          ${item('nav', I.menu, '하단 메뉴', '가운데 3칸 고르기')}
           ${item('home', I.home, '홈 카드', '켜고 끄기 · 순서')}
           <button class="mo-it" data-act="sync"><span class="mo-ic">${I.cloud}</span><span class="m-grow">동기화 · 백업</span><span data-syncpill="in"></span></button></div>
         <div class="mo-gt">PC에서만 쓰는 기능</div><div class="mo-grp" style="padding:12px 14px">
@@ -237,7 +244,7 @@
         if (t.closest('[data-topc]')) { if (confirm('PC 화면으로 바꿀까요?\n다시 휴대폰 화면을 쓰려면 주소를 …/m.html 로 열면 돼요.')) M.toPc('', true); return; }
         const b = t.closest('[data-act]'); if (!b) return;
         const act = b.dataset.act;
-        if (act.startsWith('go:')) return M.go(act.slice(3));
+        if (act.startsWith('go:')) return M.openItem(act.slice(3));
         if (act === 'search') return M.openSearch();
         if (act === 'supply') return openSupply();
         if (act === 'survey') return openSurvey();

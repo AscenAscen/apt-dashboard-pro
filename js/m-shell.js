@@ -1,6 +1,6 @@
 /* ─────────────────────────────────────────────────────────
    m-shell.js — 휴대폰 새 화면(m.html)의 틀 (2026.12 · M0 바탕)
-   · 하단 메뉴 5칸(홈·한판·지도·기록·더보기)과 화면 바꾸기(주소 #/home …)
+   · 하단 메뉴 5칸(홈 · 가운데 3칸 직접 고르기 · 더보기 — 기본: 한판·지도·검색)과 화면 바꾸기(주소 #/home …)
    · 아래에서 올라오는 창(M.sheet) · 단지 검색(M.openSearch) · 단지 상세 창(M.openComplex)
    · 동기화 상태 표시와 Google 로그인 창, 색(그린·블루) 설정, PC 화면으로 가기
    · 기록·동기화·안전 보관은 PC 와 같은 파일(js/m-core.js 로 묶음: tracking·autosync·safety …)을 그대로 씁니다.
@@ -65,17 +65,60 @@ const M = (() => {
   if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', () => { if ((ui().theme || 'dark') === 'auto') applyAccent(); });
 
   /* ── 하단 메뉴 · 화면 바꾸기 ── */
-  /** 하단 메뉴에 보일 화면 (설정 › 하단 메뉴에서 순서·숨기기. 홈은 맨 앞, 더보기는 맨 뒤 고정) */
-  const MID = ['onepan', 'map', 'record'];
-  function navList() {
-    const n = ui().nav || {}, off = new Set(Array.isArray(n.off) ? n.off : []);
-    const order = (Array.isArray(n.order) ? n.order.filter(k => MID.includes(k)) : []).concat(MID).filter((k, i, a) => a.indexOf(k) === i);
-    return [SCREENS[0], ...order.filter(k => !off.has(k)).map(k => SCREENS.find(x => x.id === k)), SCREENS[SCREENS.length - 1]];
+  /** 하단 메뉴 5칸 = [홈] + 가운데 3칸(직접 고르기) + [더보기]. 홈·더보기는 고정 (2026.12.13)
+      가운데 칸에 넣을 수 있는 것 (POOL): 화면(한판·지도·기록) 또는 창으로 열리는 것(검색·랜드마크·공급·전수조사·알림)
+      고른 값은 apt.m.ui 의 nav.slots (이 기기에만). 하단에 없는 것은 더보기 › 찾아보기에 자동으로 나옴 */
+  const MID = ['onepan', 'map', 'record'];        // 화면으로 된 것 (예전 이름 · 호환용)
+  const NI = {
+    search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+    flag: svg('<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>'),
+    chart: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+    doc: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
+    bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'),
+  };
+  Object.assign(I, { nSearch: NI.search, nFlag: NI.flag, nChart: NI.chart, nDoc: NI.doc, nBell: NI.bell });
+  const POOL = [
+    { id: 'onepan', name: '한판', full: '한판정리', ic: 'grid', sub: '급지 × 억대 판' },
+    { id: 'map', name: '지도', full: '지도', ic: 'pin', sub: '단지 지도 · 임장 모드' },
+    { id: 'record', name: '기록', full: '기록', ic: 'pen', sub: '호가 적기 · 트래킹 · 1등뽑기' },
+    { id: 'search', name: '검색', full: '단지 검색 · 실거래', ic: 'nSearch', act: true, sub: '' },
+    { id: 'land', name: '랜드마크', full: '랜드마크', ic: 'nFlag', act: true, sub: '랜드마크 호가 적기' },
+    { id: 'supply', name: '공급', full: '공급', ic: 'nChart', act: true, sub: '연도별 입주 물량 · 입주 예정' },
+    { id: 'survey', name: '전수조사', full: '전수조사 기록', ic: 'nDoc', act: true, sub: '지역 × 달별 호가' },
+    { id: 'alerts', name: '알림', full: '알림', ic: 'nBell', act: true, owner: true, sub: '텔레그램 실거래 알림' },
+  ];
+  const DEF_SLOTS = ['onepan', 'map', 'search'];
+  /** 창으로 열리는 메뉴 (공급·전수조사·알림은 m-more.js 가 채움) */
+  const acts = {
+    search: () => openSearch(),
+    land: () => { Store.set('apt.m.rec', Object.assign({}, Store.get('apt.m.rec', null) || {}, { tab: 'land' })); go('record'); },
+  };
+  const poolOk = (p) => !p.owner || typeof Access === 'undefined' || Access.isOwner();
+  const pool = () => POOL.filter(poolOk);
+  const poolItem = (id) => POOL.find(p => p.id === id);
+  /** 가운데 3칸 (잘못된 값·겹친 값은 걸러 내고 모자라면 기본값으로 채움) */
+  function navSlots() {
+    const ok = pool().map(p => p.id), n = ui().nav || {};
+    const s = Array.isArray(n.slots) ? n.slots.filter((k, i, a) => ok.includes(k) && a.indexOf(k) === i) : [];
+    for (const k of DEF_SLOTS.concat(ok)) { if (s.length >= 3) break; if (!s.includes(k)) s.push(k); }
+    return s.slice(0, 3);
   }
+  function setNavSlots(s) { setUi({ nav: { slots: s.slice(0, 3) } }); buildNav(); }
+  const navList = () => [SCREENS[0], ...navSlots().map(poolItem), SCREENS[SCREENS.length - 1]];
+  function runAct(id) { const f = acts[id]; if (f) { try { f(); } catch (e) { console.error(e); toast('열지 못했어요: ' + (e.message || e)); } } else toast('이 메뉴는 아직 준비 중이에요.'); }
+  /** 하단 메뉴·더보기 어디서 눌러도 같은 동작: 화면이면 바꾸고, 창이면 엶 */
+  function openItem(id) { const p = poolItem(id); if (p && p.act) runAct(id); else go(id); }
   function buildNav() {
     const nav = $('#mNav');
-    nav.innerHTML = navList().map(s => `<button type="button" data-go="${s.id}" aria-label="${s.name}">${I[s.ic]}<span>${s.name}</span></button>`).join('');
-    nav.onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); };
+    nav.innerHTML = navList().map(s => `<button type="button" ${s.act ? 'data-act' : 'data-go'}="${s.id}" aria-label="${esc(s.full || s.name)}">${I[s.ic]}<span style="white-space:nowrap">${s.name}</span></button>`).join('');
+    nav.onclick = (e) => { const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go); const a = e.target.closest('[data-act]'); if (a) runAct(a.dataset.act); };
+    markNav();
+  }
+  /** 지금 화면 칸에 불 켜기. 하단에 없는 화면(예: 기록을 뺐을 때)은 [더보기]에 불이 들어옴 */
+  function markNav() {
+    const nav = $('#mNav'); if (!nav) return;
+    nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', !!cur && b.dataset.go === cur));
+    if (cur && cur !== 'more' && !nav.querySelector('.on')) { const mb = nav.querySelector('[data-go="more"]'); if (mb) mb.classList.add('on'); }
   }
   function go(id) { if (location.hash !== '#/' + id) location.hash = '#/' + id; else show(id); }
   function show(id, keepScroll) {
@@ -88,8 +131,7 @@ const M = (() => {
     const host = document.createElement('div'); v.appendChild(host);        // 화면마다 새 칸 (전 화면의 누르기 처리가 남지 않게)
     try { (screens[s.id] || soon(s)).mount(host); } catch (e) { console.error(e); v.innerHTML = `<div class="m-card m-soon"><b>화면을 그리지 못했어요</b><span class="m-sub">${esc(e.message || e)}</span></div>`; }
     v.scrollTop = top;
-    $('#mNav').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.go === s.id));
-    if (!$('#mNav').querySelector('.on') && s.id !== 'more') { const mb = $('#mNav').querySelector('[data-go="more"]'); if (mb) mb.classList.add('on'); }      // 하단 메뉴에서 숨긴 화면은 [더보기]에 불이 들어옴
+    markNav();
   }
   const route = () => { const m = location.hash.match(/^#\/(\w+)/); show(m ? m[1] : 'home'); };
   /** 다른 곳에서 기록이 바뀌었을 때 지금 화면을 다시 그림 (입력 중이거나 창이 열려 있으면 미룸) */
@@ -410,5 +452,5 @@ const M = (() => {
   }
   boot().catch((e) => { console.error(e); const b = $('#mBoot'); if (b) b.innerHTML = `<p style="padding:20px;color:#f88">시작하지 못했어요: ${esc(e.message || e)}<br><a href="index.html?pc=t">PC 화면으로 열기</a></p>`; });
 
-  return { paintPills, go, show, register, ui, setUi, applyAccent, buildNav, SCREENS, MID, refresh, sheet, close, openSearch, openComplex, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking, chartSvg, typing, cur: () => cur, stackOpen: () => stack.length > 0 };
+  return { paintPills, go, show, register, ui, setUi, applyAccent, buildNav, markNav, SCREENS, MID, POOL, DEF_SLOTS, pool, poolItem, navSlots, setNavSlots, acts, runAct, openItem, refresh, sheet, close, openSearch, openComplex, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking, chartSvg, typing, cur: () => cur, stackOpen: () => stack.length > 0 };
 })();

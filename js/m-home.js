@@ -339,30 +339,75 @@
     };
   }
 
-  /* ═════ 랜드마크 시세 (PC [랜드마크] 탭과 같은 저장소 apt.land.v1) ═════ */
+  /* ═════ 랜드마크 시세 (PC [랜드마크] 탭과 같은 저장소 apt.land.v1) ═════
+     · 위 칩으로 지역(전체·서울·경기·인천·광역시·기타)을 골라 그 지역 랜드마크만 봄 (고른 지역은 이 기기에 기억)
+     · 줄마다 내 호가 + 최근 실거래(매매·전세 각 1건, 거래일). 매매는 직거래 빼고, 최근 5년 중 가장 높으면 "신고가"
+     · 실거래는 보이는 줄만 읽고 6시간 동안 이 기기에 기억(apt.m.landTr) → 휴대폰이 느려지지 않게 */
+  const LTKEY = 'apt.m.landTr', LT_TTL = 6 * 3600e3;
+  const LREG = [['all', '전체'], ['seoul', '서울'], ['gg', '경기'], ['ic', '인천'], ['metro', '광역시'], ['etc', '기타']];
+  const regOfCode = (c) => { const p = String(c || '').slice(0, 2); return p === '11' ? 'seoul' : p === '41' ? 'gg' : p === '28' ? 'ic' : ['26', '27', '29', '30', '31'].includes(p) ? 'metro' : 'etc'; };
+  let hLand = [], landN = 6, lBusy = false; const lTried = new Set(), lNone = new Set();      // lNone: 거래가 없던 단지 (인터넷이 끊겨 비었을 수도 있어 저장하지 않고, 앱을 다시 열면 또 읽음)
+  async function landLoad(list) {
+    if (lBusy || !list.length) return; lBusy = true; draw();
+    const cache = lsGet(LTKEY, {}), y = new Date().getFullYear();
+    try {
+      for (const x of list) {
+        lTried.add(x.id);
+        try {
+          const tr = await Data.complexTrades(x.p.code, x.p.key, x.p.g, y - 5, y);
+          const sale = tr.sale.filter(t => !t.direct), rent = tr.rent;
+          const ls = sale[sale.length - 1] || null, lr = rent[rent.length - 1] || null;
+          const prevMax = sale.slice(0, -1).reduce((m, t) => Math.max(m, t.price), 0);
+          if (!ls && !lr) { lNone.add(x.id); delete cache[x.id]; continue; }
+          lNone.delete(x.id);
+          cache[x.id] = { t: Date.now(), s: ls ? [ls.d, ls.price] : null, r: lr ? [lr.d, lr.price] : null, hi: !!(ls && prevMax && ls.price > prevMax) ? 1 : 0 };
+        } catch (e) { /* 이 단지는 건너뜀 */ }
+      }
+      const keep = Store.get('apt.land.v1', {}) || {};
+      Object.keys(cache).forEach(k => { if (!keep[k]) delete cache[k]; });       // 랜드마크에서 뺀 단지는 정리
+      lsPut(LTKEY, cache);
+    } finally { lBusy = false; }
+    draw();
+  }
   function cLand() {
     const map = Store.get('apt.land.v1', {}) || {}, ids = Object.keys(map), G = CONFIG.GRADES || [], ym = M.thisYm();
     const goBtn = mini('data-goland', '랜드마크 호가 적기', true);
     if (!ids.length) return { body: `<p class="m-sub">랜드마크(대장 단지)를 PC [랜드마크] 탭에서 고르고 등급을 매기면, 여기서 대표 시세와 변화를 한눈에 봐요.</p><div class="m-chips" style="margin-top:8px">${mini('data-pcland', 'PC 랜드마크 탭')}</div>` };
+    const cache = lsGet(LTKEY, {}), now = Date.now();
     const rank = (k) => { const i = G.findIndex(g => g.k === k); return i < 0 ? 99 : i; };
     const gOf = (k) => G.find(g => g.k === k) || { name: k || '-', color: '#888' };
+    const priceOf = (x) => (x.q && x.q.s != null ? x.q.s : cache[x.id] && cache[x.id].s ? cache[x.id].s[1] : 0);      // 호가가 없으면 실거래로 줄 세움
     const L = ids.map(id => { const p = Kit.parseId(id), l = map[id], q = Kit.quote(l); return { id, p, l, q, chg: q && q.p && q.s != null && q.p.s != null ? q.s - q.p.s : null }; })
-      .sort((a, b) => rank(a.l.grade) - rank(b.l.grade) || (b.q ? b.q.s || 0 : 0) - (a.q ? a.q.s || 0 : 0));
+      .sort((a, b) => rank(a.l.grade) - rank(b.l.grade) || priceOf(b) - priceOf(a));
     const done = L.filter(x => x.l.quotes && x.l.quotes[ym] && x.l.quotes[ym].s != null).length;
-    const cnt = G.map(g => [g, L.filter(x => x.l.grade === g.k).length]).filter(x => x[1]);
-    const ups = L.filter(x => x.chg > 0).length, dns = L.filter(x => x.chg < 0).length;
-    hLand = L.slice(0, 6);
+    const rc = new Map(); L.forEach(x => { const r = regOfCode(x.p.code); rc.set(r, (rc.get(r) || 0) + 1); });
+    let reg = Store.get('apt.m.landReg', 'all') || 'all'; if (reg !== 'all' && !rc.get(reg)) reg = 'all';
+    const F = reg === 'all' ? L : L.filter(x => regOfCode(x.p.code) === reg);
+    const cnt = G.map(g => [g, F.filter(x => x.l.grade === g.k).length]).filter(x => x[1]);
+    const ups = F.filter(x => x.chg > 0).length, dns = F.filter(x => x.chg < 0).length;
+    hLand = F.slice(0, landN);
+    const stale = hLand.filter(x => !lTried.has(x.id) && (!cache[x.id] || now - cache[x.id].t > LT_TTL));
+    if (stale.length && !lBusy) setTimeout(() => landLoad(stale), 300);
+    const regChips = LREG.filter(([k]) => k === 'all' || rc.get(k)).map(([k, n]) => `<button type="button" class="m-chip${k === reg ? ' on' : ''}" data-lreg="${k}" style="white-space:nowrap">${n} ${k === 'all' ? L.length : rc.get(k)}</button>`).join('');
+    const trLine = (kind, v, hi) => (v ? `<span class="m-sub" style="display:block;white-space:nowrap">${kind} <b style="color:var(--text)">${eok(v[1])}</b> ${md(v[0])}${hi ? ' <span class="m-up" style="font-size:11px">신고가</span>' : ''}</span>` : '');
+    const right = (x) => {
+      const c = cache[x.id] || (lNone.has(x.id) ? {} : null), hq = x.q && x.q.s != null;
+      const hoga = hq ? `<span style="display:block"><span class="m-sub">호가</span> <b style="font-size:15px">${eok(x.q.s)}</b>${x.chg ? ` <span style="font-size:12px;color:${x.chg > 0 ? 'var(--up)' : 'var(--down)'}">${x.chg > 0 ? '▲' : '▼'}${+(Math.abs(x.chg) / 10000).toFixed(2)}억</span>` : ''}</span>` : '';
+      const tr = c ? (c.s || c.r ? trLine('매매', c.s, c.hi) + trLine('전세', c.r) : '<span class="m-sub" style="display:block">최근 5년 거래 없음</span>')
+        : `<span class="m-sub" style="display:block">${lBusy ? '실거래 읽는 중…' : '실거래 아직 안 읽음'}</span>`;
+      return hoga + tr;
+    };
     return {
-      right: `<span class="m-sub">${M.thisYm() % 100}월 입력 ${done}/${L.length}</span>`,
-      body: `<div class="m-chips" style="margin:4px 0 6px">${cnt.map(([g, n]) => `<span class="m-chip" title="${esc(g.name)}" style="cursor:default;white-space:nowrap;border-color:${esc(g.color)};color:${esc(g.color)}">${esc(g.k)} ${n}곳</span>`).join('')}<span class="m-sub" style="align-self:center;white-space:nowrap">지난 기록보다 ▲${ups} ▼${dns}</span></div>
+      right: `<span class="m-sub">${ym % 100}월 입력 ${done}/${L.length}</span>`,
+      body: `${rc.size > 1 ? `<div class="m-chips" style="margin:4px 0 6px;flex-wrap:nowrap;overflow-x:auto">${regChips}</div>` : ''}
+        <div class="m-chips" style="margin:4px 0 6px">${cnt.map(([g, n]) => `<span class="m-chip" title="${esc(g.name)}" style="cursor:default;white-space:nowrap;border-color:${esc(g.color)};color:${esc(g.color)}">${esc(g.k)} ${n}곳</span>`).join('')}<span class="m-sub" style="align-self:center;white-space:nowrap">지난 기록보다 ▲${ups} ▼${dns}</span></div>
         <div class="m-list">${hLand.map((x, i) => `<button class="m-li" data-hland="${i}"><span class="m-grow"><span style="display:block;font-size:14px"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${esc(gOf(x.l.grade).color)};margin-right:6px"></i>${esc(x.l.name || x.p.name)} <span class="m-sub">${x.p.g}㎡</span></span>
             <span class="m-sub">${esc(x.p.dong || '')}${x.q ? ` · ${ymTxt(x.q.ym)} 기록` : ''}</span></span>
-            <span style="text-align:right"><b style="font-size:15px">${x.q && x.q.s != null ? eok(x.q.s) : '<span class="m-sub">호가 없음</span>'}</b>${x.chg ? `<span class="m-sub" style="display:block;color:${x.chg > 0 ? 'var(--up)' : 'var(--down)'}">${x.chg > 0 ? '▲' : '▼'}${+(Math.abs(x.chg) / 10000).toFixed(2)}억</span>` : ''}</span></button>`).join('')}</div>
-        ${L.length > 6 ? `<p class="m-sub" style="margin:6px 0 0">외 ${L.length - 6}곳</p>` : ''}
-        <div class="m-chips" style="margin-top:8px">${goBtn}</div>`,
+            <span style="text-align:right;flex:none">${right(x)}</span></button>`).join('') || '<p class="m-empty">이 지역 랜드마크가 없어요.</p>'}</div>
+        ${F.length > hLand.length ? `<div class="m-row" style="margin-top:6px"><span class="m-sub m-grow">외 ${F.length - hLand.length}곳</span>${mini('data-lmore', `${Math.min(10, F.length - hLand.length)}곳 더 보기`)}</div>` : ''}
+        <div class="m-chips" style="margin-top:8px">${goBtn}${mini('data-lref', lBusy ? '읽는 중…' : '실거래 새로고침')}</div>`,
     };
   }
-  let hLand = [];
 
   /* ═════ 백업·동기화 상태 ═════ */
   let bkSeq = 0, bkBusy = false;
@@ -694,6 +739,9 @@
     if ((b = q('[data-go]'))) return M.go(b.dataset.go);
     if (q('[data-goland]')) { Store.set('apt.m.rec', Object.assign({}, Store.get('apt.m.rec', null) || {}, { tab: 'land' })); return M.go('record'); }
     if (q('[data-pcland]')) return M.toPc('land');
+    if ((b = q('[data-lreg]'))) { Store.set('apt.m.landReg', b.dataset.lreg); landN = 6; return draw(); }
+    if (q('[data-lmore]')) { landN += 10; return draw(); }
+    if (q('[data-lref]')) { if (lBusy) return; const c = lsGet(LTKEY, {}); hLand.forEach(x => { delete c[x.id]; lTried.delete(x.id); lNone.delete(x.id); }); lsPut(LTKEY, c); return landLoad(hLand.slice()); }
     if ((b = q('[data-hland]'))) { const x = hLand[+b.dataset.hland]; if (x) M.openComplex({ code: x.p.code, key: x.p.key, name: x.l.name || x.p.name, sido: x.l.sido, sgg: x.l.sgg || x.p.sgg, dong: x.l.dong || x.p.dong, jibun: x.l.jibun || x.p.jibun, g: x.p.g, nv: x.l.nv }); return; }
     if (q('[data-fresh]')) return freshCheck(true);
     if (q('[data-seen]')) { try { Tracking.markSeen(); } catch (err) { console.error(err); } toast('확인했어요.'); return draw(); }
