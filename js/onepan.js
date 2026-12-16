@@ -150,6 +150,8 @@ const OnePan = (() => {
 #opModal .gbox{position:relative;height:320px;margin-top:8px}
 #opModal .oprow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
 #opModal tr.jit,#tab-onepan .opcard .jit{opacity:.45}
+#opModal .opstt td,#opModal .opstt th{padding:4px 8px;border-bottom:1px solid var(--line,#30363d);white-space:nowrap}#opModal .opstt .r{text-align:right}
+#opModal .opstt tr.st-old td:first-child b{color:#f87171}#opModal .opstt tr.st-none td{color:var(--sub,#8b949e)}
 #opModal .opchg tr[data-n]{cursor:pointer}#opModal .opchg tr[data-n]:hover td{background:rgba(88,166,255,.08)}
 #opModal .opchg td.up{color:#e5484d;font-weight:700}#opModal .opchg td.dn{color:#3e8bff;font-weight:700}#opModal .opchg td.nw{color:#eab308;font-weight:700}
 #opModal .tg.flx,#tab-onepan .opcard .tg.flx{background:rgba(245,158,11,.16);color:#f59e0b;font-size:10.5px;padding:0 5px;border-radius:5px;margin-left:3px}
@@ -255,6 +257,7 @@ const OnePan = (() => {
         <label title="📊 지난 호가와 비교를 켰을 때 ▲▼를 어느 달과 비교할지">비교 달 <select id="opCm"></select></label>
         <button type="button" id="opHist" title="달별로 올린 호가 기록 보기 · 지우기 · 엑셀로 받기">🗂 달별 기록</button>
         <button type="button" id="opChg" title="올릴 때마다 바뀐 카드 (오름·내림·새 호가·억대 이동·수집 실패) — 최근 20번">🔄 최근 변동</button>
+        <button type="button" id="opStat" title="지역마다 마지막 수집일 · 호가 있는 카드 · 수집 실패 (오래된 지역 바로 받기)">📋 수집 현황</button>
         <span class="opseg" id="opAxis" title="세로 칸을 매매 호가 억대 또는 투자금(매매−전세) 억대로">세로 기준 <button type="button" data-ax="sale">매매 호가</button><button type="button" data-ax="inv">투자금</button></span>
         <label>칸 안 정렬 <select id="opSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
         <span class="grow"></span>
@@ -287,6 +290,7 @@ const OnePan = (() => {
     $('opCm').onchange = () => { S.opts.cm = $('opCm').value; S.opts.cmp = true; saveOpts(); syncFilters(); render(); };
     $('opHist').onclick = histDlg;
     $('opChg').onclick = chgDlg;
+    $('opStat').onclick = statusDlg;
     $('opAxis').onclick = (e) => { const b = e.target.closest('button[data-ax]'); if (!b) return; S.opts.axis = b.dataset.ax; saveOpts(); syncFilters(); render(); };
     $('opSort').onchange = () => { S.opts.sort = $('opSort').value; saveOpts(); render(); };
     // 🏷 카드 표시
@@ -1156,8 +1160,9 @@ const OnePan = (() => {
   }
 
   /** ① 수집용 엑셀 — 지역을 골라서 (지역마다 따로 / 한 파일로) · 지금 판에 보이는 카드만도 가능 */
-  function exportXls() {
+  function exportXls(preset) {
     if (S.opts.trk) return exportTrkXls();
+    if (preset && preset.type) preset = null;                          // 버튼 클릭 이벤트로 불렸을 때
     const all = [];
     for (const it of Object.values(S.items)) for (const g of (it.sel || [])) all.push({ it, g });
     if (!all.length) return U.toast('먼저 단지를 넣어 주세요.');
@@ -1165,12 +1170,15 @@ const OnePan = (() => {
     const cols0 = columns(), ord = (c) => { const i = cols0.indexOf(c); return i < 0 ? 999 : i; };
     const codesIn = [...new Set(all.map(x => x.it.code))].sort((a, b) => ord(a) - ord(b));
     const xr = S.opts.xr || {};
-    const sel = new Set((xr.codes || []).filter(c => codesIn.includes(c)));
+    const sel = new Set(((preset && preset.codes) || xr.codes || []).filter(c => codesIn.includes(c)));
+    const stMap = regStatus(), ym0 = nowYm();
     if (!sel.size) codesIn.forEach(c => sel.add(c));
     const m = modal();
     m.innerHTML = `<div class="modalbox" style="width:min(680px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>① 수집용 엑셀 받기</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:0">받은 엑셀을 네이버페이 부동산(fin.land.naver.com)에서 <b><a href="#atlas-collector">아틀라스 수집 버튼</a> → [내 단지 호가]</b>에 넣으면 호가가 채워진 결과 엑셀이 나와요. 수집 버튼 v3.5부터는 <b>여러 파일을 한꺼번에 넣으면 차례대로</b> 모아요.</p>
-      ${regPickHtml(codesIn, sel, c => ` ${all.filter(x => x.it.code === c).length}`)}
+      ${regPickHtml(codesIn, sel, c => ` ${all.filter(x => x.it.code === c).length} ${ST_DOT[(stMap.get(c) || {}).st || 'none']}`)}
+      <p class="hint" style="margin:4px 0 0">지역 옆 점 = 마지막 수집 ${ST_DOT.ok} ${ST_DAYS[0]}일 안 · ${ST_DOT.mid} ${ST_DAYS[1]}일 안 · ${ST_DOT.old} ${ST_DAYS[1]}일 넘음 · ${ST_DOT.none} 아직 안 모음 (📋 수집 현황에서 자세히)</p>
+      <div class="oprow"><span>카드</span>${[['all', '모두'], ['notyet', '이번 달 아직 안 모은 카드만'], ['fail', '⚠ 수집 실패 카드만']].map(([k, t]) => `<label><input type="radio" name="opXo" value="${k}" ${(xr.only || 'all') === k ? 'checked' : ''}> ${t} <span class="hint" data-xon="${k}" style="margin:0"></span></label>`).join('')}</div>
       <div class="oprow"><label><input type="checkbox" id="opXVisOnly" ${xr.vis && visKey.size !== all.length ? 'checked' : ''} ${visKey.size && visKey.size !== all.length ? '' : 'disabled'}> 지금 판에 보이는 카드만 <span class="hint" style="margin:0">(필터·거르기 적용, ${visKey.size}장)</span></label></div>
       ${xModeHtml(xr.mode)}
       <p class="hint" style="margin:4px 0 0">지역마다 따로 받으면 크롬이 처음 한 번 "여러 파일 다운로드 허용?"을 물어요 → <b>허용</b>을 눌러 주세요.</p>
@@ -1179,21 +1187,27 @@ const OnePan = (() => {
     const btn = m.querySelector('#opXGo');
     const groupsOf = (codes) => {
       const vis = m.querySelector('#opXVisOnly').checked;
-      return codes.map(code => ({ code, list: all.filter(x => x.it.code === code && (!vis || visKey.has(`${x.it.n}#${x.g}`))) }));
+      const only = (m.querySelector('input[name="opXo"]:checked') || {}).value || 'all';
+      const okOnly = (x) => only === 'notyet' ? !hist(x.it, x.g)[ym0] : only === 'fail' ? !!(x.it.fl && x.it.fl[x.g]) : true;
+      return codes.map(code => ({ code, list: all.filter(x => x.it.code === code && (!vis || visKey.has(`${x.it.n}#${x.g}`)) && okOnly(x)) }));
     };
     let picked = () => [];
     const upd = () => {
       const gs = groupsOf(picked()).filter(g => g.list.length), n = gs.reduce((a, g) => a + g.list.length, 0);
       const files = xModeOf(m) === 'one' || gs.length <= 1 ? (gs.length ? 1 : 0) : gs.length;
       btn.disabled = !n; btn.textContent = n ? `받기 (${n}장 · 파일 ${files}개)` : '받을 카드가 없어요';
+      const cs = picked(), inC = all.filter(x => cs.includes(x.it.code));
+      const cn = { all: inC.length, notyet: inC.filter(x => !hist(x.it, x.g)[ym0]).length, fail: inC.filter(x => x.it.fl && x.it.fl[x.g]).length };
+      m.querySelectorAll('[data-xon]').forEach(e => { e.textContent = `(${cn[e.dataset.xon]})`; });
     };
     picked = regPickWire(m, upd);
     m.querySelector('#opXVisOnly').onchange = upd;
+    m.querySelectorAll('input[name="opXo"]').forEach(r => { r.onchange = upd; });
     m.querySelectorAll('input[name="opXm"]').forEach(r => { r.onchange = upd; });
     upd();
     btn.onclick = async () => {
       const codes = picked(), mode = xModeOf(m);
-      S.opts.xr = { codes, mode, vis: m.querySelector('#opXVisOnly').checked }; saveOpts();
+      S.opts.xr = { codes, mode, vis: m.querySelector('#opXVisOnly').checked, only: (m.querySelector('input[name="opXo"]:checked') || {}).value || 'all' }; saveOpts();
       await writeMany(groupsOf(codes), mode, btn);
       m.hidden = true;
     };
@@ -1229,7 +1243,7 @@ const OnePan = (() => {
   async function uploadMany(files, force) {
     const rd = await readMany(files, force), pm = planMany(rd);
     const bad = rd.info.filter(f => f.err), before = rd.info.filter(f => f.dup === 'before'), twice = rd.info.filter(f => f.dup === 'twice');
-    if (!pm.pl.length && !rd.fail.length && !rd.miss.length) {
+    if (!pm.pl.length && !rd.fail.length && !rd.miss.length && !rd.add.length) {
       if (before.length && !bad.length) { if (confirm(`이미 올린 파일이에요:\n${before.map(f => '· ' + f.name).join('\n')}\n\n그래도 다시 올릴까요?`)) uploadMany(files, true); return; }
       return U.toast(bad.length ? `읽지 못했어요: ${bad[0].name} — ${bad[0].err}` : '파일에 단지가 없어요.');
     }
@@ -1241,7 +1255,7 @@ const OnePan = (() => {
     const okF = rd.info.filter(f => f.n != null && !f.dup);
     const fileRows = rd.info.map(f => `<tr><td>${esc(f.name)}</td><td>${f.err ? `<span style="color:#f87171">읽지 못함: ${esc(f.err)}</span>`
       : f.dup === 'twice' ? '같은 파일을 두 번 골랐어요 — 한 번만 올려요' : f.dup === 'before' ? `<span style="color:#f59e0b">이미 올린 파일 — 건너뜀</span>`
-      : `${esc(String(f.at).slice(0, 16))} → ${ymLabel(f.ym)} · 카드 ${f.n}장${f.fail ? ` · 못 모은 카드 ${f.fail}` : ''}${f.skipped > f.fail ? ` · 판에 없는 못 모은 줄 ${f.skipped - f.fail}` : ''}${f.miss ? ` · 판에 없는 단지 ${f.miss}` : ''}`}</td></tr>`).join('');
+      : `${f.region ? '<span class="tg">지역 호가</span> ' : ''}${esc(String(f.at).slice(0, 16))} → ${ymLabel(f.ym)} · 판의 카드 ${f.n}장${f.add ? ` · 판에 없는 ${f.add}장` : ''}${f.fail ? ` · 못 모은 카드 ${f.fail}` : ''}${f.skipped > f.fail ? ` · 판에 없는 못 모은 줄 ${f.skipped - f.fail}` : ''}${f.miss ? ` · 판에 없는 단지 ${f.miss}` : ''}`}</td></tr>`).join('');
     const yms = [...new Set(pm.yms)];
     const m = modal();
     m.innerHTML = `<div class="modalbox" style="width:min(860px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>② 수집 결과 올리기 — 미리보기${files.length > 1 ? ` (파일 ${files.length}개)` : ''}</strong><span class="grow"></span><button data-close>닫기</button></div>
@@ -1249,16 +1263,27 @@ const OnePan = (() => {
       <p style="margin:6px 0">카드 ${pl.length}장 — 새로 생긴 호가 <b class="nw">${cnt('nw')}</b> · 오름 <b class="up">${cnt('up')}</b> · 내림 <b class="dn">${cnt('dn')}</b> · 같음 ${cnt('same')}${cnt('gone') ? ` · 매매 호가 빈칸 ${cnt('gone')} (${['low', 'none'].map(w => [w, pl.filter(p => p.kind === 'gone' && p.why === w).length]).filter(x => x[1]).map(([w, n]) => `${WHY[w]} ${n}`).join(' · ')})` : ''} · 억대 칸이 바뀌는 카드 ${moves}장</p>
       ${yms.length ? `<p style="margin:0 0 6px">🗓 ${yms.map(ymLabel).join(' · ')} 기록으로 넣어요.${had ? ` 이 달 기록이 이미 있는 카드 ${had}장은 <b>새 것으로 바꿔요.</b>` : ''}${later ? ` (더 최근 달 기록이 있는 카드 ${later}장은 판의 '최신'이 그대로예요)` : ''}</p>` : ''}
       ${rd.fail.length ? `<p style="margin:0 0 6px;color:#f59e0b">⚠ 수집 버튼이 못 모은 카드 <b>${rd.fail.length}장</b>(네이버에서 못 찾음·불러오기 실패·중간에 멈춤)은 지난 호가를 그대로 두고 카드에 "⚠ 수집 실패"로 표시해요.</p>` : ''}
+      ${rd.add.length ? `<details id="opAddD" open style="margin:0 0 6px"><summary style="cursor:pointer">🆕 판에 없는 단지·평형 <b>${rd.add.length}장</b> (지역 호가 결과) — 체크한 것은 판에 넣으면서 호가도 같이 올려요</summary>
+        <div class="oprow" style="margin:4px 0"><button type="button" id="opAddAll">모두 고르기</button><button type="button" id="opAddNone">모두 풀기</button><span class="hint" data-addn style="margin:0"></span></div>
+        <div style="max-height:24vh;overflow:auto;font-size:12.5px">${(() => { let last = ''; return rd.add.map((x, i) => { const h = x.code !== last ? `<div style="margin-top:4px;font-weight:700">${esc(regName(x.code))}</div>` : ''; last = x.code;
+          return h + `<label style="display:block"><input type="checkbox" data-ai="${i}" checked> ${esc(x.nm)} ${x.bin}㎡${x.has ? ' <span class="hint">(판에 있는 단지 · 새 평형)</span>' : ''} <span class="hint">${(+x.hh || 0).toLocaleString()}세대${x.yr ? ` · ${x.yr}년` : ''} · 매매 ${x.s != null ? eok(x.s) : '없음'}</span></label>`; }).join(''); })()}</div></details>` : ''}
       ${rd.miss.length ? `<details id="opMissD" style="margin:0 0 6px"><summary style="cursor:pointer">📥 판에 없는 단지 <b>${rd.miss.length}줄</b> — 골라서 판에 넣고 같이 올리기</summary>
         <div class="oprow" style="margin:4px 0"><button type="button" id="opMissAll">모두 고르기</button><button type="button" id="opMissNone">모두 풀기</button><button type="button" class="primary" id="opMissAdd">고른 단지 판에 넣고 다시 보기</button></div>
         <div style="max-height:22vh;overflow:auto;font-size:12.5px">${rd.miss.map((x, i) => `<label style="display:block"><input type="checkbox" data-mi="${i}" checked> ${esc(missName(x))} ${missG(x) ? missG(x) + '㎡' : ''} <span class="hint">${x.s != null ? '매매 ' + eok(x.s) : '매매 없음'} · ${esc(x.file)}</span></label>`).join('')}</div></details>` : ''}
       ${jitOn ? '<p class="hint" style="margin:0 0 6px">흐린 줄 = 1% 미만 변동이거나 매물이 1개뿐인 값 (🏷 카드 표시에서 끌 수 있어요)</p>' : ''}
       <p class="hint" style="margin:0 0 6px">올리기 직전 상태는 <b>복구 지점</b>으로 자동 저장돼요. 다른 탭(시세트래킹·전수조사)의 기록은 바뀌지 않아요.</p>
       <div style="max-height:46vh;overflow:auto"><table><tr><th>단지 · 평형</th><th>매매 호가</th><th>억대 칸</th></tr>${body || '<tr><td colspan="3">바뀌는 호가가 없어요. (수집일만 새로 적어요)</td></tr>'}</table></div>
-      <div class="oprow"><button class="primary" id="opApply" ${pl.length || rd.fail.length ? '' : 'disabled'}>한판에 올리기</button><button data-close>취소</button></div></div>`;
+      <div class="oprow"><button class="primary" id="opApply" ${pl.length || rd.fail.length || rd.add.length ? '' : 'disabled'}>한판에 올리기</button><button data-close>취소</button></div></div>`;
     m.hidden = false;
     const $m = (id) => document.getElementById(id);
     if ($m('opForce')) $m('opForce').onclick = () => uploadMany(files, true);
+    const addPick = () => [...m.querySelectorAll('input[data-ai]:checked')].map(b => rd.add[+b.dataset.ai]);
+    if ($m('opAddD')) {
+      const updA = () => { m.querySelector('[data-addn]').textContent = `${addPick().length}장 고름`; };
+      $m('opAddAll').onclick = () => { m.querySelectorAll('input[data-ai]').forEach(b => { b.checked = true; }); updA(); };
+      $m('opAddNone').onclick = () => { m.querySelectorAll('input[data-ai]').forEach(b => { b.checked = false; }); updA(); };
+      $m('opAddD').addEventListener('change', updA); updA();
+    }
     if ($m('opMissAdd')) {
       $m('opMissAll').onclick = () => m.querySelectorAll('input[data-mi]').forEach(b => { b.checked = true; });
       $m('opMissNone').onclick = () => m.querySelectorAll('input[data-mi]').forEach(b => { b.checked = false; });
@@ -1277,10 +1302,39 @@ const OnePan = (() => {
         const ok = await Safety.point('한판정리 호가 올리기 직전', `${okF.map(f => f.name).join(', ').slice(0, 120)} · ${pl.length}장`);
         if (!ok && !confirm('복구 지점을 저장하지 못했어요. 그래도 올릴까요?')) { $m('opApply').disabled = false; return; }
       }
-      applyMany(rd, pm);                                                  // 달별 기록 · 올린 기록 · 수집 실패 표시 · 변동 기록 (js/onepan-core.js)
+      let rdA = rd, pmA = pm, nAdd = 0;
+      const ap = addPick();
+      if (ap.length) {                                                    // 지역 호가: 고른 단지·평형을 판에 넣고 → 다시 읽어 같이 올림
+        $m('opApply').textContent = '판에 넣는 중…';
+        nAdd = (await addRegion(ap)).cards;
+        rdA = await readMany(files, true); pmA = planMany(rdA);
+      }
+      applyMany(rdA, pmA);                                                // 달별 기록 · 올린 기록 · 수집 실패 표시 · 변동 기록 (js/onepan-core.js)
       m.hidden = true; render();
-      syncFilters(); U.toast(`${yms.map(ymLabel).join('·') || '이번'} 호가를 올렸어요: 파일 ${okF.length}개 · ${pl.length}장 (억대 칸 바뀐 카드 ${moves}장)${rd.fail.length ? ` · 수집 실패 ${rd.fail.length}장` : ''} — 🔄 최근 변동에서 다시 볼 수 있어요`);
+      syncFilters(); U.toast(`${yms.map(ymLabel).join('·') || '이번'} 호가를 올렸어요: 파일 ${okF.length}개 · ${pmA.pl.length}장${nAdd ? ` (새로 넣은 카드 ${nAdd}장 포함)` : ''} (억대 칸 바뀐 카드 ${moves}장)${rd.fail.length ? ` · 수집 실패 ${rd.fail.length}장` : ''} — 🔄 최근 변동에서 다시 볼 수 있어요`);
     };
+  }
+  /** 지역 호가에서 고른 단지·평형 → 판에 넣기 (네이버 단지 목록이 있으면 그 정보로, 없으면 결과 파일 정보로) */
+  async function addRegion(list) {
+    let cx = 0, cards = 0;
+    const byCode = new Map();
+    for (const x of list) {
+      const code = x.code; if (!/^\d{5}$/.test(code)) continue;
+      if (!byCode.has(code)) { const j = await nvGet(`${code}.json`); byCode.set(code, new Map(((j && j.items) || []).map(v => [+v.n, v]))); }
+      const nx = byCode.get(code).get(+x.n);
+      let it = S.items[x.n];
+      if (!it) {
+        it = nx ? fromNaver(code, nx) : { n: x.n, code, key: `${x.dn || ''}|${x.j || ''}|${x.nm || x.n}`, nm: x.nm || String(x.n), dn: x.dn || '', yr: x.yr || null, hh: x.hh || null, kind: x.kind || '', ps: {}, sel: [], q: {}, t: Date.now() };
+        S.items[x.n] = it; cx++;
+      }
+      it.ps = it.ps || {};
+      const b = binOf(x.exc), cand = Object.keys(it.ps).map(Number).filter(v => binOf(v) === b).sort((p, q) => Math.abs(p - x.exc) - Math.abs(q - x.exc));
+      const g = cand[0] || Math.floor(x.exc);
+      if (!it.ps[g]) it.ps[g] = { exc: x.exc, sup: x.sup || null, hh: 0, types: [] };
+      if (!(it.sel || []).includes(g)) { it.sel = [...(it.sel || []), g].sort((p, q) => p - q); cards++; }
+    }
+    save();
+    return { cx, cards };
   }
   /** 판에 없는 줄 → 이름·평형 (아틀라스ID = 지역코드|동|지번|이름#평형) */
   const missName = (x) => x.nm || String(x.id || '').split('#')[0].split('|').slice(3).join('|') || String(x.n || '');
@@ -1305,6 +1359,60 @@ const OnePan = (() => {
     }
     save();
     return { cx, cards };
+  }
+
+  /* ═════════ 📋 수집 현황 (2026.12 3단계 C1): 지역마다 카드 · 호가 있음 · 이번 달 모음 · 마지막 수집 · 수집 실패 ═════════
+     색: 🟢 14일 안 · 🟡 15~30일 · 🔴 30일 넘음 · ⚪ 아직 안 모음 — "오래된 지역 받기" = 30일 넘었거나 안 모은 지역을 골라 ① 수집용 엑셀 받기 창 열기 */
+  const ST_DAYS = [14, 30];
+  function regStatus() {
+    const ym = nowYm(), today = Date.now(), map = new Map();
+    for (const it of Object.values(S.items)) {
+      if (!it || !it.code) continue;
+      const o = map.get(it.code) || { code: it.code, cards: 0, q: 0, mon: 0, fail: 0, last: '' }; map.set(it.code, o);
+      for (const g of (it.sel || [])) {
+        o.cards++;
+        const H = hist(it, g), y = ymsOf(H)[0], rec = y ? H[y] : null;
+        if (rec && rec.s != null) o.q++;
+        if (H[ym]) o.mon++;
+        if (it.fl && it.fl[g]) o.fail++;
+        const at = String((rec && rec.at) || '').slice(0, 16); if (at > o.last) o.last = at;
+      }
+    }
+    for (const o of map.values()) {
+      const t = o.last ? new Date(o.last.slice(0, 10) + 'T00:00:00').getTime() : NaN;
+      o.days = isNaN(t) ? null : Math.max(0, Math.floor((today - t) / 864e5));
+      o.st = o.days == null ? 'none' : o.days <= ST_DAYS[0] ? 'ok' : o.days <= ST_DAYS[1] ? 'mid' : 'old';
+    }
+    return map;
+  }
+  const ST_DOT = { ok: '🟢', mid: '🟡', old: '🔴', none: '⚪' };
+  const stTxt = (o) => (!o ? '' : o.days == null ? '아직 안 모음' : `${o.last.slice(5, 10).replace('-', '/')} (${o.days}일 전)`);
+  function statusDlg() {
+    const map = regStatus();
+    if (!map.size) return U.toast('판에 넣은 단지가 없어요. 🗺 지역 전체 넣기로 먼저 넣어 주세요.');
+    const cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
+    let sg = '', sort = (S.opts.stSort || 'ord');
+    const m = modal();
+    const draw = () => {
+      const all = [...map.values()];
+      const sgs = [...new Set(all.map(o => sidoKey(o.code)))].sort((a, b) => SIDO_ORDER.indexOf(a) - SIDO_ORDER.indexOf(b));
+      let list = all.filter(o => !sg || sidoKey(o.code) === sg);
+      list.sort(sort === 'old' ? (a, b) => (b.days == null ? 1e9 : b.days) - (a.days == null ? 1e9 : a.days) || ord(a.code) - ord(b.code) : (a, b) => ord(a.code) - ord(b.code));
+      const cnt = (st) => list.filter(o => o.st === st).length, olds = list.filter(o => o.st === 'old' || o.st === 'none');
+      m.innerHTML = `<div class="modalbox" style="width:min(820px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>📋 수집 현황</strong><span class="grow"></span><button data-close>닫기</button></div>
+        <p class="hint" style="margin:4px 0">지역마다 마지막으로 호가를 모은 날이에요. ${ST_DOT.ok} ${ST_DAYS[0]}일 안 · ${ST_DOT.mid} ${ST_DAYS[0] + 1}~${ST_DAYS[1]}일 · ${ST_DOT.old} ${ST_DAYS[1]}일 넘음 · ${ST_DOT.none} 아직 안 모음</p>
+        <div class="oprow"><label>시·도 <select id="opStS"><option value="">전체</option>${sgs.map(k => `<option value="${k}" ${k === sg ? 'selected' : ''}>${esc(SIDO[k] || '기타')}</option>`).join('')}</select></label>
+          <span class="opseg" id="opStO"><button type="button" data-o="ord" class="${sort === 'ord' ? 'on' : ''}">판 순서</button><button type="button" data-o="old" class="${sort === 'old' ? 'on' : ''}">오래된 순</button></span>
+          <span class="hint" style="margin:0">${ST_DOT.ok} ${cnt('ok')} · ${ST_DOT.mid} ${cnt('mid')} · ${ST_DOT.old} ${cnt('old')} · ${ST_DOT.none} ${cnt('none')}</span>
+          <span class="grow"></span><button type="button" class="primary" id="opStGo" ${olds.length ? '' : 'disabled'} title="${ST_DAYS[1]}일 넘었거나 아직 안 모은 지역을 골라 ① 수집용 엑셀 받기 창을 열어요">⬇ 오래된 지역 받기 (${olds.length}곳)</button></div>
+        <div style="max-height:58vh;overflow:auto;margin-top:6px"><table class="opstt"><tr><th>지역</th><th class="r">카드</th><th class="r">호가 있음</th><th class="r">이번 달 모음</th><th>마지막 수집</th><th class="r">수집 실패</th></tr>
+          ${list.map(o => `<tr class="st-${o.st}"><td>${ST_DOT[o.st]} <b>${esc(regName(o.code))}</b></td><td class="r">${o.cards}</td><td class="r">${o.q} <span class="hint" style="margin:0">(${o.cards ? Math.round(o.q / o.cards * 100) : 0}%)</span></td><td class="r">${o.mon}/${o.cards}</td><td>${esc(stTxt(o))}</td><td class="r">${o.fail ? `<span class="tg flx">⚠ ${o.fail}</span>` : ''}</td></tr>`).join('')}</table></div>
+        <div class="oprow"><span class="grow"></span><button data-close>닫기</button></div></div>`;
+      m.querySelector('#opStS').onchange = (e) => { sg = e.target.value; draw(); };
+      m.querySelector('#opStO').onclick = (e) => { const b = e.target.closest('button[data-o]'); if (!b) return; sort = b.dataset.o; S.opts.stSort = sort; saveOpts(); draw(); };
+      m.querySelector('#opStGo').onclick = () => exportXls({ codes: olds.map(o => o.code) });
+    };
+    m.hidden = false; draw();
   }
 
   /* ── 🔄 최근 변동: 올릴 때마다 바뀐 카드 (최근 20번 · S.opts.chg) ── */

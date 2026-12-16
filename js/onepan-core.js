@@ -439,6 +439,50 @@ const OnePanCore = (() => {
   }
 
 
+  /* ── 수집 버튼 [지역 호가] 결과 (.xlsx · .json) — 2026.12 3단계 C2 ──
+     [내 단지 호가] 결과와 달리 아틀라스ID 가 비어 있고, 지역 전체 단지 × 평형 묶음(59·74·84 …)이 한 줄씩 있어요.
+     판에 있는 카드는 같은 평형 묶음 카드에 넣고, 판에 없는 단지·평형은 add 로 따로 돌려줌 (미리보기에서 골라 넣기) */
+  const KIND_OF = { '아파트': 'A01', '분양권': 'B01', '재건축': 'A04' };
+  const numOr = (v) => (v === '' || v == null || isNaN(+v) ? null : Math.round(+v));
+  async function readRegion(f) {
+    if (/\.json$/i.test(f.name)) {
+      let j; try { j = JSON.parse(await f.text()); } catch (e) { return null; }
+      if (!j || j.type !== 'atlas-naver-region-quotes' || !Array.isArray(j.rows)) return null;
+      const at = j.local || j.at || '';
+      return { at, ym: ymOfAt(at) || +j.ym || 0, rows: j.rows.map(x => ({ n: +x.n, exc: +x.exc || +x.bin || 0, sup: +x.sup || null, code: String(x.d || '').slice(0, 5), nm: x.nm || '', dn: x.dn || '', j: String(x.j || ''),
+        yr: +x.yr || null, hh: +x.hh || null, kind: x.t || '', s: x.s ?? null, sn: x.sn ?? null, r: x.r ?? null, rn: x.rn ?? null, sk: !!x.sk, ls: x.ls ?? null, lsd: x.lsd || '' })).filter(x => x.n && x.exc) };
+    }
+    if (!/\.xlsx$/i.test(f.name)) return null;
+    if (typeof needXLSX === 'function') await needXLSX();
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]];
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    const h = aoa.findIndex(r => r.includes('법정동코드') && r.includes('네이버번호'));
+    if (h < 1) return null;
+    const head = aoa[h], top = aoa[h - 1], ci = (n) => head.indexOf(n);
+    const idC = ci('아틀라스ID'), nC = ci('네이버번호'), body = aoa.slice(h + 1).filter(r => +r[nC]);
+    if (!body.length || (idC >= 0 && body.some(r => String(r[idC] || '').trim()))) return null;     // 아틀라스ID 가 있으면 [내 단지 호가] 결과
+    const dC = ci('수집일'), at = String((body.find(r => r[dC]) || [])[dC] || ''), ym = ymOfAt(at);
+    if (!ym) return null;
+    let gi = head.findIndex((x, i) => x === '매매' && String(top[i]).trim() === ymLabel(ym)); if (gi < 0) gi = head.indexOf('매매');
+    if (gi < 0) return null;
+    const c = { exc: ci('전용㎡'), nm: ci('단지명'), dn: ci('동'), yr: ci('연식'), hh: ci('세대수'), d: ci('법정동코드'), j: ci('지번'), k: ci('종류'), sk: ci('세낀'), ls: ci('세낀최저'), lsd: ci('세낀입주') };
+    const g = (r, k) => (c[k] >= 0 ? r[c[k]] : '');
+    return { at, ym, rows: body.filter(r => String(r[dC] || '').trim()).map(r => ({ n: +r[nC], exc: +g(r, 'exc') || 0, sup: null, code: String(g(r, 'd') || '').slice(0, 5), nm: String(g(r, 'nm') || ''), dn: String(g(r, 'dn') || ''), j: String(g(r, 'j') || ''),
+      yr: +g(r, 'yr') || null, hh: +g(r, 'hh') || null, kind: KIND_OF[String(g(r, 'k')).trim()] || '', s: numOr(r[gi]), sn: numOr(r[gi + 1]), r: numOr(r[gi + 3]), rn: numOr(r[gi + 4]),
+      sk: String(g(r, 'sk')).trim() === '세낀', ls: numOr(g(r, 'ls')), lsd: String(g(r, 'lsd') || '') })).filter(x => x.n && x.exc) };
+  }
+  /** 지역 호가 → 판의 카드 (같은 평형 묶음) + 판에 없는 것(add) */
+  function fromRegion(rg) {
+    const rows = [], add = [];
+    for (const x of rg.rows) {
+      const it = S.items[x.n], b = binOf(x.exc);
+      const g = it ? (it.sel || []).filter(v => binOf(v) === b).sort((p, q) => Math.abs(p - x.exc) - Math.abs(q - x.exc))[0] : null;
+      if (g) rows.push({ n: x.n, g, s: x.s, sn: x.sn, r: x.r, rn: x.rn, sk: x.sk, ls: x.ls, lsd: x.lsd });
+      else add.push({ ...x, bin: b, has: !!it });
+    }
+    return { ym: rg.ym, at: rg.at, rows, miss: [], fail: [], skipped: 0, add, region: true };
+  }
+
   /* ═════════ 여러 결과 파일 한 번에 올리기 · 변동 기록 (2026.12 2단계) ═════════
      readMany(files) → 파일마다 읽고, 같은 달끼리 합침 (같은 카드가 두 파일에 있으면 수집 시각이 늦은 값)
        · 이미 올린 파일(파일 이름 + 수집 시각이 올린 기록에 있음)은 건너뜀 — force 면 그래도 올림
@@ -447,11 +491,13 @@ const OnePanCore = (() => {
   /** 작은 흔들림: 1% 미만 변동이거나 매물이 1개뿐인 값 */
   const jitOf = (a, b, sn) => (a != null && b != null && a > 0 && Math.abs(b - a) / a < 0.01) || sn === 1;
   async function readMany(files, force) {
-    const info = [], groups = new Map(), miss = [], fails = new Map(), seen = new Set();
+    const info = [], groups = new Map(), miss = [], fails = new Map(), seen = new Set(), adds = new Map();
     const logged = new Set((S.opts.log || []).map(l => `${l.file}|${l.at}`));
     for (const f of files) {
       let res;
-      try { res = await readResult(f); } catch (e) { info.push({ name: f.name, err: String(e && e.message || e) }); continue; }
+      let rg = null; try { rg = await readRegion(f); } catch (e) { rg = null; }                  // [지역 호가] 결과면 그쪽으로
+      if (rg) res = fromRegion(rg);
+      else try { res = await readResult(f); } catch (e) { info.push({ name: f.name, err: String(e && e.message || e) }); continue; }
       const key = `${f.name}|${res.at}`;
       if (seen.has(key)) { info.push({ name: f.name, dup: 'twice' }); continue; }
       seen.add(key);
@@ -465,11 +511,12 @@ const OnePanCore = (() => {
       }
       for (const x of res.fail || []) { const k = `${x.n}#${x.g}`; if (!fails.has(k)) fails.set(k, { ...x, at: res.at, file: f.name }); }
       res.miss.forEach(x => miss.push({ ...x, file: f.name }));
-      info.push({ name: f.name, at: res.at, ym, n: res.rows.length, skipped: res.skipped || 0, fail: (res.fail || []).length, miss: res.miss.length });
+      (res.add || []).forEach(x => { const k = `${x.n}#${x.bin}`, pv = adds.get(k); if (!pv || String(res.at) >= String(pv.at)) adds.set(k, { ...x, at: res.at, file: f.name }); });
+      info.push({ name: f.name, at: res.at, ym, n: res.rows.length, skipped: res.skipped || 0, fail: (res.fail || []).length, miss: res.miss.length, add: (res.add || []).length, region: !!res.region });
     }
     const out = [...groups.values()].sort((a, b) => a.ym - b.ym).map(g => ({ ym: g.ym, at: g.at, rows: [...g.rows.values()] }));
     const ok = new Set(out.flatMap(g => g.rows.map(x => `${x.n}#${x.g}`)));
-    return { groups: out, info, miss, fail: [...fails.values()].filter(x => !ok.has(`${x.n}#${x.g}`) && S.items[x.n]) };
+    return { groups: out, info, miss, add: [...adds.values()], fail: [...fails.values()].filter(x => !ok.has(`${x.n}#${x.g}`) && S.items[x.n]) };
   }
   /** 달마다 미리보기 계산 + 합계 */
   function planMany(rd) {
@@ -513,5 +560,5 @@ const OnePanCore = (() => {
   }
 
   return { Real, srcOf, dShort, dFull, saveFill, FILL_PER, RFB_PER, DEF_FILL, FKEY, S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
-    SIDO, SIDO_ORDER, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr };
+    SIDO, SIDO_ORDER, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr, readRegion };
 })();

@@ -243,7 +243,7 @@
     const before = rd.info.filter(f => f.dup === 'before'), bad = rd.info.filter(f => f.err);
     if (!pm.pl.length && !rd.fail.length) {
       if (before.length && !bad.length) { if (confirm(`이미 올린 파일이에요:\n${before.map(f => '· ' + f.name).join('\n')}\n\n그래도 다시 올릴까요?`)) upload(files, true); return; }
-      return toast(bad.length ? `읽지 못했어요: ${bad[0].name} — ${bad[0].err}` : rd.miss.length ? '이 파일의 단지가 한판정리에 없어요. 한판정리에서 받은 수집용 엑셀로 수집한 결과인지 확인해 주세요.' : '파일에 단지가 없어요.');
+      return toast(bad.length ? `읽지 못했어요: ${bad[0].name} — ${bad[0].err}` : rd.add.length ? `판에 없는 단지·평형 ${rd.add.length}장뿐이에요 (지역 호가 결과). 새로 넣기는 PC 한판정리에서 해 주세요.` : rd.miss.length ? '이 파일의 단지가 한판정리에 없어요. 한판정리에서 받은 수집용 엑셀로 수집한 결과인지 확인해 주세요.' : '파일에 단지가 없어요.');
     }
     const { pl, cnt, moves, had, later, lab } = pm, yms = [...new Set(pm.yms)];
     const WHY = { low: '저층·꼭대기만', none: '매물 없음' };
@@ -256,7 +256,7 @@
     const body = M.sheet(`<div class="cx-head"><div><div class="cx-name">② 수집 결과 올리기</div><div class="m-sub">${files.length > 1 ? `파일 ${files.length}개` : esc(files[0].name)}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
       ${fileTxt}
       <div class="m-card" style="margin-top:10px"><p style="margin:0">${yms.map(C.ymLabel).join(' · ') || '-'} 기록 · 카드 <b>${pl.length}장</b></p>
-        <p class="m-sub" style="margin:6px 0 0">새 호가 <b class="m-gold">${cnt('nw')}</b> · 오름 <b class="m-up">${cnt('up')}</b> · 내림 <b class="m-down">${cnt('dn')}</b> · 같음 ${cnt('same')}${cnt('gone') ? ` · 빈칸 ${cnt('gone')}` : ''} · 억대 칸 바뀜 ${moves}${rd.miss.length ? ` · 판에 없는 단지 ${rd.miss.length}줄은 건너뜀(PC에서 넣을 수 있어요)` : ''}</p>
+        <p class="m-sub" style="margin:6px 0 0">새 호가 <b class="m-gold">${cnt('nw')}</b> · 오름 <b class="m-up">${cnt('up')}</b> · 내림 <b class="m-down">${cnt('dn')}</b> · 같음 ${cnt('same')}${cnt('gone') ? ` · 빈칸 ${cnt('gone')}` : ''} · 억대 칸 바뀜 ${moves}${rd.miss.length + rd.add.length ? ` · 판에 없는 단지 ${rd.miss.length + rd.add.length}줄은 건너뜀(PC에서 넣을 수 있어요)` : ''}</p>
         ${rd.fail.length ? `<p class="m-sub" style="margin:6px 0 0;color:#f59e0b">⚠ 수집 버튼이 못 모은 카드 ${rd.fail.length}장은 지난 호가 그대로 · "수집 실패" 표시</p>` : ''}
         ${had ? `<p class="m-sub" style="margin:6px 0 0">이 달 기록이 이미 있는 카드 ${had}장은 새 것으로 바꿔요.</p>` : ''}${later ? `<p class="m-sub" style="margin:6px 0 0">더 최근 달 기록이 있는 카드 ${later}장은 화면 값이 그대로예요.</p>` : ''}
         <p class="m-sub" style="margin:6px 0 0">올리기 직전 상태는 복구 지점으로 자동 저장돼요. 흐린 줄 = 1% 미만 변동이거나 매물 1개뿐인 값</p></div>
