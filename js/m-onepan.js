@@ -247,7 +247,7 @@
       <span style="text-align:right" class="${p.kind === 'up' ? 'm-up' : p.kind === 'dn' ? 'm-down' : p.kind === 'nw' ? 'm-gold' : ''}">${eok(p.old.s)} → ${eok(p.x.s)}</span></div>`).join('');
     const body = M.sheet(`<div class="cx-head"><div><div class="cx-name">② 수집 결과 올리기</div><div class="m-sub">${esc(f.name)}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
       <div class="m-card" style="margin-top:10px"><p style="margin:0">수집 ${esc(String(res.at).slice(0, 16))} → <b>${C.ymLabel(ym)}</b> 기록 · 카드 <b>${pl.length}장</b></p>
-        <p class="m-sub" style="margin:6px 0 0">새 호가 <b class="m-gold">${cnt('nw')}</b> · 오름 <b class="m-up">${cnt('up')}</b> · 내림 <b class="m-down">${cnt('dn')}</b> · 같음 ${cnt('same')} · 억대 칸 바뀜 ${moves}${res.miss.length ? ` · 판에 없는 단지 ${res.miss.length}개는 건너뜀` : ''}</p>
+        <p class="m-sub" style="margin:6px 0 0">새 호가 <b class="m-gold">${cnt('nw')}</b> · 오름 <b class="m-up">${cnt('up')}</b> · 내림 <b class="m-down">${cnt('dn')}</b> · 같음 ${cnt('same')} · 억대 칸 바뀜 ${moves}${res.miss.length ? ` · 판에 없는 단지 ${res.miss.length}개는 건너뜀` : ''}${res.skipped ? ` · 수집 못 한 줄 ${res.skipped}개는 건너뜀(지난 호가 그대로)` : ''}</p>
         ${had ? `<p class="m-sub" style="margin:6px 0 0">이 달 기록이 이미 있는 카드 ${had}장은 새 것으로 바꿔요.</p>` : ''}${later ? `<p class="m-sub" style="margin:6px 0 0">더 최근 달 기록이 있는 카드 ${later}장은 화면 값이 그대로예요.</p>` : ''}
         <p class="m-sub" style="margin:6px 0 0">올리기 직전 상태는 복구 지점으로 자동 저장돼요.</p></div>
       <div style="margin-top:8px">${rows || '<p class="m-empty">바뀌는 호가가 없어요. (수집일만 새로 적어요)</p>'}</div>

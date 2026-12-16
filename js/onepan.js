@@ -146,6 +146,11 @@ const OnePan = (() => {
 #opModal .seg button{border-radius:0;margin:0;padding:3px 9px;font-size:12px}
 #opModal .gbox{position:relative;height:320px;margin-top:8px}
 #opModal .oprow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+#opModal .opregs{display:flex;flex-wrap:wrap;gap:5px 6px;max-height:30vh;overflow:auto;padding:8px;margin-top:6px;border:1px solid var(--line,#30363d);border-radius:10px}
+#opModal .opregs label{display:inline-flex;gap:5px;align-items:center;padding:3px 10px 3px 6px;border:1px solid var(--line,#30363d);border-radius:999px;font-size:12.5px;cursor:pointer;user-select:none}
+#opModal .opregs label.on{background:rgba(88,166,255,.16);border-color:var(--accent,#58a6ff)}
+#opModal .opregs input{margin:0}
+#opModal .opregq button{padding:3px 10px;font-size:12px}
 #tab-onepan .opflt{display:inline-flex;gap:6px;align-items:center}
 #tab-onepan .opfchip{display:inline-flex;align-items:center;border:1px solid var(--accent,#58a6ff);border-radius:999px;background:rgba(88,166,255,.14);overflow:hidden}
 #tab-onepan .opfchip button{border:0;background:none;color:var(--accent,#58a6ff);padding:3px 10px;font-size:12.5px;font-weight:700;margin:0;border-radius:0;width:auto}
@@ -1022,7 +1027,6 @@ const OnePan = (() => {
     U.toast(`한판 엑셀을 받았어요 (${list.length}장 · 시트 한판 · 목록)`);
   }
 
-  /** ① 수집용 엑셀 — 전체 또는 지금 판에 보이는 카드만 */
   /** 📈 시세트래킹 단지로 보는 중: 그 단지만 수집용 엑셀 (형식은 시세트래킹 탭과 같음 → 결과는 ②로 시세트래킹 기록에) */
   function exportTrkXls() {
     if (typeof Tracking === 'undefined' || typeof NaverQuote === 'undefined' || !NaverQuote.exportList) return U.toast('시세트래킹 기능을 찾지 못했어요.');
@@ -1047,43 +1051,112 @@ const OnePan = (() => {
     document.getElementById('opXVis').onclick = () => go(vis, '한판정리_보이는카드');
     document.getElementById('opXAll').onclick = () => go(all, '한판정리' + (f ? '_' + safe(f) : ''));
   }
+  /* ── 지역 고르기 칸 (① 수집용 엑셀 받기 · 🗺 지역 전체 넣기가 같이 씀) — 2026.12 여러 지역 한꺼번에 ── */
+  const pause = (ms) => new Promise(r => setTimeout(r, ms));
+  const REG_QUICK = [['11', '서울'], ['41', '경기'], ['28', '인천']];
+  /** codes: 보일 지역들 · sel: 고른 지역 Set · lab(code) → 이름 옆 작은 글자 */
+  function regPickHtml(codes, sel, lab) {
+    const quick = REG_QUICK.filter(([p]) => codes.some(c => c.startsWith(p)));
+    return `<div class="oprow" style="margin-top:6px"><span>지역</span><span class="presets opregq"><button type="button" data-rq="all">전체</button>${quick.length > 1 ? quick.map(([p, n]) => `<button type="button" data-rq="${p}">${n}만</button>`).join('') : ''}<button type="button" data-rq="none">모두 해제</button></span><span class="hint" data-rcnt style="margin:0"></span></div>
+      <div class="opregs">${codes.map(c => `<label class="${sel.has(c) ? 'on' : ''}"><input type="checkbox" data-rc="${c}" ${sel.has(c) ? 'checked' : ''}>${esc(regName(c))}<span class="hint" data-rl="${c}" style="margin:0">${lab ? lab(c) : ''}</span></label>`).join('')}</div>`;
+  }
+  /** 지역 칸 동작 연결 → onChange(고른 지역 배열). 고른 지역 배열을 돌려주는 함수를 돌려줌 */
+  function regPickWire(m, onChange) {
+    const boxes = () => [...m.querySelectorAll('input[data-rc]')];
+    const picked = () => boxes().filter(b => b.checked).map(b => b.dataset.rc);
+    const sync = () => { boxes().forEach(b => b.closest('label').classList.toggle('on', b.checked)); const n = picked().length, c = m.querySelector('[data-rcnt]'); if (c) c.textContent = `${n}곳 고름`; onChange(picked()); };
+    m.querySelector('.opregq').onclick = (e) => {
+      const b = e.target.closest('button[data-rq]'); if (!b) return;
+      const q = b.dataset.rq;
+      boxes().forEach(x => { x.checked = q === 'all' ? true : q === 'none' ? false : x.dataset.rc.startsWith(q); });
+      sync();
+    };
+    m.querySelector('.opregs').onchange = sync;
+    sync();
+    return picked;
+  }
+  /** 받는 방식 고르기 (지역마다 따로 / 한 파일로) */
+  const xModeHtml = (mode) => `<div class="oprow"><span>받는 방식</span>
+      <label><input type="radio" name="opXm" value="each" ${mode !== 'one' ? 'checked' : ''}> 지역마다 따로 <span class="hint" style="margin:0">(지역 하나 = 파일 하나)</span></label>
+      <label><input type="radio" name="opXm" value="one" ${mode === 'one' ? 'checked' : ''}> 고른 지역을 한 파일로</label></div>`;
+  const xModeOf = (m) => ((m.querySelector('input[name="opXm"]:checked') || {}).value === 'one' ? 'one' : 'each');
+  /** 여러 지역 수집용 엑셀 받기. groups = [{ code, list:[{it,g}] }] (판의 지역 순서대로) */
+  async function writeMany(groups, mode, btn) {
+    groups = groups.filter(g => g.list.length);
+    if (!groups.length) return U.toast('받을 카드가 없어요.');
+    const total = groups.reduce((a, g) => a + g.list.length, 0);
+    if (mode === 'one' || groups.length === 1) {
+      const names = groups.map(g => regName(g.code));
+      await writeXls(groups.flatMap(g => g.list), names.length === 1 ? names[0] : `${names[0]}외${names.length - 1}곳`);
+      return;
+    }
+    const keep = btn ? btn.textContent : '';
+    try {
+      for (let i = 0; i < groups.length; i++) {
+        if (btn) { btn.disabled = true; btn.textContent = `받는 중 ${i + 1}/${groups.length} · ${regName(groups[i].code)}`; }
+        await writeXls(groups[i].list, regName(groups[i].code), true);
+        if (i < groups.length - 1) await pause(900);            // 크롬이 연달아 받는 파일을 놓치지 않게 조금씩 띄움
+      }
+    } finally { if (btn) { btn.disabled = false; btn.textContent = keep; } }
+    U.toast(`수집용 엑셀 ${groups.length}개를 받았어요 (모두 ${total}장). 수집 버튼 [내 단지 호가]에 여러 개를 한꺼번에 넣으면 차례대로 모아요.`);
+  }
+
+  /** ① 수집용 엑셀 — 지역을 골라서 (지역마다 따로 / 한 파일로) · 지금 판에 보이는 카드만도 가능 */
   function exportXls() {
     if (S.opts.trk) return exportTrkXls();
     const all = [];
     for (const it of Object.values(S.items)) for (const g of (it.sel || [])) all.push({ it, g });
     if (!all.length) return U.toast('먼저 단지를 넣어 주세요.');
-    const vis = cards().list;
+    const visKey = new Set(cards().list.map(c => `${c.it.n}#${c.g}`));
+    const cols0 = columns(), ord = (c) => { const i = cols0.indexOf(c); return i < 0 ? 999 : i; };
+    const codesIn = [...new Set(all.map(x => x.it.code))].sort((a, b) => ord(a) - ord(b));
+    const xr = S.opts.xr || {};
+    const sel = new Set((xr.codes || []).filter(c => codesIn.includes(c)));
+    if (!sel.size) codesIn.forEach(c => sel.add(c));
     const m = modal();
-    m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>① 수집용 엑셀 받기</strong><span class="grow"></span><button data-close>닫기</button></div>
-      <p class="hint" style="margin:0">받은 엑셀을 네이버페이 부동산(fin.land.naver.com)에서 <b><a href="#atlas-collector">아틀라스 수집 버튼</a> → [내 단지 호가]</b>에 넣으면 호가가 채워진 결과 엑셀이 나와요.</p>
-      <button class="primary" id="opXAll">넣어 둔 평형 전부 (${all.length}장)</button>
-      <button id="opXVis" ${vis.length && vis.length !== all.length ? '' : 'disabled'}>지금 판에 보이는 카드만 (${vis.length}장)</button></div>`;
+    m.innerHTML = `<div class="modalbox" style="width:min(680px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>① 수집용 엑셀 받기</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:0">받은 엑셀을 네이버페이 부동산(fin.land.naver.com)에서 <b><a href="#atlas-collector">아틀라스 수집 버튼</a> → [내 단지 호가]</b>에 넣으면 호가가 채워진 결과 엑셀이 나와요. 수집 버튼 v3.5부터는 <b>여러 파일을 한꺼번에 넣으면 차례대로</b> 모아요.</p>
+      ${regPickHtml(codesIn, sel, c => ` ${all.filter(x => x.it.code === c).length}`)}
+      <div class="oprow"><label><input type="checkbox" id="opXVisOnly" ${xr.vis && visKey.size !== all.length ? 'checked' : ''} ${visKey.size && visKey.size !== all.length ? '' : 'disabled'}> 지금 판에 보이는 카드만 <span class="hint" style="margin:0">(필터·거르기 적용, ${visKey.size}장)</span></label></div>
+      ${xModeHtml(xr.mode)}
+      <p class="hint" style="margin:4px 0 0">지역마다 따로 받으면 크롬이 처음 한 번 "여러 파일 다운로드 허용?"을 물어요 → <b>허용</b>을 눌러 주세요.</p>
+      <div class="oprow"><button class="primary" id="opXGo">받기</button><button data-close>취소</button></div></div>`;
     m.hidden = false;
-    const go = (list, tag) => { writeXls(list, tag); m.hidden = true; };
-    const codesIn = [...new Set(all.map(x => x.it.code))];
-    const cols0 = columns(); codesIn.sort((a, b) => cols0.indexOf(a) - cols0.indexOf(b));
-    if (codesIn.length > 1) {
-      m.querySelector('.modalbox').insertAdjacentHTML('beforeend', `<div class="oprow"><select id="opXReg">${codesIn.map(c => `<option value="${c}">${esc(regName(c))} (${all.filter(x => x.it.code === c).length}장)</option>`).join('')}</select><button id="opXRegGo">이 지역만 받기</button></div>`);
-      document.getElementById('opXRegGo').onclick = () => { const c = document.getElementById('opXReg').value; go(all.filter(x => x.it.code === c), regName(c)); };
-    }
-    document.getElementById('opXAll').onclick = () => go(all);
-    document.getElementById('opXVis').onclick = () => go(vis.map(c => ({ it: c.it, g: c.g })));
+    const btn = m.querySelector('#opXGo');
+    const groupsOf = (codes) => {
+      const vis = m.querySelector('#opXVisOnly').checked;
+      return codes.map(code => ({ code, list: all.filter(x => x.it.code === code && (!vis || visKey.has(`${x.it.n}#${x.g}`))) }));
+    };
+    let picked = () => [];
+    const upd = () => {
+      const gs = groupsOf(picked()).filter(g => g.list.length), n = gs.reduce((a, g) => a + g.list.length, 0);
+      const files = xModeOf(m) === 'one' || gs.length <= 1 ? (gs.length ? 1 : 0) : gs.length;
+      btn.disabled = !n; btn.textContent = n ? `받기 (${n}장 · 파일 ${files}개)` : '받을 카드가 없어요';
+    };
+    picked = regPickWire(m, upd);
+    m.querySelector('#opXVisOnly').onchange = upd;
+    m.querySelectorAll('input[name="opXm"]').forEach(r => { r.onchange = upd; });
+    upd();
+    btn.onclick = async () => {
+      const codes = picked(), mode = xModeOf(m);
+      S.opts.xr = { codes, mode, vis: m.querySelector('#opXVisOnly').checked }; saveOpts();
+      await writeMany(groupsOf(codes), mode, btn);
+      m.hidden = true;
+    };
   }
-  /** 수집용 엑셀 파일 만들기 (list = [{ it, g }], tag = 파일 이름에 넣을 지역) */
-  function writeXls(list, tag) {
-    {
-      const cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
-      list.sort((a, b) => ord(a.it.code) - ord(b.it.code) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
-      const ym = nowYm();
-      const fixed = ['지역', '단지명', '동', '연식', '세대수', '종류'], tail = ['아틀라스ID', '네이버번호', '전용㎡', '수집일', '세낀'];
-      const top = ['한판정리 수집용 엑셀 — 아틀라스 수집 버튼 [내 단지 호가]에 넣으세요', '', '', '', '', '', ymLabel(ym), ...Array(GROUP.length - 1).fill(''), ...tail.map(() => '')];
-      const head = [...fixed, ...GROUP, ...tail];
-      const rows = list.map(({ it, g }) => [regName(it.code), it.nm, it.dn || '', it.yr || '', it.hh || '', KIND[it.kind] || '아파트', ...GROUP.map(() => ''), rowId(it, g), it.n, g, '', '']);
-      const d = new Date(), pad = (n) => String(n).padStart(2, '0');
-      const safe = (t) => String(t || '').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, '').slice(0, 30);
-      U.xlsx(`네이버수집용_한판정리_${tag ? safe(tag) + '_' : ''}${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.xlsx`, [{ name: '시세트래킹', rows: [top, head, ...rows] }]);
-      U.toast(`${list.length}장짜리 수집용 엑셀을 받았어요. 수집 버튼 [내 단지 호가]에 넣어 주세요.`);
-    }
+  /** 수집용 엑셀 파일 만들기 (list = [{ it, g }], tag = 파일 이름에 넣을 지역) · 이름: 네이버수집용_한판정리_지역_날짜_장수.xlsx */
+  async function writeXls(list, tag, quiet) {
+    const cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
+    list = list.slice().sort((a, b) => ord(a.it.code) - ord(b.it.code) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
+    const ym = nowYm();
+    const fixed = ['지역', '단지명', '동', '연식', '세대수', '종류'], tail = ['아틀라스ID', '네이버번호', '전용㎡', '수집일', '세낀'];
+    const top = ['한판정리 수집용 엑셀 — 아틀라스 수집 버튼 [내 단지 호가]에 넣으세요', '', '', '', '', '', ymLabel(ym), ...Array(GROUP.length - 1).fill(''), ...tail.map(() => '')];
+    const head = [...fixed, ...GROUP, ...tail];
+    const rows = list.map(({ it, g }) => [regName(it.code), it.nm, it.dn || '', it.yr || '', it.hh || '', KIND[it.kind] || '아파트', ...GROUP.map(() => ''), rowId(it, g), it.n, g, '', '']);
+    const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+    const safe = (t) => String(t || '').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, '').slice(0, 30);
+    await U.xlsx(`네이버수집용_한판정리_${safe(tag) || '전체'}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${list.length}장.xlsx`, [{ name: '시세트래킹', rows: [top, head, ...rows] }]);
+    if (!quiet) U.toast(`${list.length}장짜리 수집용 엑셀을 받았어요. 수집 버튼 [내 단지 호가]에 넣어 주세요.`);
   }
 
   async function upload(f) {
@@ -1098,6 +1171,7 @@ const OnePan = (() => {
     m.innerHTML = `<div class="modalbox" style="width:min(820px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>② 수집 결과 올리기 — 미리보기</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p style="margin:6px 0">수집 ${esc(String(res.at).slice(0, 16))} · 카드 ${pl.length}장 — 새로 생긴 호가 <b class="nw">${cnt('nw')}</b> · 오름 <b class="up">${cnt('up')}</b> · 내림 <b class="dn">${cnt('dn')}</b> · 같음 ${cnt('same')}${cnt('gone') ? ` · 호가 사라짐 ${cnt('gone')}` : ''} · 억대 칸이 바뀌는 카드 <b>${moves}</b>장${res.miss.length ? ` · 한판정리에 없는 줄 ${res.miss.length}개(건너뜀)` : ''}</p>
       <p style="margin:0 0 6px">🗓 수집일 ${esc(String(res.at).slice(0, 10))} → <b>${ymLabel(ym)}</b> 기록으로 넣어요.${had ? ` 이 달 기록이 이미 있는 카드 ${had}장은 <b>새 것으로 바꿔요.</b>` : ''}${later ? ` (더 최근 달 기록이 있는 카드 ${later}장은 판의 '최신'이 그대로예요)` : ''}</p>
+      ${res.skipped ? `<p style="margin:0 0 6px;color:#f59e0b">⚠ 수집 버튼이 못 모은 줄 <b>${res.skipped}개</b>(네이버에서 못 찾음·불러오기 실패·중간에 멈춤 — 수집일 빈칸)는 건너뛰어요. 그 카드의 지난 호가는 그대로예요.</p>` : ''}
       <p class="hint" style="margin:0 0 6px">올리기 직전 상태는 <b>복구 지점</b>으로 자동 저장돼요. 다른 탭(시세트래킹·전수조사)의 기록은 바뀌지 않아요.</p>
       <div style="max-height:50vh;overflow:auto"><table><tr><th>단지 · 평형</th><th>매매 호가</th><th>억대 칸</th></tr>${body || '<tr><td colspan="3">바뀌는 호가가 없어요. (수집일만 새로 적어요)</td></tr>'}</table></div>
       <div class="oprow"><button class="primary" id="opApply">한판에 올리기</button><button data-close>취소</button></div></div>`;
@@ -1170,44 +1244,64 @@ const OnePan = (() => {
     if (!regs.length) return U.toast('올라간 네이버 단지 목록이 없어요. 🔗 네이버 단지 연결에서 지역 목록을 먼저 만들어 올려 주세요.');
     const cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
     regs.sort((a, b) => ord(a[0]) - ord(b[0]) || a[1].label.localeCompare(b[1].label, 'ko'));
+    const codes = regs.map(([c]) => c), info = Object.fromEntries(regs);
     const inPan = (code) => Object.values(S.items).filter(it => it.code === code).length;
-    const f = S.opts.rf || { ps: [59, 74, 84], gmin: 0, gmax: 0, hh: 300, yr: 0, kinds: ['A01', 'A04', 'B01'] };
+    const f = { ps: [59, 74, 84], gmin: 0, gmax: 0, hh: 300, yr: 0, kinds: ['A01', 'A04', 'B01'], ...(S.opts.rf || {}) };
+    const sel = new Set((f.codes || []).filter(c => info[c]));
     const m = modal();
-    m.innerHTML = `<div class="modalbox" style="width:min(720px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>🗺 지역 전체 넣기</strong><span class="grow"></span><button data-close>닫기</button></div>
-      <p class="hint" style="margin:6px 0">고른 지역의 네이버 단지 중 조건에 맞는 단지·평형을 한꺼번에 넣어요. <b>호가는 모으지 않아요</b> — 넣은 카드는 "호가 없음" 줄에 모여요<span class="col-only">. ① 수집용 엑셀 → 수집 버튼 → ② 결과 올리기로 호가를 넣으면 억대 칸으로 올라가요</span>.</p>
-      <div class="oprow"><label>지역 <select id="opRg">${regs.map(([c, r]) => `<option value="${c}">${esc(r.label.replace(/^(서울특별시|경기도|인천광역시)\s*/, ''))} (${r.n}${inPan(c) ? ` · 판에 ${inPan(c)}` : ''})</option>`).join('')}</select></label></div>
+    m.innerHTML = `<div class="modalbox" style="width:min(760px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>🗺 지역 전체 넣기</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:6px 0">고른 지역들의 네이버 단지 중 조건에 맞는 단지·평형을 한꺼번에 넣어요. <b>호가는 모으지 않아요</b> — 넣은 카드는 "호가 없음" 줄에 모여요<span class="col-only">. ① 수집용 엑셀 → 수집 버튼 → ② 결과 올리기로 호가를 채워요</span>.</p>
+      ${regPickHtml(codes, sel, c => ` ${info[c].n}${inPan(c) ? ` · 판에 ${inPan(c)}` : ''}`)}
       <div class="oprow"><span>평형</span><span class="presets" id="opRPs">${[59, 74, 84].map(b => `<button type="button" data-b="${b}" class="${f.ps.includes(b) ? 'on' : ''}">${b}</button>`).join('')}<button type="button" data-b="all" class="${!f.ps.length ? 'on' : ''}">전체 평형</button></span>
         <label>전용 <input type="number" id="opRGmin" min="0" style="width:70px" value="${f.gmin || ''}" placeholder="㎡~"> ~ <input type="number" id="opRGmax" min="0" style="width:70px" value="${f.gmax || ''}" placeholder="~㎡"></label></div>
       <div class="oprow"><label>세대수 <input type="number" id="opRHh" min="0" step="50" style="width:80px" value="${f.hh || ''}" placeholder="전체"> 이상</label>
         <label>연식 <input type="number" id="opRYr" min="1970" max="2035" style="width:80px" value="${f.yr || ''}" placeholder="전체"> 년 이후</label></div>
       <div class="oprow"><span>종류</span>${[['A01', '아파트'], ['A04', '재건축'], ['B01', '분양권']].map(([k, n]) => `<label><input type="checkbox" data-k="${k}" ${f.kinds.includes(k) ? 'checked' : ''}> ${n}</label>`).join('')}</div>
-      <p id="opRCnt" style="margin:8px 0;font-weight:700">조건에 맞는 단지를 세는 중…</p>
-      <div id="opRList" style="max-height:32vh;overflow:auto;font-size:12.5px"></div>
-      <div class="oprow"><button class="primary" id="opRGoX" disabled title="조건에 맞는 단지를 판에 넣고, 이 단지들만 수집용 엑셀로 바로 받아요">넣고 수집용 엑셀 받기</button><button id="opRGo" disabled>넣기만</button><button id="opRDel">이 지역 단지 판에서 모두 빼기</button><button data-close>닫기</button></div></div>`;
+      <p id="opRCnt" style="margin:8px 0;font-weight:700">지역을 골라 주세요.</p>
+      <div id="opRList" style="max-height:28vh;overflow:auto;font-size:12.5px"></div>
+      <div class="col-only">${xModeHtml((S.opts.xr || {}).mode)}</div>
+      <div class="oprow"><button class="primary" id="opRGoX" disabled title="조건에 맞는 단지를 판에 넣고, 이 단지들만 수집용 엑셀로 바로 받아요">넣고 수집용 엑셀 받기</button><button id="opRGo" disabled>넣기만</button><button id="opRDel" disabled>고른 지역 단지 판에서 모두 빼기</button><button data-close>닫기</button></div></div>`;
     m.hidden = false;
     const $ = (id) => document.getElementById(id);
-    let file = null, picks = [];
+    const files = new Map();                 // 지역코드 → 네이버 단지 목록 (한 번만 받음)
+    let picks = new Map(), run = 0, picked = () => [];
     const read = () => ({ ps: [...m.querySelectorAll('#opRPs button.on[data-b]')].map(b => b.dataset.b).filter(b => b !== 'all').map(Number),
       gmin: +$('opRGmin').value || 0, gmax: +$('opRGmax').value || 0, hh: +$('opRHh').value || 0, yr: +$('opRYr').value || 0,
       kinds: [...m.querySelectorAll('input[data-k]:checked')].map(x => x.dataset.k) });
-    const count = async () => {
-      const code = $('opRg').value; $('opRCnt').textContent = '단지 목록을 불러오는 중…'; $('opRGo').disabled = true;
-      if (!file || file.code !== code) { const j = await nvGet(`${code}.json`); file = { code, items: (j && j.items) || [] }; }
-      if (code !== $('opRg').value) return;
-      const c = read(); picks = [];
-      for (const x of file.items) {
+    const pickOf = (items, c) => {
+      const out = [];
+      for (const x of items) {
         if (c.kinds.length && !c.kinds.includes(x.t || 'A01')) continue;
         if (c.hh && (+x.hh || 0) < c.hh) continue;
         const yr = +String(x.ua || '').slice(0, 4) || 0;
         if (c.yr && yr && yr < c.yr) continue;
         const gs = Object.keys(pyeongsOf(x)).map(Number).filter(g => (!c.ps.length || c.ps.includes(binOf(g))) && (!c.gmin || g >= c.gmin) && (!c.gmax || g <= c.gmax));
-        if (gs.length) picks.push({ x, gs });
+        if (gs.length) out.push({ x, gs });
       }
-      picks.sort((a, b) => (b.x.hh || 0) - (a.x.hh || 0));
-      const nCard = picks.reduce((a, p) => a + p.gs.length, 0), had = picks.filter(p => S.items[p.x.n]).length;
-      $('opRCnt').textContent = `조건에 맞는 단지 ${picks.length}개 · 카드 ${nCard}장${had ? ` (이미 판에 있는 단지 ${had}개는 평형만 더해요)` : ''}`;
-      $('opRList').innerHTML = picks.slice(0, 300).map(p => `<div>${esc(p.x.nm)}${KIND[p.x.t] ? ` <span class="tg">${KIND[p.x.t]}</span>` : ''} <span class="hint">${esc(p.x.dn || '')} · ${(+p.x.hh || 0).toLocaleString()}세대${p.x.ua ? ` · ${String(p.x.ua).slice(0, 4)}년` : ''} · ${p.gs.map(g => g + '㎡').join(', ')}</span>${S.items[p.x.n] ? ' <span class="hint">(판에 있음)</span>' : ''}</div>`).join('') + (picks.length > 300 ? `<div class="hint">… 외 ${picks.length - 300}개</div>` : '');
-      $('opRGo').disabled = $('opRGoX').disabled = !picks.length;
+      return out.sort((a, b) => (b.x.hh || 0) - (a.x.hh || 0));
+    };
+    const count = async (codesArg) => {
+      const my = ++run, codesSel = Array.isArray(codesArg) ? codesArg : picked();
+      ['opRGo', 'opRGoX'].forEach(id => { $(id).disabled = true; }); $('opRDel').disabled = !codesSel.some(c => inPan(c));
+      if (!codesSel.length) { picks = new Map(); $('opRCnt').textContent = '지역을 골라 주세요.'; $('opRList').innerHTML = ''; return; }
+      const need = codesSel.filter(c => !files.has(c));
+      if (need.length) {
+        $('opRCnt').textContent = `단지 목록을 불러오는 중… (${need.length}곳)`;
+        await Promise.all(need.map(async c => { const j = await nvGet(`${c}.json`); files.set(c, (j && j.items) || []); }));
+      }
+      if (my !== run) return;
+      const c = read(); picks = new Map(codesSel.map(code => [code, pickOf(files.get(code) || [], c)]));
+      let nCx = 0, nCard = 0, had = 0;
+      for (const ps of picks.values()) { nCx += ps.length; nCard += ps.reduce((a, p) => a + p.gs.length, 0); had += ps.filter(p => S.items[p.x.n]).length; }
+      $('opRCnt').textContent = `${codesSel.length}곳 · 조건에 맞는 단지 ${nCx}개 · 카드 ${nCard}장${had ? ` (이미 판에 있는 단지 ${had}개는 평형만 더해요)` : ''}`;
+      let shown = 0;
+      $('opRList').innerHTML = [...picks].map(([code, ps]) => {
+        const head = `<div style="margin-top:6px;font-weight:700">${esc(regName(code))} <span class="hint" style="margin:0">단지 ${ps.length}개 · 카드 ${ps.reduce((a, p) => a + p.gs.length, 0)}장</span></div>`;
+        const lines = ps.slice(0, Math.max(0, 300 - shown)).map(p => `<div>${esc(p.x.nm)}${KIND[p.x.t] ? ` <span class="tg">${KIND[p.x.t]}</span>` : ''} <span class="hint">${esc(p.x.dn || '')} · ${(+p.x.hh || 0).toLocaleString()}세대${p.x.ua ? ` · ${String(p.x.ua).slice(0, 4)}년` : ''} · ${p.gs.map(g => g + '㎡').join(', ')}</span></div>`);
+        shown += lines.length;
+        return head + lines.join('');
+      }).join('') + (shown >= 300 ? '<div class="hint">… (목록은 300개까지만 보여요)</div>' : '');
+      $('opRGo').disabled = $('opRGoX').disabled = !nCard;
     };
     m.querySelector('#opRPs').onclick = (e) => {
       const b = e.target.closest('button[data-b]'); if (!b) return;
@@ -1215,36 +1309,45 @@ const OnePan = (() => {
       else { b.classList.toggle('on'); const any = m.querySelectorAll('#opRPs button.on[data-b]:not([data-b="all"])').length; m.querySelector('#opRPs [data-b="all"]').classList.toggle('on', !any); }
       count();
     };
-    ['opRg', 'opRGmin', 'opRGmax', 'opRHh', 'opRYr'].forEach(id => { $(id).onchange = count; });
-    m.querySelectorAll('input[data-k]').forEach(x => { x.onchange = count; });
-    const addPicks = (withXls) => {
-      const code = $('opRg').value; let nNew = 0, nCard = 0;
-      for (const { x, gs } of picks) {
-        const it = S.items[x.n] || fromNaver(code, x);
-        if (!S.items[x.n]) nNew++;
-        const before = new Set(it.sel || []); gs.forEach(g => before.add(g));
-        nCard += before.size - (it.sel || []).length;
-        it.sel = [...before].sort((a, b) => a - b); S.items[x.n] = it;
+    ['opRGmin', 'opRGmax', 'opRHh', 'opRYr'].forEach(id => { $(id).onchange = () => count(); });
+    m.querySelectorAll('input[data-k]').forEach(x => { x.onchange = () => count(); });
+    picked = regPickWire(m, (cs) => count(cs));
+    const addPicks = async (withXls) => {
+      let nNew = 0, nCard = 0;
+      const groups = [];
+      for (const [code, ps] of picks) {
+        const list = [];
+        for (const { x, gs } of ps) {
+          const it = S.items[x.n] || fromNaver(code, x);
+          if (!S.items[x.n]) nNew++;
+          const before = new Set(it.sel || []); gs.forEach(g => before.add(g));
+          nCard += before.size - (it.sel || []).length;
+          it.sel = [...before].sort((a, b) => a - b); S.items[x.n] = it;
+          gs.forEach(g => list.push({ it, g }));
+        }
+        groups.push({ code, list });
       }
-      S.opts.rf = read(); save(); saveOpts(); m.hidden = true; render();
-      const rn = regName(code);
+      S.opts.rf = { ...read(), codes: [...picks.keys()] };
+      if (withXls) S.opts.xr = { ...(S.opts.xr || {}), mode: xModeOf(m) };
+      save(); saveOpts(); render();
+      const rn = groups.length === 1 ? regName(groups[0].code) : `${groups.length}곳`;
       if (withXls) {
-        const list = []; picks.forEach(({ x, gs }) => gs.forEach(g => list.push({ it: S.items[x.n], g })));
-        writeXls(list, rn);
-        U.toast(`${rn}: 단지 ${nNew}개 새로 넣고(카드 +${nCard}) 이 단지들 ${list.length}장짜리 수집용 엑셀을 받았어요. 수집 버튼 [내 단지 호가]에 넣어 주세요.`);
-      } else U.toast(`${rn}: 단지 ${nNew}개 새로 넣고 카드 ${nCard}장 늘었어요. 이제 ① 수집용 엑셀로 호가를 모아 주세요.`);
+        await writeMany(groups, xModeOf(m), $('opRGoX'));
+        m.hidden = true;
+        U.toast(`${rn}: 단지 ${nNew}개 새로 넣고(카드 +${nCard}) 수집용 엑셀을 받았어요. 수집 버튼 [내 단지 호가]에 넣어 주세요.`);
+      } else { m.hidden = true; U.toast(`${rn}: 단지 ${nNew}개 새로 넣고 카드 ${nCard}장 늘었어요. 이제 ① 수집용 엑셀로 호가를 모아 주세요.`); }
     };
     $('opRGo').onclick = () => addPicks(false);
     $('opRGoX').onclick = () => addPicks(true);
     $('opRDel').onclick = async () => {
-      const code = $('opRg').value, list = Object.values(S.items).filter(it => it.code === code);
-      if (!list.length) return U.toast('이 지역에는 판에 넣은 단지가 없어요.');
-      if (!confirm(`${regName(code)}의 단지 ${list.length}개를 한판정리에서 모두 뺄까요? (모은 호가도 같이 지워져요 · 복구 지점이 먼저 저장돼요)`)) return;
-      if (typeof Safety !== 'undefined' && Safety.point) await Safety.point('한판정리 지역 빼기 직전', `${regName(code)} · ${list.length}개`);
+      const codesSel = picked(), list = Object.values(S.items).filter(it => codesSel.includes(it.code));
+      if (!list.length) return U.toast('고른 지역에는 판에 넣은 단지가 없어요.');
+      const names = codesSel.filter(c => inPan(c)).map(regName).join(', ');
+      if (!confirm(`${names}의 단지 ${list.length}개를 한판정리에서 모두 뺄까요? (모은 호가도 같이 지워져요 · 복구 지점이 먼저 저장돼요)`)) return;
+      if (typeof Safety !== 'undefined' && Safety.point) await Safety.point('한판정리 지역 빼기 직전', `${names} · ${list.length}개`);
       list.forEach(it => { delete S.items[it.n]; }); save(); m.hidden = true; render();
-      U.toast(`${regName(code)} 단지 ${list.length}개를 뺐어요.`);
+      U.toast(`${names} 단지 ${list.length}개를 뺐어요.`);
     };
-    count();
   }
 
   /* ═════════ 5단계: 설정 (지역 순서 · 억대 칸 · 카드 크기) · 휴대폰 넘겨 보기 ═════════ */

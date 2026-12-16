@@ -374,7 +374,7 @@ const OnePanCore = (() => {
       if (!hit) { miss.push(x); continue; }
       out.push({ ...hit, s: x.s ?? null, sn: x.sn ?? null, r: x.r ?? null, rn: x.rn ?? null, sk: !!x.sk, ls: x.ls ?? null, lsd: x.lsd || '' });
     }
-    return { ym: res.ym, at: res.at || '', rows: out, miss };
+    return { ym: res.ym, at: res.at || '', rows: out, miss, skipped: res.skipped || 0 };   // skipped = 수집 버튼이 못 모은 줄(수집일 빈칸) — 지난 호가 그대로 둠
   }
 
   /** 네이버 단지 하나 → 저장할 단지 (평형 목록 포함) */

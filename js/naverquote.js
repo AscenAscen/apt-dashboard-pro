@@ -65,12 +65,15 @@ const NaverQuote = (() => {
     if (h < 1) throw new Error('수집용 엑셀이 아니에요. (맨 뒤 "아틀라스ID" 칸이 없어요)');
     const head = aoa[h], top = aoa[h - 1], ci = (n) => head.indexOf(n);
     const idC = ci('아틀라스ID'), dC = ci('수집일'), kC = ci('세낀'), lsC = ci('세낀최저'), ldC = ci('세낀입주');
-    const body = aoa.slice(h + 1).filter(r => r[idC]);
+    const all = aoa.slice(h + 1).filter(r => r[idC]);
+    /* 2026.12 수집 버튼이 못 모은 줄(네이버에서 못 찾음 · 불러오기 실패 · 멈춰서 안 모은 줄)은 "수집일"이 비어 있어요 → 건너뜀
+       (예전엔 빈 값으로 읽혀서 한판정리에서 "호가 사라짐"으로 덮어썼음) */
+    const body = dC >= 0 ? all.filter(r => String(r[dC] ?? '').trim()) : all, skipped = all.length - body.length;
     const at = String((body.find(r => r[dC]) || [])[dC] || ''), ym = ymOf(at);
-    if (!ym) throw new Error('"수집일" 칸이 비어 있어요. 수집 버튼으로 채운 엑셀을 올려 주세요.');
+    if (!ym) throw new Error(all.length ? '수집한 줄이 하나도 없어요 ("수집일" 칸이 모두 비어 있어요). 수집 버튼으로 채운 결과 엑셀인지 확인해 주세요.' : '"수집일" 칸이 비어 있어요. 수집 버튼으로 채운 엑셀을 올려 주세요.');
     const g = head.findIndex((x, i) => x === '매매' && String(top[i]).trim() === Tracking.ymLabel(ym));
     if (g < 0) throw new Error(`엑셀에 ${Tracking.ymLabel(ym)} 칸이 없어요.`);
-    return { ym, at, rows: body.map(r => ({ id: String(r[idC]), s: numOr(r[g]), sn: numOr(r[g + 1]), r: numOr(r[g + 3]), rn: numOr(r[g + 4]), sk: String(r[kC]).trim() === '세낀', ls: lsC >= 0 ? numOr(r[lsC]) : null, lsd: ldC >= 0 ? String(r[ldC] || '') : '' })) };
+    return { ym, at, rows: body.map(r => ({ id: String(r[idC]), s: numOr(r[g]), sn: numOr(r[g + 1]), r: numOr(r[g + 3]), rn: numOr(r[g + 4]), sk: String(r[kC]).trim() === '세낀', ls: lsC >= 0 ? numOr(r[lsC]) : null, lsd: ldC >= 0 ? String(r[ldC] || '') : '' })) , skipped };
   }
 
   /* ── 미리보기 계산 ── */
