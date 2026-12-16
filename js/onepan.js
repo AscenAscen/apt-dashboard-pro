@@ -150,6 +150,18 @@ const OnePan = (() => {
 #opModal .gbox{position:relative;height:320px;margin-top:8px}
 #opModal .oprow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
 #opModal tr.jit,#tab-onepan .opcard .jit{opacity:.45}
+#tab-onepan.lay-one .opboard{width:100%}#tab-onepan .opflow{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:4px}
+#tab-onepan[data-size="s"] .opflow{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}#tab-onepan[data-size="l"] .opflow{grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+#tab-onepan .opboard th.opall{text-align:left}#tab-onepan .opboard th.opall small{font-weight:400;color:var(--sub,#8b949e);margin-left:6px}
+#tab-onepan .opcard .rgn{font-size:10px;color:var(--sub,#8b949e);margin-left:4px;font-weight:400}
+#tab-onepan .optblbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 6px}
+#tab-onepan .optblw{overflow:auto;max-height:78vh;border:1px solid var(--line,#30363d);border-radius:10px}
+#tab-onepan .optbl{border-collapse:collapse;width:100%;font-size:12.5px}#tab-onepan .optbl th{position:sticky;top:0;background:var(--panel2,#1c2128);cursor:pointer;white-space:nowrap;padding:6px 8px;text-align:left;z-index:1}
+#tab-onepan .optbl th.on{color:var(--accent,#58a6ff)}#tab-onepan .optbl th.ns{cursor:default}#tab-onepan .optbl td{padding:4px 8px;border-top:1px solid var(--line,#30363d);white-space:nowrap}
+#tab-onepan .optbl td.r{text-align:right}#tab-onepan .optbl tr.optr{cursor:pointer}#tab-onepan .optbl tr.optr:hover td{background:rgba(88,166,255,.08)}#tab-onepan .optbl tr.sr td:nth-child(2){color:#ef4444}
+#tab-onepan .optbl .dl.up,#tab-onepan .optbl .cg.up{color:#e5484d}#tab-onepan .optbl .dl.dn,#tab-onepan .optbl .cg.dn{color:#3e8bff}#tab-onepan .optbl .cg{font-size:11px;font-weight:700;margin-left:4px}
+#tab-onepan .opdirw{display:inline-flex;gap:0}#tab-onepan .opdirw button:first-child{border-radius:8px 0 0 8px}#tab-onepan .opdirw button:last-child{border-radius:0 8px 8px 0;border-left:0;padding:0 8px}
+#tab-onepan #opDir.hot{background:rgba(234,179,8,.18);border-color:#eab308;color:#eab308;font-weight:700}
 #opModal .opstt td,#opModal .opstt th{padding:4px 8px;border-bottom:1px solid var(--line,#30363d);white-space:nowrap}#opModal .opstt .r{text-align:right}
 #opModal .opstt tr.st-old td:first-child b{color:#f87171}#opModal .opstt tr.st-none td{color:var(--sub,#8b949e)}
 #opModal .opchg tr[data-n]{cursor:pointer}#opModal .opchg tr[data-n]:hover td{background:rgba(88,166,255,.08)}
@@ -211,7 +223,8 @@ const OnePan = (() => {
         <span class="fhost"><input type="search" id="opFind" placeholder="🔎 단지 검색해서 넣기 (네이버 단지 이름, 예: 헬리오시티)" autocomplete="off"></span>
         <button type="button" id="opRegion" title="지역을 골라 그 지역 네이버 단지를 조건에 맞게 한꺼번에 넣어요 (호가는 모으지 않아요)">🗺 지역 전체 넣기</button>
         <button type="button" id="opXls" title="넣어 둔 평형을 아틀라스 수집 버튼 [내 단지 호가]에 넣을 엑셀로 받아요">⬇ ① 수집용 엑셀 받기</button>
-        <button type="button" id="opUp" class="primary" title="수집 버튼이 만든 결과 엑셀(.xlsx) 또는 .json">⬆ ② 수집 결과 올리기</button>
+        <button type="button" id="opUp" class="primary" title="수집 버튼이 만든 결과 엑셀(.xlsx) 또는 .json — 여러 개 골라도 돼요">⬆ ② 수집 결과 올리기</button>
+        <span class="opdirw"><button type="button" id="opDir">📁 폴더에서 새 결과 올리기</button><button type="button" id="opDirSet" title="결과 폴더 연결·바꾸기">⚙</button></span>
         <button type="button" id="opBoardX" title="호가가 채워진 지금 한판을 엑셀로 받아요 (시트 두 장: 한판 · 목록). 내 컴퓨터에만 저장돼요">📥 한판 엑셀</button>
         <input type="file" id="opFile" accept=".xlsx,.json" multiple hidden>
         <button type="button" id="opFTog" class="opmob" title="평형·세대수·연식 필터 열기/닫기">필터 ▾</button>
@@ -253,6 +266,7 @@ const OnePan = (() => {
         <select id="opTrkF" hidden title="시세트래킹 폴더"></select>
       </div>
       <div class="opbar" id="opView">
+        <span class="opseg" id="opLay" title="판 모양 — 지역별: 지역마다 열 · 한 줄: 모든 지역을 억대 줄 하나에 비싼 순 · 가격순 표: 순위 표">판 모양 <button type="button" data-lay="reg">지역별</button><button type="button" data-lay="one">한 줄</button><button type="button" data-lay="tbl">가격순 표</button></span>
         <label title="판을 그 달 호가 기록으로 보여 줘요. '최신'은 카드마다 가장 최근에 올린 달">🗓 기준 달 <select id="opVm"></select></label>
         <label title="📊 지난 호가와 비교를 켰을 때 ▲▼를 어느 달과 비교할지">비교 달 <select id="opCm"></select></label>
         <button type="button" id="opHist" title="달별로 올린 호가 기록 보기 · 지우기 · 엑셀로 받기">🗂 달별 기록</button>
@@ -291,6 +305,7 @@ const OnePan = (() => {
     $('opHist').onclick = histDlg;
     $('opChg').onclick = chgDlg;
     $('opStat').onclick = statusDlg;
+    $('opLay').onclick = (e) => { const b = e.target.closest('button[data-lay]'); if (!b) return; S.opts.lay = b.dataset.lay; saveOpts(); render(); };
     $('opAxis').onclick = (e) => { const b = e.target.closest('button[data-ax]'); if (!b) return; S.opts.axis = b.dataset.ax; saveOpts(); syncFilters(); render(); };
     $('opSort').onchange = () => { S.opts.sort = $('opSort').value; saveOpts(); render(); };
     // 🏷 카드 표시
@@ -340,6 +355,10 @@ const OnePan = (() => {
     $('opFTog').onclick = () => root.classList.toggle('fopen');
     window.addEventListener('resize', () => { if (!root.hidden && isMobile() !== lastMobile) render(); });
     $('opUp').onclick = () => $('opFile').click();
+    $('opDir').onclick = () => dirUpload();
+    $('opDirSet').onclick = async () => { if (await dirPick()) dirBadge(); };
+    dirKV('readonly', st => st.get('dir')).then(h => { if (h && h.kind === 'directory') DIRH = h; dirBadge(); }).catch(() => dirBadge());
+    window.addEventListener('focus', () => { if (root && root.offsetParent) dirBadge(); });   // 다른 창에서 수집하고 돌아오면 개수 다시 셈
     $('opBoardX').onclick = boardXlsDlg;
     $('opFile').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) handleFiles(fs); };
     root.addEventListener('dragover', (e) => { if (e.dataTransfer && [...(e.dataTransfer.items || [])].some(i => i.kind === 'file')) e.preventDefault(); });   // 결과 파일을 판에 끌어다 놓아도 올라감
@@ -353,7 +372,10 @@ const OnePan = (() => {
       const bt = e.target.closest('tbody th[data-bi]'); if (bt) { F.bandClick(+bt.dataset.bi, e, bt); return; }
       const th = e.target.closest('thead th[data-code]'); if (th) { if (e.ctrlKey || e.metaKey) { F.ctrlPick(th.dataset.code, th); return; } colMenu(th.dataset.code); return; }
       const fc = e.target.closest('td.fold'); if (fc) { colMenu(fc.dataset.code); return; }
-      const c = e.target.closest('.opcard'); if (!c) return; if (S.opts.trk) trkMenu(c.dataset.n, +c.dataset.g); else cardMenu(c.dataset.n, +c.dataset.g); };
+      const ts = e.target.closest('th[data-ts]');
+      if (ts && !ts.classList.contains('ns')) { const k = ts.dataset.ts, o = S.opts.tsort || { k: 'v', d: -1 }; S.opts.tsort = { k, d: o.k === k ? -o.d : (['nm', 'reg', 'at'].includes(k) ? 1 : -1) }; saveOpts(); render(); return; }
+      if (e.target.closest('[data-act="tblx"]')) { tblXls(); return; }
+      const c = e.target.closest('.opcard, .optr'); if (!c) return; if (S.opts.trk) trkMenu(c.dataset.n, +c.dataset.g); else cardMenu(c.dataset.n, +c.dataset.g); };
     F.wire();
     syncFilters();
   }
@@ -466,7 +488,7 @@ const OnePan = (() => {
     const bar = sh.rateBar && c.rate != null ? ` style="border-left-color:rgba(48,164,108,${Math.min(1, Math.max(.15, (c.rate - 40) / 40)).toFixed(2)})"` : '';
     const old = !it.trk && !S.opts.vm && q.at && (Date.now() - new Date(String(q.at).replace(' ', 'T')).getTime()) > 30 * 864e5;
     return `<button type="button" class="opcard${c.s == null ? ' noq' : ''}${old ? ' old' : ''}"${bar} data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${q.ym ? ` · ${ymLabel(q.ym)} 기록` : ''}${q.at ? ` · ${esc(String(q.at).slice(0, 16))} 수집` : ''}${q.atText ? ` · ${esc(q.atText)}` : ''}${old ? ' (30일 넘은 호가)' : ''}${c.rAlt ? ` · * 전세는 ${ymLabel(q.rAltYm)} 호가로 계산` : ''}${c.sR ? ` · 매매는 ${dFull(c.sR.d)} 실거래` : ''}${c.rR ? ` · 전세는 ${dFull(c.rR.d)} 실거래` : ''} · 눌러서 메뉴">` +
-      `${star}<b>${esc(it.nm)}</b>${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>${tags}` + line.replace(/<\/span>$/, `${surge}</span>`) + real + memo +
+      `${star}<b>${esc(it.nm)}</b>${ONE ? `<span class="rgn">${esc(regName(it.code))}</span>` : ''}${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>${tags}` + line.replace(/<\/span>$/, `${surge}</span>`) + real + memo +
       (S.opts.ls !== false && q.ls != null && (c.s == null || q.ls < c.s) ? `<span class="lx" title="세 낀 매물까지 포함한 최저 호가${q.lsd ? ' · 그 매물 입주가능일: ' + esc(q.lsd) : ''}">세낀 최저 ${eok(q.ls)}${q.lsd ? ` · ${esc(String(q.lsd).replace(/\s*이후.*$/, '').slice(0, 14))}` : ''}</span>` : '') + `</button>`;
   }
   /* ═════════ 가격대·지역 거르기 (2026.12) ═════════
@@ -647,6 +669,95 @@ const OnePan = (() => {
     return Object.assign(st, { prOn, inPr, bandIn, regOk, passView, spanLabel, fixOpts, bandClick, extend, setOnly, ctrlPick, draw, openPane, wire });
   })();
 
+  /* ═════════ 판 모양 (2026.12): 지역별 · 한 줄(모든 지역을 억대 줄 하나에, 비싼 순) · 가격순 표 ═════════ */
+  const byValDesc = (a, b) => ((b.v ?? -Infinity) - (a.v ?? -Infinity)) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g;
+  let ONE = false;                                    // 한 줄 판을 그리는 중 → 카드에 지역 이름
+  const TCOL = [
+    ['rk', '#', null], ['v', '', (c) => c.v], ['band', '억대 칸', null], ['nm', '단지', (c) => c.it.nm], ['reg', '지역', null], ['g', '평형', (c) => c.g],
+    ['yr', '연식', (c) => +c.it.yr || null], ['hh', '세대수', (c) => +c.it.hh || null], ['s', '매매 호가', (c) => c.s], ['r', '전세', (c) => tblR(c)], ['gap', '갭(매−전)', (c) => tblGap(c)],
+    ['rate', '전세가율', (c) => c.rate], ['sn', '매매 매물', (c) => (c.q || {}).sn], ['chg', '변동', null], ['at', '수집일', (c) => String((c.q || {}).at || '')],
+  ];
+  const tblR = (c) => { const q = c.q || {}; return q.r != null ? q.r : c.rAlt ? q.rAlt : null; };
+  const tblGap = (c) => (c.inv != null ? c.inv : c.s != null && tblR(c) != null ? c.s - tblR(c) : null);
+  function tblHtml(list, bs, inv) {
+    const ts = S.opts.tsort || { k: 'v', d: -1 }, cols = columns(), ord = (code) => { const i = cols.indexOf(code); return i < 0 ? 999 : i; };
+    const val = { v: (c) => c.v, reg: (c) => ord(c.it.code), band: (c) => c.v, ...Object.fromEntries(TCOL.filter(x => x[2]).map(x => [x[0], x[2]])) };
+    const get = val[ts.k] || val.v;
+    const withV = list.filter(c => c.v != null), noV = list.length - withV.length;
+    const rows = withV.slice().sort((a, b) => { const x = get(a), y = get(b); if (x == null && y == null) return byValDesc(a, b); if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * ts.d || byValDesc(a, b); });
+    const lab = (v) => { const i = bandIdx(bs, v); return i < 0 ? '' : bs[i].label; };
+    const head = TCOL.map(([k, t]) => `<th data-ts="${k}" class="${k === ts.k ? 'on' : ''}${['rk', 'chg'].includes(k) ? ' ns' : ''}">${k === 'v' ? (inv ? '투자금' : '매매 호가') : t}${k === ts.k ? (ts.d < 0 ? ' ▼' : ' ▲') : ''}</th>`).filter((_, i) => !(TCOL[i][0] === 's' && !inv)).join('');
+    const body = rows.slice(0, 3000).map((c, i) => {
+      const q = c.q || {}, r = tblR(c), gap = tblGap(c), ck = CHG && CHG.map.get(`${c.it.n}#${c.g}`);
+      const cmp = c.cmp && (c.cmp.kind === 'up' || c.cmp.kind === 'dn') ? `<span class="dl ${c.cmp.kind}">${c.cmp.kind === 'up' ? '▲' : '▼'}${eokD(Math.abs(c.cmp.d))}</span>` : c.cmp && c.cmp.kind === 'new' ? '<span class="dl new">새 호가</span>' : '';
+      const ch = ck && ck[4] !== 'fail' && ck[2] != null && ck[3] != null && ck[2] !== ck[3] ? `<span class="cg ${ck[4]}">이번 ${ck[3] > ck[2] ? '▲' : '▼'}${eokD(Math.abs(ck[3] - ck[2]))}</span>` : ck && ck[4] === 'nw' ? '<span class="cg nw">이번 NEW</span>' : '';
+      const fl = c.it.fl && c.it.fl[c.g] ? '<span class="tg flx">⚠</span>' : '';
+      return `<tr class="optr${c.sR ? ' sr' : ''}" data-n="${esc(String(c.it.n))}" data-g="${c.g}"><td class="r">${i + 1}</td><td class="r"><b>${eok(c.v)}</b></td><td>${esc(lab(c.v))}</td><td>${esc(c.it.nm)}${KIND[c.it.kind] ? ` <span class="tg">${KIND[c.it.kind]}</span>` : ''}${q.sk ? ' <span class="tg">세낀</span>' : ''}${fl}</td>
+        <td>${esc(regName(c.it.code))}</td><td class="r">${c.g}㎡</td><td class="r">${c.it.yr || ''}</td><td class="r">${c.it.hh ? (+c.it.hh).toLocaleString() : ''}</td>${inv ? `<td class="r">${c.s != null ? eok(c.s) : ''}</td>` : ''}
+        <td class="r">${r != null ? eok(r) : ''}</td><td class="r">${gap != null ? eok(gap) : ''}</td><td class="r">${c.rate != null ? c.rate + '%' : ''}</td><td class="r">${q.sn ?? ''}</td><td>${cmp}${ch}</td><td>${esc(String(q.at || '').slice(2, 10))}</td></tr>`;
+    }).join('');
+    return `<div class="optblbar"><b>가격순 표</b><span class="hint" style="margin:0">카드 ${withV.length}장${noV ? ` · 가격 없는 카드 ${noV}장은 빼고 보여요` : ''}${rows.length > 3000 ? ' · 3,000줄까지 보여요 (엑셀은 전부)' : ''} · 칸 제목을 누르면 정렬 · 줄을 누르면 카드 메뉴</span><span class="grow"></span><button type="button" data-act="tblx">📥 이 표 엑셀로</button></div>
+      <div class="optblw"><table class="optbl"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${TCOL.length}">보여 줄 카드가 없어요.</td></tr>`}</tbody></table></div>`;
+  }
+  function tblXls() {
+    const bs = bands(); let list = cards().list; list.forEach(c => { c.cmp = cmpOf(c, bs); });
+    list = list.filter(F.passView).filter(c => c.v != null).sort(byValDesc);
+    const inv = S.opts.axis === 'inv', lab = (v) => { const i = bandIdx(bs, v); return i < 0 ? '' : bs[i].label; };
+    const head = ['순위', inv ? '투자금(만원)' : '매매 호가(만원)', '억대 칸', '단지', '시·도', '지역', '평형(㎡)', '연식', '세대수', '매매 호가(만원)', '전세(만원)', '갭(만원)', '전세가율(%)', '매매 매물 수', '세낀', '수집일', '네이버번호'];
+    const rows = list.map((c, i) => { const q = c.q || {}; return [i + 1, c.v, lab(c.v), c.it.nm, sidoOf(c.it.code), regName(c.it.code), c.g, c.it.yr || '', c.it.hh || '', c.s ?? '', tblR(c) ?? '', tblGap(c) ?? '', c.rate ?? '', q.sn ?? '', q.sk ? '세낀' : '', String(q.at || '').slice(0, 16), c.it.n]; });
+    const d = new Date(), p = (n) => String(n).padStart(2, '0');
+    U.xlsx(`한판정리_가격순_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.xlsx`, [{ name: '가격순', rows: [head, ...rows] }]);
+  }
+
+  /* ═════════ 📁 폴더에서 새 결과 올리기 (2026.12): 수집 버튼이 결과를 저장하는 폴더를 한 번 연결 → 아직 안 올린 결과 파일만 골라 미리보기 ═════════
+     올린 파일 이름은 S.opts.upl 에 기록 (js/onepan-core.js applyMany) · 45일 넘은 파일은 빼요 · 휴대폰은 폴더를 못 읽어서 PC 만 */
+  let DIRH = null, DIRN = 0;
+  const RES_RE = /^네이버(호가|지역호가)_.*\.(xlsx|json)$/i;
+  const dirKV = (mode, fn) => new Promise((res, rej) => {
+    const o = indexedDB.open('atlasOnepan', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('kv');
+    o.onsuccess = () => { const tx = o.result.transaction('kv', mode), r = fn(tx.objectStore('kv')); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); };
+    o.onerror = () => rej(o.error);
+  });
+  async function dirPerm(ask) {
+    if (!DIRH) return false;
+    try { const o = { mode: 'read' }; if (await DIRH.queryPermission(o) === 'granted') return true; if (ask && await DIRH.requestPermission(o) === 'granted') return true; } catch (e) {}
+    return false;
+  }
+  async function dirNew() {
+    const done = new Set([...(S.opts.upl || []), ...(S.opts.log || []).map(l => l.file)]), lim = Date.now() - 45 * 864e5, out = [];
+    for await (const [name, h] of DIRH.entries()) {
+      if (h.kind !== 'file' || !RES_RE.test(name) || done.has(name)) continue;
+      const f = await h.getFile(); if (f.lastModified < lim) continue;
+      out.push(f);
+    }
+    const xl = new Set(out.filter(f => /\.xlsx$/i.test(f.name)).map(f => f.name.replace(/\.xlsx$/i, '')));
+    return out.filter(f => !(/\.json$/i.test(f.name) && xl.has(f.name.replace(/\.json$/i, '')))).sort((a, b) => a.lastModified - b.lastModified);   // 같은 이름 엑셀이 있으면 json 은 뺌
+  }
+  /** 버튼에 "아직 안 올린 결과 N개" 표시 (허락이 이미 있을 때만 조용히 셈) */
+  async function dirBadge() {
+    const b = document.getElementById('opDir'); if (!b) return;
+    DIRN = 0;
+    if (DIRH && await dirPerm(false)) { try { DIRN = (await dirNew()).length; } catch (e) { DIRN = 0; } }
+    b.textContent = `📁 폴더에서 새 결과 올리기${DIRN ? ` (${DIRN})` : ''}`;
+    b.classList.toggle('hot', DIRN > 0);
+    b.title = DIRH ? `연결한 폴더: ${DIRH.name}${DIRN ? ` · 아직 안 올린 결과 ${DIRN}개` : ''} (⚙로 폴더 바꾸기)` : '수집 버튼이 결과를 저장하는 폴더를 연결하면, 아직 안 올린 결과만 골라 한 번에 올려요';
+  }
+  async function dirPick() {
+    if (!window.showDirectoryPicker) { U.toast('이 브라우저는 폴더 연결을 지원하지 않아요. 크롬 PC 에서 써 주세요.'); return false; }
+    try { DIRH = await window.showDirectoryPicker({ id: 'atlasOnepan', mode: 'read' }); await dirKV('readwrite', st => st.put(DIRH, 'dir')); }
+    catch (e) { if (e && e.name !== 'AbortError') U.toast('폴더를 연결하지 못했어요: ' + (e.message || e)); return false; }
+    U.toast(`"${DIRH.name}" 폴더를 연결했어요. 앞으로 [📁 폴더에서 새 결과 올리기]를 누르면 아직 안 올린 결과만 골라 올려요.`);
+    return true;
+  }
+  async function dirUpload() {
+    if (!DIRH && !(await dirPick())) return;
+    if (!(await dirPerm(true))) return U.toast('폴더 읽기를 허락해야 올릴 수 있어요.');
+    let fs; try { fs = await dirNew(); } catch (e) { return U.toast('폴더를 읽지 못했어요: ' + (e.message || e) + ' · ⚙로 폴더를 다시 연결해 주세요.'); }
+    if (!fs.length) { dirBadge(); return U.toast(`"${DIRH.name}" 폴더에 아직 안 올린 결과가 없어요. (45일 안의 네이버호가_… 파일만 봐요)`); }
+    handleFiles(fs);
+  }
+
   function render() {
     const wrap = document.getElementById('opWrap'); if (!wrap) return;
     realLoad();
@@ -662,18 +773,23 @@ const OnePan = (() => {
     list = pOn ? listR.filter(c => F.inPr(c.v)) : listR;
     const fHid = nPre - list.length;
     // 칸마다 카드 모으기
-    const cell = new Map();          // `${code}|${band idx or 'none'}` → [card]
+    const lay = S.opts.trk && S.opts.lay === 'tbl' ? 'tbl' : (S.opts.lay || 'reg'); ONE = lay === 'one';
+    root.classList.toggle('lay-one', ONE); root.classList.toggle('lay-tbl', lay === 'tbl');
+    document.querySelectorAll('#opLay button').forEach(b => b.classList.toggle('on', b.dataset.lay === lay));
+    const cell = new Map();          // `${code}|${band idx or 'none'}` → [card]  (한 줄 판: code = ALL)
     const used = new Set();
     for (const c of list) {
-      const k = `${c.it.code}|${rowOf(bs, c)}`;
+      const k = `${ONE ? 'ALL' : c.it.code}|${rowOf(bs, c)}`;
       if (!cell.has(k)) cell.set(k, []); cell.get(k).push(c); used.add(c.it.code);
     }
-    for (const arr of cell.values()) sortCards(arr);
+    for (const arr of cell.values()) { if (ONE) arr.sort(byValDesc); else sortCards(arr); }   // 한 줄 판은 비싼 순
     const all = allCols();
     const only = (S.opts.colOnly || []).filter(c => all.includes(c));
     let cols = only.length ? all.filter(c => only.includes(c))                 // 고른 지역은 카드가 없어도 보여 줌
       : S.opts.empty || !used.size ? all : all.filter(c => used.has(c));
     cols = cols.filter(c => !(S.opts.colHide || []).includes(c));
+    const nRegs = cols.length;
+    if (ONE) cols = ['ALL'];
     // 휴대폰: 지역 2곳씩 넘겨 보기
     lastMobile = isMobile();
     let pager = '';
@@ -686,9 +802,9 @@ const OnePan = (() => {
     }
     F.curCols = cols.slice();
     const folded = new Set(S.opts.colFold || []);
-    const td = (code, k) => { const arr = cell.get(`${code}|${k}`) || []; return folded.has(code) ? `<td class="fold" data-code="${code}" title="접힌 지역 — 눌러서 펴기">${arr.length ? arr.length + '장' : ''}</td>` : `<td>${arr.map(cardHtml).join('')}</td>`; };
+    const td = (code, k) => { const arr = cell.get(`${code}|${k}`) || []; if (code === 'ALL') return `<td><div class="opflow">${arr.map(cardHtml).join('')}</div></td>`; return folded.has(code) ? `<td class="fold" data-code="${code}" title="접힌 지역 — 눌러서 펴기">${arr.length ? arr.length + '장' : ''}</td>` : `<td>${arr.map(cardHtml).join('')}</td>`; };
     const inv = S.opts.axis === 'inv';
-    const head = `<tr><th class="band">${inv ? '투자금' : '억대'}</th>${cols.map(c => `<th data-code="${c}" class="${folded.has(c) ? 'fold' : ''}" title="눌러서 이 지역 열 접기 · 숨기기">${folded.has(c) ? esc(regName(c).replace(/^\S+시\s+/, '')) : colName(c)}</th>`).join('')}</tr>`;
+    const head = ONE ? `<tr><th class="band">${inv ? '투자금' : '억대'}</th><th class="opall">전체 <small>지역 ${used.size}곳 · 억대 칸 안은 비싼 순</small></th></tr>` : `<tr><th class="band">${inv ? '투자금' : '억대'}</th>${cols.map(c => `<th data-code="${c}" class="${folded.has(c) ? 'fold' : ''}" title="눌러서 이 지역 열 접기 · 숨기기">${folded.has(c) ? esc(regName(c).replace(/^\S+시\s+/, '')) : colName(c)}</th>`).join('')}</tr>`;
     // 보여 줄 억대 줄: 가격대를 골랐으면 그 칸들 · 아니면 카드가 있는 맨 위~맨 아래 (단지가 있을 때만)
     let top = 0, bot = bs.length - 1;
     const selI = pOn ? bs.map((b, i) => (F.bandIn(b) ? i : -1)).filter(i => i >= 0) : [];
@@ -715,7 +831,7 @@ const OnePan = (() => {
     const nor = inv && list.some(c => rowOf(bs, c) === 'nor') ? `<tr class="none"><th class="band" title="매매 호가는 있는데 전세 호가가 없어(최근 3개월에도 없음) 투자금을 계산하지 못한 카드">전세 호가 없음</th>${cols.map(c => td(c, 'nor')).join('')}</tr>` : '';
     const none = pOn ? '' : `<tr class="none"><th class="band" title="매매 값이 없는 카드 (호가 없음${S.fill.sr.on ? ' · 기간 안 실거래도 없음' : ''})">가격 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;   // 가격대를 고르면 호가 없음 줄은 숨김
     root.dataset.size = S.opts.size || 'm';
-    wrap.innerHTML = pager + `<table class="opboard"><thead>${head}</thead><tbody>${rows}${nor}${none}</tbody></table>`;
+    wrap.innerHTML = lay === 'tbl' ? tblHtml(list, bs, inv) : pager + `<table class="opboard"><thead>${head}</thead><tbody>${rows}${nor}${none}</tbody></table>`;
     const nCx = S.opts.trk ? new Set(list.map(c => c.it.id)).size : Object.keys(S.items).length, nCard = list.length, nQ = list.filter(c => c.s != null && !c.sR).length;
     const last = (S.opts.log || [])[0];
     document.getElementById('opUpd').textContent = S.opts.vm ? `🗓 ${ymLabel(S.opts.vm)} 기록으로 보는 중${S.opts.trk ? ' (시세트래킹)' : ''}` : S.opts.trk ? '📈 시세트래킹 단지를 보는 중 (각 단지의 가장 최근 달 호가 · 읽기만 해요)' : last ? `호가 업데이트: ${String(last.at).slice(0, 16)} (${last.n}장)` : '아직 올린 호가가 없어요';
@@ -725,7 +841,7 @@ const OnePan = (() => {
     G.draw();
     remind();
     document.getElementById('opCapT').textContent = `· ${S.opts.vm ? ymLabel(S.opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장`;
-    document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · 지난 전세 호가 ${nAlt}장` : ''}${nSR ? ` · 매매 실거래로 채움 ${nSR}장` : ''}${nRR ? ` · 전세 실거래로 채움 ${nRR}장` : ''}${cmpTxt}`);
+    document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${ONE ? used.size : cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · 지난 전세 호가 ${nAlt}장` : ''}${nSR ? ` · 매매 실거래로 채움 ${nSR}장` : ''}${nRR ? ` · 전세 실거래로 채움 ${nRR}장` : ''}${cmpTxt}`);
     F.draw(all);
   }
   /** 판의 지역 열 전체 (시세트래킹 보기면 시세트래킹에 있는 지역만) */
@@ -1310,7 +1426,7 @@ const OnePan = (() => {
         rdA = await readMany(files, true); pmA = planMany(rdA);
       }
       applyMany(rdA, pmA);                                                // 달별 기록 · 올린 기록 · 수집 실패 표시 · 변동 기록 (js/onepan-core.js)
-      m.hidden = true; render();
+      m.hidden = true; render(); dirBadge();
       syncFilters(); U.toast(`${yms.map(ymLabel).join('·') || '이번'} 호가를 올렸어요: 파일 ${okF.length}개 · ${pmA.pl.length}장${nAdd ? ` (새로 넣은 카드 ${nAdd}장 포함)` : ''} (억대 칸 바뀐 카드 ${moves}장)${rd.fail.length ? ` · 수집 실패 ${rd.fail.length}장` : ''} — 🔄 최근 변동에서 다시 볼 수 있어요`);
     };
   }
@@ -1400,6 +1516,7 @@ const OnePan = (() => {
       list.sort(sort === 'old' ? (a, b) => (b.days == null ? 1e9 : b.days) - (a.days == null ? 1e9 : a.days) || ord(a.code) - ord(b.code) : (a, b) => ord(a.code) - ord(b.code));
       const cnt = (st) => list.filter(o => o.st === st).length, olds = list.filter(o => o.st === 'old' || o.st === 'none');
       m.innerHTML = `<div class="modalbox" style="width:min(820px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>📋 수집 현황</strong><span class="grow"></span><button data-close>닫기</button></div>
+        ${DIRN ? `<p style="margin:4px 0;color:#eab308">📁 "${esc(DIRH ? DIRH.name : '')}" 폴더에 아직 안 올린 결과가 <b>${DIRN}개</b> 있어요. <button type="button" id="opStDir">지금 올리기</button></p>` : ''}
         <p class="hint" style="margin:4px 0">지역마다 마지막으로 호가를 모은 날이에요. ${ST_DOT.ok} ${ST_DAYS[0]}일 안 · ${ST_DOT.mid} ${ST_DAYS[0] + 1}~${ST_DAYS[1]}일 · ${ST_DOT.old} ${ST_DAYS[1]}일 넘음 · ${ST_DOT.none} 아직 안 모음</p>
         <div class="oprow"><label>시·도 <select id="opStS"><option value="">전체</option>${sgs.map(k => `<option value="${k}" ${k === sg ? 'selected' : ''}>${esc(SIDO[k] || '기타')}</option>`).join('')}</select></label>
           <span class="opseg" id="opStO"><button type="button" data-o="ord" class="${sort === 'ord' ? 'on' : ''}">판 순서</button><button type="button" data-o="old" class="${sort === 'old' ? 'on' : ''}">오래된 순</button></span>
@@ -1411,6 +1528,7 @@ const OnePan = (() => {
       m.querySelector('#opStS').onchange = (e) => { sg = e.target.value; draw(); };
       m.querySelector('#opStO').onclick = (e) => { const b = e.target.closest('button[data-o]'); if (!b) return; sort = b.dataset.o; S.opts.stSort = sort; saveOpts(); draw(); };
       m.querySelector('#opStGo').onclick = () => exportXls({ codes: olds.map(o => o.code) });
+      const sd = m.querySelector('#opStDir'); if (sd) sd.onclick = () => { m.hidden = true; dirUpload(); };
     };
     m.hidden = false; draw();
   }
@@ -2062,10 +2180,10 @@ const OnePan = (() => {
       try { S.regMap = await Kit.regions(); } catch (e) { console.warn('[onepan] 지역 목록', e); }
       shell();
     }
-    render();
+    render(); dirBadge();
   }
   /** 다른 기기·백업에서 값이 바뀌었을 때 */
   function reload() { load(); F.fixOpts(); if (inited) { syncFilters(); render(); } }
 
-  return { open, reload, bands, columns, cards, _keys: [KEY, OKEY] };
+  return { open, reload, bands, columns, cards, _keys: [KEY, OKEY], _dir: (h) => { DIRH = h; return dirBadge(); } };   // _dir: 시험용
 })();

@@ -12,6 +12,8 @@
   const $ = (s, r = document) => r.querySelector(s);
   const toast = (t) => U.toast(t);
   const CKEY = 'apt.m.opCol';                          // 보고 있던 지역 (이 기기)
+  const LKEY = 'apt.m.opLay', SKEY = 'apt.m.opSg';      // 2026.12 보기: 지역별 / 억대별(모든 지역) · 억대별에서 고른 시·도 (이 기기)
+  let SHOWREG = false;                                  // 억대별: 카드에 지역 이름
   let root = null, loaded = false;
   const eok = (v) => (v == null ? '-' : C.eok(v));
   const regLabel = (code) => C.regName(code);        // 시군구 이름 (중구·남구처럼 전국에 겹치는 이름은 "부산 남구"처럼 시·도를 붙임)
@@ -60,7 +62,7 @@
     const tags = (nt.tags || []).map(t => `<span class="op-tag">#${esc(t)}</span>`).join('');
     return `<button type="button" class="op-card${c.s == null ? ' noq' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}">
       <span class="m-grow" style="min-width:0"><span class="op-nm">${nt.star ? '<span class="m-gold">★</span> ' : ''}${esc(it.nm)} <span class="m-sub">${[yy, hh].filter(Boolean).join(' · ')}</span></span>
-        <span class="m-sub" style="display:block">${inv ? `${c.g}㎡ · ` : ''}${sub}</span>${tags || nt.memo ? `<span style="display:block;margin-top:2px">${tags}${nt.memo ? `<span class="m-sub">📝 ${esc(String(nt.memo).slice(0, 30))}</span>` : ''}</span>` : ''}</span>
+        <span class="m-sub" style="display:block">${SHOWREG ? `<span style="color:var(--nav-on)">${esc(regLabel(it.code))}</span> · ` : ''}${inv ? `${c.g}㎡ · ` : ''}${sub}</span>${tags || nt.memo ? `<span style="display:block;margin-top:2px">${tags}${nt.memo ? `<span class="m-sub">📝 ${esc(String(nt.memo).slice(0, 30))}</span>` : ''}</span>` : ''}</span>
       <span style="text-align:right;flex:none"><b style="font-size:16px">${main}</b><span style="display:block;font-size:11px">${ch}</span></span></button>`;
   }
 
@@ -68,6 +70,10 @@
   function draw() {
     if (!root || !root.isConnected) return;
     const B = board(), o = S.opts, code = curCode(B.order), idx = B.order.indexOf(code), N = B.order.length;
+    const lay = Store.get(LKEY, 'reg') === 'band' ? 'band' : 'reg';
+    const sgs = [...new Set(B.order.map(C.sidoKey))].sort((a, b) => C.SIDO_ORDER.indexOf(a) - C.SIDO_ORDER.indexOf(b));
+    let sg = Store.get(SKEY, ''); if (sg && !sgs.includes(sg)) sg = '';
+    SHOWREG = lay === 'band';
     const nItems = o.trk ? new Set(B.list.map(c => c.it.id)).size : Object.keys(S.items).length;
     const last = (o.log || [])[0];
     const ps = (o.f && o.f.ps) || [];
@@ -77,6 +83,14 @@
       body = `<div class="m-card m-soon"><b>${o.trk ? '시세트래킹에 담은 단지가 없어요' : '아직 한판에 넣은 단지가 없어요'}</b><p class="m-note">${o.trk ? '시세트래킹에 단지를 담으면 여기서 억대별로 보여요.' : '[＋ 단지 넣기]로 단지와 평형을 고르거나, PC에서 "지역 전체 넣기"로 한꺼번에 넣을 수 있어요.'}</p>${o.trk ? '' : `<button class="m-btn pri" data-add>＋ 단지 넣기</button>`}</div>`;
     } else if (!N) {
       body = `<div class="m-card m-soon"><b>지금 필터에 맞는 카드가 없어요</b><p class="m-note">카드 ${B.hid}장이 필터 때문에 숨어 있어요.</p><button class="m-btn" data-filter>필터 바꾸기</button></div>`;
+    } else if (lay === 'band') {                       // 억대별: 모든 지역 카드를 억대 칸마다 비싼 순으로
+      const cs = B.list.filter(c => !sg || C.sidoKey(c.it.code) === sg).sort((a, b) => ((b.v ?? -Infinity) - (a.v ?? -Infinity)) || a.it.nm.localeCompare(b.it.nm, 'ko'));
+      const rows = new Map(); cs.forEach(c => { const k = C.rowOf(B.bs, c); const a = rows.get(k) || []; a.push(c); rows.set(k, a); });
+      const sec = (id, label, arr, extra) => `<div class="op-band${extra || ''}" id="opb-${id}" style="scroll-margin-top:64px"><span>${esc(label)}</span><span class="m-sub">${arr.length}</span></div>${arr.map(cardHtml).join('')}`;
+      const ids = B.bs.map((b, i) => i).filter(i => rows.get(i));
+      const jump = `<div class="m-chips op-jump" style="margin:6px 0 4px;flex-wrap:nowrap;overflow-x:auto">${ids.map(i => `<button class="m-chip" data-jb="${i}">${esc(B.bs[i].label.replace(/\s*이상$/, '↑'))} <span class="m-sub">${rows.get(i).length}</span></button>`).join('')}${rows.get('none') ? '<button class="m-chip" data-jb="none">가격 없음</button>' : ''}</div>`;
+      body = (cs.length ? jump : '<p class="m-empty">이 시·도에는 카드가 없어요.</p>') + ids.map(i => sec(i, B.bs[i].label, rows.get(i))).join('') +
+        (rows.get('nor') ? sec('nor', '전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec('none', '가격 없음', rows.get('none'), ' none') : '');
     } else {
       const cs = C.sortCards(B.byCode.get(code).slice());
       const rows = new Map(); cs.forEach(c => { const k = C.rowOf(B.bs, c); const a = rows.get(k) || []; a.push(c); rows.set(k, a); });
@@ -85,8 +99,11 @@
         (rows.get('nor') ? sec('전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec('가격 없음', rows.get('none'), ' none') : '');
     }
     const nCards = N ? B.byCode.get(code).length : 0;
+    const layBar = N ? `<div class="m-pad"><div class="m-chips" style="margin:8px 0 0"><button class="m-chip${lay === 'reg' ? ' on' : ''}" data-lay="reg">지역별</button><button class="m-chip${lay === 'band' ? ' on' : ''}" data-lay="band">억대별 (모든 지역)</button></div></div>` : '';
+    const sgBar = `<div class="m-pad"><div class="m-chips" style="margin:8px 0 0"><button class="m-chip${!sg ? ' on' : ''}" data-sg="">전체 ${B.list.length}</button>${sgs.map(k => `<button class="m-chip${sg === k ? ' on' : ''}" data-sg="${k}">${esc(C.SIDO[k] || '기타')} ${B.list.filter(c => C.sidoKey(c.it.code) === k).length}</button>`).join('')}</div></div>`;
     root.innerHTML = `<div class="m-top"><h1>한판정리</h1><span class="m-row" style="gap:6px"><button class="m-chip${fN ? ' on' : ''}" data-filter>필터${fN ? ' ' + fN : ''}</button><button class="m-chip" data-more aria-label="더 보기">···</button></span></div>
-      ${N ? `<div class="m-pad"><div class="op-pager"><button class="m-icon" data-pg="-1" aria-label="이전 지역">${I.back}</button>
+      ${layBar}${N && lay === 'band' ? sgBar : ''}
+      ${N && lay === 'reg' ? `<div class="m-pad"><div class="op-pager"><button class="m-icon" data-pg="-1" aria-label="이전 지역">${I.back}</button>
         <button class="m-grow op-reg" data-regs><b>${esc(regLabel(code))}</b><span class="m-sub">${idx + 1} / ${N} · 카드 ${nCards}장</span></button>
         <button class="m-icon" data-pg="1" aria-label="다음 지역" style="transform:scaleX(-1)">${I.back}</button></div></div>` : ''}
       <div class="m-pad"><div class="m-chips" style="margin:10px 0 4px">${[59, 74, 84].map(b => `<button class="m-chip${ps.includes(b) ? ' on' : ''}" data-ps="${b}">${b}</button>`).join('')}
@@ -300,6 +317,9 @@
         const t = e.target; let b;
         if ((b = t.closest('[data-pg]')) && !t.closest('.m-sheet')) return go(+b.dataset.pg);
         if (t.closest('[data-regs]')) return openRegs();
+        if ((b = t.closest('[data-lay]'))) { Store.set(LKEY, b.dataset.lay); draw(); window.scrollTo(0, 0); const v = $('#mView'); if (v) v.scrollTop = 0; return; }
+        if ((b = t.closest('[data-sg]'))) { Store.set(SKEY, b.dataset.sg); return draw(); }
+        if ((b = t.closest('[data-jb]'))) { const sct = $('#opb-' + b.dataset.jb, el); if (sct) sct.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
         if (t.closest('[data-filter]')) return openFilter();
         if (t.closest('[data-more]')) return openMore();
         if (t.closest('[data-add]')) return openAdd();

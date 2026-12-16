@@ -532,6 +532,7 @@ const OnePanCore = (() => {
     for (const x of pm.plans) applyRows(x.P.pl, x.ym, x.at, '', true);
     const okInfo = rd.info.filter(f => f.n != null && !f.dup && !f.err);
     S.opts.log = [...okInfo.map(f => ({ at: f.at, ym: f.ym, file: f.name, n: f.n })), ...(S.opts.log || [])].slice(0, 30);
+    S.opts.upl = [...new Set([...rd.info.filter(f => f.n != null).map(f => f.name), ...(S.opts.upl || [])])].slice(0, 800);   // 올린(또는 이미 올린) 결과 파일 이름 — 📁 폴더에서 새 결과만 고를 때 씀
     const day = nowStr().slice(0, 10), fails = [];
     for (const x of rd.fail) {
       const it = S.items[x.n]; if (!it) continue;
