@@ -65,15 +65,17 @@ const NaverQuote = (() => {
     if (h < 1) throw new Error('수집용 엑셀이 아니에요. (맨 뒤 "아틀라스ID" 칸이 없어요)');
     const head = aoa[h], top = aoa[h - 1], ci = (n) => head.indexOf(n);
     const idC = ci('아틀라스ID'), dC = ci('수집일'), kC = ci('세낀'), lsC = ci('세낀최저'), ldC = ci('세낀입주');
+    const nC = ci('네이버번호'), gC = ci('전용㎡'), nmC = ci('단지명');                                   // 2026.12 한판정리: 판에 없는 단지를 넣을 때 씀
     const all = aoa.slice(h + 1).filter(r => r[idC]);
     /* 2026.12 수집 버튼이 못 모은 줄(네이버에서 못 찾음 · 불러오기 실패 · 멈춰서 안 모은 줄)은 "수집일"이 비어 있어요 → 건너뜀
        (예전엔 빈 값으로 읽혀서 한판정리에서 "호가 사라짐"으로 덮어썼음) */
     const body = dC >= 0 ? all.filter(r => String(r[dC] ?? '').trim()) : all, skipped = all.length - body.length;
+    const skippedIds = dC >= 0 ? all.filter(r => !String(r[dC] ?? '').trim()).map(r => String(r[idC])) : [];
     const at = String((body.find(r => r[dC]) || [])[dC] || ''), ym = ymOf(at);
     if (!ym) throw new Error(all.length ? '수집한 줄이 하나도 없어요 ("수집일" 칸이 모두 비어 있어요). 수집 버튼으로 채운 결과 엑셀인지 확인해 주세요.' : '"수집일" 칸이 비어 있어요. 수집 버튼으로 채운 엑셀을 올려 주세요.');
     const g = head.findIndex((x, i) => x === '매매' && String(top[i]).trim() === Tracking.ymLabel(ym));
     if (g < 0) throw new Error(`엑셀에 ${Tracking.ymLabel(ym)} 칸이 없어요.`);
-    return { ym, at, rows: body.map(r => ({ id: String(r[idC]), s: numOr(r[g]), sn: numOr(r[g + 1]), r: numOr(r[g + 3]), rn: numOr(r[g + 4]), sk: String(r[kC]).trim() === '세낀', ls: lsC >= 0 ? numOr(r[lsC]) : null, lsd: ldC >= 0 ? String(r[ldC] || '') : '' })) , skipped };
+    return { ym, at, rows: body.map(r => ({ id: String(r[idC]), n: nC >= 0 ? (+r[nC] || null) : null, g: gC >= 0 ? (+r[gC] || null) : null, nm: nmC >= 0 ? String(r[nmC] || '') : '', s: numOr(r[g]), sn: numOr(r[g + 1]), r: numOr(r[g + 3]), rn: numOr(r[g + 4]), sk: String(r[kC]).trim() === '세낀', ls: lsC >= 0 ? numOr(r[lsC]) : null, lsd: ldC >= 0 ? String(r[ldC] || '') : '' })) , skipped, skippedIds };
   }
 
   /* ── 미리보기 계산 ── */
@@ -154,20 +156,47 @@ input.num.nauto{color:var(--text,#fff);font-weight:800;font-style:normal}
     };
   }
 
+  /** 여러 결과 파일 한 번에 (2026.12) — 수집 시각이 이른 파일부터 차례로 올림 (같은 칸이면 나중 것이 남음). 복구 지점은 한 번만 */
+  async function uploadMany(files, onDone) {
+    files = [...(files || [])];
+    if (files.length <= 1) return files[0] ? upload(files[0], onDone) : undefined;
+    const list = [];
+    for (const f of files) { try { const res = await readFile(f); list.push({ f, res }); } catch (e) { list.push({ f, err: String(e && e.message || e) }); } }
+    const ok = list.filter(x => x.res).sort((a, b) => String(a.res.at).localeCompare(String(b.res.at)));
+    const sum = (x) => { const pl = plan(x.res); return { fill: pl.filter(p => p.ch.some(c => c.act !== 'keep')).length, keep: pl.reduce((a, p) => a + p.ch.filter(c => c.act === 'keep').length, 0), miss: pl.filter(p => !p.it).length, skipped: x.res.skipped || 0 }; };
+    const rows = list.map(x => { if (x.err) return `<tr><td>${esc(x.f.name)}</td><td colspan="2" style="color:#f87171">읽지 못했어요: ${esc(x.err)}</td></tr>`;
+      const s = sum(x); return `<tr><td>${esc(x.f.name)}</td><td>${esc(String(x.res.at).slice(0, 16))} → ${esc(Tracking.ymLabel(x.res.ym))}</td><td>채울 단지 <b>${s.fill}</b>${s.keep ? ` · 직접 적은 칸 ${s.keep}개 그대로` : ''}${s.miss ? ` · 시세트래킹에 없는 단지 ${s.miss}` : ''}${s.skipped ? ` · 못 모은 줄 ${s.skipped} 건너뜀` : ''}</td></tr>`; }).join('');
+    const m = modal();
+    m.innerHTML = `<div class="modalbox nqbox"><div class="bar"><strong>🔄 네이버 시세 올리기 — 파일 ${files.length}개</strong><span class="grow"></span><button data-close>닫기</button></div>
+      <p class="hint" style="margin:6px 0">수집 시각이 이른 파일부터 차례로 올려요 (같은 칸이면 나중 파일 값이 남아요). 직접 적은 값은 바꾸지 않아요. 올리기 직전 상태는 <b>복구 지점</b>으로 한 번 저장돼요.</p>
+      <div style="max-height:52vh;overflow:auto"><table><tr><th>파일</th><th>수집 → 칸</th><th>내용</th></tr>${rows}</table></div>
+      <div class="nqrow"><button class="primary" id="nqApply" ${ok.length ? '' : 'disabled'}>${ok.length}개 파일 올리기</button><button data-close>취소</button></div></div>`;
+    m.hidden = false;
+    $('nqApply').onclick = async () => {
+      $('nqApply').disabled = true;
+      if (typeof Safety !== 'undefined' && Safety.point) { const done = await Safety.point('시세트래킹 네이버 시세 올리기 직전', `파일 ${ok.length}개`); if (!done && !confirm('복구 지점을 저장하지 못했어요. 그래도 올릴까요?')) { $('nqApply').disabled = false; return; } }
+      let n = 0, cells = 0;
+      for (const x of ok) { const r = apply(x.res, plan(x.res)); n += r.n; cells += r.cells; }
+      m.hidden = true;
+      if (typeof onDone === 'function') { try { onDone({ n, cells }); } catch (e) { console.error(e); } }
+      U.toast(`네이버 시세를 올렸어요: 파일 ${ok.length}개 · ${n}개 단지 · ${cells}칸 (되돌리려면 가이드·설정 → 안전 보관 → 복구 지점)`);
+    };
+  }
+
   /* ── 시세트래킹 도구 서랍에 칸 추가 ── */
   function mount() {
     const ex = $('btnTrkExcel'); if (!ex || $('nqSec')) return;
     css();
     const sec = document.createElement('div'); sec.className = 'drawsec'; sec.id = 'nqSec';
     sec.innerHTML = `<h4>🔄 네이버 시세 자동 수집</h4>
-      <button id="nqOut" class="primary">① 수집용 엑셀 받기</button><button id="nqIn">② 수집 결과 올리기</button><input type="file" id="nqFile" accept=".json,.xlsx,application/json" hidden>
+      <button id="nqOut" class="primary">① 수집용 엑셀 받기</button><button id="nqIn">② 수집 결과 올리기</button><input type="file" id="nqFile" accept=".json,.xlsx,application/json" multiple hidden>
       <span class="hint" style="margin:0;width:100%">① 엑셀을 받아 → 네이버부동산에서 <a href="${COLLECTOR}">아틀라스 수집 버튼</a>의 [내 단지 호가]에 넣고 수집 → 받은 결과 파일(.json 또는 .xlsx)을 ②로 올리면 이번 달 칸이 채워져요. 체크한 단지만(없으면 보이는 단지 전체). <b>직접 적은 값은 바꾸지 않아요.</b> <b>진한 흰 글씨</b> = 네이버 자동값, <span class="skmark">세낀</span> = 세 낀 매물만 있어서 그 최저가.</span>`;
     const host = ex.closest('.drawsec'); host.parentNode.insertBefore(sec, host);
     $('nqOut').onclick = () => exportForNaver().catch(e => U.toast('실패: ' + (e.message || e)));
     $('nqIn').onclick = () => $('nqFile').click();
-    $('nqFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); };
+    $('nqFile').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) uploadMany(fs); };
   }
   function init() { css(); mount(); }
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
-  return { naverMap, exportForNaver, exportList, readFile, plan, apply, upload, mount };
+  return { naverMap, exportForNaver, exportList, readFile, plan, apply, upload, uploadMany, mount };
 })();

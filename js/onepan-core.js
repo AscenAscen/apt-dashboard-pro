@@ -25,7 +25,7 @@ const OnePanCore = (() => {
   const DEF_ORDER = [...SEOUL, ...GG];
   const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, ls: true, empty: false, rf: null, trk: false, trkF: '', cmp: false, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [],
     vm: 0, cm: 'auto', axis: 'sale', ib: { w: 1, lo: 1, hi: 10, cuts: null }, sort: 'sd', invMax: 0, invNa: false, rfb: 'm3', keep: 24,
-    fav: [], notes: {}, tagList: ['관심', '학군', '역세권', '임장완료', '보류'], show: { star: true, tag: true, memo: true, surge: false, real: false, rateBar: false },
+    fav: [], notes: {}, tagList: ['관심', '학군', '역세권', '임장완료', '보류'], show: { star: true, tag: true, memo: true, surge: false, real: false, rateBar: false, chg: true, jit: true },
     f2: { star: false, tag: '', surge: false }, colFold: [], colHide: [], remindOff: '',
     gv: { show: true, open: true, m: 's', rg: 12 }, rc: { show: true, open: true, k: 'sn', rg: 6, codes: null, fair: true } };
 
@@ -360,7 +360,25 @@ const OnePanCore = (() => {
   const ymLabel = (ym) => `${Math.floor(ym / 100)}년 ${ym % 100}월`;
   const nowYm = () => { const d = new Date(); return d.getFullYear() * 100 + d.getMonth() + 1; };
   const rowId = (it, g) => `${it.code}|${it.key || `${it.dn || ''}||${it.nm}`}#${g}`;     // 아틀라스ID 칸 (수집 버튼이 그대로 돌려줌)
-  const regName = (code) => (S.regMap.get(code) ? S.regMap.get(code)[2] : code);
+  /* ── 지역 이름 (2026.12 광역시 구분): 지역코드 앞 두 자리 = 시·도. 전국에 같은 이름이 있는 구(중구·남구·강서구 …)는 "부산 남구"처럼 시·도를 붙임 ── */
+  const SIDO = { 11: '서울', 26: '부산', 27: '대구', 28: '인천', 29: '광주', 30: '대전', 31: '울산', 36: '세종', 41: '경기', 42: '강원', 51: '강원', 43: '충북', 44: '충남', 45: '전북', 52: '전북', 46: '전남', 47: '경북', 48: '경남', 50: '제주' };
+  const SIDO_ORDER = ['11', '41', '28', '26', '27', '29', '30', '31', '36', '42', '51', '43', '44', '45', '52', '46', '47', '48', '50'];
+  const sidoKey = (code) => { const k = String(code || '').slice(0, 2); return k === '51' ? '42' : k === '52' ? '45' : k; };   // 강원·전북 새 코드는 예전 코드와 한 묶음
+  const sidoOf = (code) => SIDO[String(code || '').slice(0, 2)] || '';
+  let dupSet = new Set(), dupFrom = null;
+  function dups() {
+    if (dupFrom !== S.regMap) {
+      dupFrom = S.regMap; const c = new Map();
+      for (const r of S.regMap.values()) { const k = String(r[2] || ''); c.set(k, (c.get(k) || 0) + 1); }
+      dupSet = new Set([...c].filter(([, n]) => n > 1).map(([k]) => k));
+    }
+    return dupSet;
+  }
+  /** 시군구 이름 그대로 (예: 남구 · 수원시 장안구) */
+  const regRaw = (code) => (S.regMap.get(code) ? String(S.regMap.get(code)[2] || '') : String(code || ''));
+  /** 화면·파일 이름용: 겹치는 이름이면 시·도를 붙임 (예: 부산 남구) */
+  const regName = (code) => { const n = regRaw(code); return S.regMap.has(code) && dups().has(n) ? `${sidoOf(code)} ${n}` : n; };
+  const regDup = (code) => S.regMap.has(code) && dups().has(regRaw(code));
 
   /** ② 결과 파일 읽기 → [{ n, g, s, sn, r, rn, sk }] */
   async function readResult(f) {
@@ -374,7 +392,9 @@ const OnePanCore = (() => {
       if (!hit) { miss.push(x); continue; }
       out.push({ ...hit, s: x.s ?? null, sn: x.sn ?? null, r: x.r ?? null, rn: x.rn ?? null, sk: !!x.sk, ls: x.ls ?? null, lsd: x.lsd || '' });
     }
-    return { ym: res.ym, at: res.at || '', rows: out, miss, skipped: res.skipped || 0 };   // skipped = 수집 버튼이 못 모은 줄(수집일 빈칸) — 지난 호가 그대로 둠
+    const fail = [];
+    for (const id of (res.skippedIds || [])) { const hit = byId.get(String(id)); if (hit) fail.push(hit); }
+    return { ym: res.ym, at: res.at || '', rows: out, miss, skipped: res.skipped || 0, fail };   // skipped = 수집 버튼이 못 모은 줄(수집일 빈칸) — 지난 호가 그대로 둠
   }
 
   /** 네이버 단지 하나 → 저장할 단지 (평형 목록 포함) */
@@ -394,27 +414,104 @@ const OnePanCore = (() => {
     const pl = res.rows.map(x => {
       const it = S.items[x.n], old = it ? before(it, x.g) : {};
       const kind = old.s == null && x.s != null ? 'nw' : old.s != null && x.s != null && x.s !== old.s ? (x.s > old.s ? 'up' : 'dn') : (old.s != null && x.s == null ? 'gone' : 'same');
-      return { x, it, old, kind, move: lab(old.s) !== lab(x.s) };
+      const why = x.s == null ? (x.sn > 0 ? 'low' : 'none') : '';            // 매매 빈칸 이유: low = 저층·꼭대기 층만 · none = 매매 매물 없음
+      return { x, it, old, kind, why, jit: jitOf(old.s, x.s, x.sn), move: lab(old.s) !== lab(x.s) };
     }).filter(p => p.it);
     const cnt = (k) => pl.filter(p => p.kind === k).length, moves = pl.filter(p => p.move).length;
     const had = pl.filter(p => hist(p.it, p.x.g)[ym]).length;
     const later = pl.filter(p => ymsOf(hist(p.it, p.x.g))[0] > ym).length;
     return { ym, bs, lab, pl, cnt, moves, had, later };
   }
-  function applyRows(pl, ym, at, fname) {
+  function applyRows(pl, ym, at, fname, noLog) {
       const cut = ymAdd(nowYm(), -Math.max(3, +S.opts.keep || 24));          // 보관 기간보다 오래된 달은 정리
       for (const p of pl) {
         const it = p.it, g = p.x.g;
         migrate(it); it.h = it.h || {};
         const H = it.h[g] = it.h[g] || {};
-        H[ym] = recOf({ s: p.x.s, sn: p.x.sn, r: p.x.r, rn: p.x.rn, sk: p.x.sk || undefined, ls: p.x.ls ?? undefined, lsd: p.x.ls != null && p.x.lsd ? p.x.lsd : undefined, at: at });
+        const at1 = p.x.at || at;                                                   // 여러 파일을 합쳐 올리면 줄마다 자기 수집 시각
+        H[ym] = recOf({ s: p.x.s, sn: p.x.sn, r: p.x.r, rn: p.x.rn, sk: p.x.sk || undefined, ls: p.x.ls ?? undefined, lsd: p.x.ls != null && p.x.lsd ? p.x.lsd : undefined, at: at1 });
+        if (it.fl) { delete it.fl[g]; if (!Object.keys(it.fl).length) delete it.fl; }   // 이번에 모았으면 "수집 실패" 표시 지움
         Object.keys(H).forEach(y => { if (+y < cut) delete H[y]; });
         syncQ(it, g);
       }
-      S.opts.log = [{ at: at, ym, file: fname, n: pl.length }, ...(S.opts.log || [])].slice(0, 30);
+      if (!noLog) S.opts.log = [{ at: at, ym, file: fname, n: pl.length }, ...(S.opts.log || [])].slice(0, 30);
       save(); saveOpts();
   }
 
 
-  return { Real, srcOf, dShort, dFull, saveFill, FILL_PER, RFB_PER, DEF_FILL, FKEY, S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY };
+  /* ═════════ 여러 결과 파일 한 번에 올리기 · 변동 기록 (2026.12 2단계) ═════════
+     readMany(files) → 파일마다 읽고, 같은 달끼리 합침 (같은 카드가 두 파일에 있으면 수집 시각이 늦은 값)
+       · 이미 올린 파일(파일 이름 + 수집 시각이 올린 기록에 있음)은 건너뜀 — force 면 그래도 올림
+       · fail = 수집 버튼이 못 모은 카드 (수집일 빈칸) → 지난 호가 그대로 두고 "⚠ 수집 실패" 표시
+     applyMany → 달마다 기록에 넣고, 파일마다 올린 기록(S.opts.log), 바뀐 카드를 변동 기록(S.opts.chg, 최근 20번)에 남김 */
+  /** 작은 흔들림: 1% 미만 변동이거나 매물이 1개뿐인 값 */
+  const jitOf = (a, b, sn) => (a != null && b != null && a > 0 && Math.abs(b - a) / a < 0.01) || sn === 1;
+  async function readMany(files, force) {
+    const info = [], groups = new Map(), miss = [], fails = new Map(), seen = new Set();
+    const logged = new Set((S.opts.log || []).map(l => `${l.file}|${l.at}`));
+    for (const f of files) {
+      let res;
+      try { res = await readResult(f); } catch (e) { info.push({ name: f.name, err: String(e && e.message || e) }); continue; }
+      const key = `${f.name}|${res.at}`;
+      if (seen.has(key)) { info.push({ name: f.name, dup: 'twice' }); continue; }
+      seen.add(key);
+      if (!force && logged.has(key)) { info.push({ name: f.name, dup: 'before', at: res.at, n: res.rows.length }); continue; }
+      const ym = ymOfAt(res.at) || (+res.ym > 190000 ? +res.ym : 0) || nowYm();
+      const g = groups.get(ym) || { ym, at: '', rows: new Map() }; groups.set(ym, g);
+      if (String(res.at) > g.at) g.at = String(res.at);
+      for (const x of res.rows) {
+        const k = `${x.n}#${x.g}`, pv = g.rows.get(k);
+        if (!pv || String(res.at) >= String(pv.at)) g.rows.set(k, { ...x, at: res.at, file: f.name });
+      }
+      for (const x of res.fail || []) { const k = `${x.n}#${x.g}`; if (!fails.has(k)) fails.set(k, { ...x, at: res.at, file: f.name }); }
+      res.miss.forEach(x => miss.push({ ...x, file: f.name }));
+      info.push({ name: f.name, at: res.at, ym, n: res.rows.length, skipped: res.skipped || 0, fail: (res.fail || []).length, miss: res.miss.length });
+    }
+    const out = [...groups.values()].sort((a, b) => a.ym - b.ym).map(g => ({ ym: g.ym, at: g.at, rows: [...g.rows.values()] }));
+    const ok = new Set(out.flatMap(g => g.rows.map(x => `${x.n}#${x.g}`)));
+    return { groups: out, info, miss, fail: [...fails.values()].filter(x => !ok.has(`${x.n}#${x.g}`) && S.items[x.n]) };
+  }
+  /** 달마다 미리보기 계산 + 합계 */
+  function planMany(rd) {
+    const plans = rd.groups.map(g => ({ ym: g.ym, at: g.at, P: plan(g) }));
+    const pl = plans.flatMap(x => x.P.pl);
+    const cnt = (k) => pl.filter(p => p.kind === k).length;
+    return { plans, pl, cnt, moves: pl.filter(p => p.move).length, had: plans.reduce((a, x) => a + x.P.had, 0), later: plans.reduce((a, x) => a + x.P.later, 0),
+      lab: plans.length ? plans[0].P.lab : (() => ''), yms: plans.map(x => x.ym) };
+  }
+  const nowStr = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  /** 올리기: 달별 기록 · 올린 기록 · 수집 실패 표시 · 변동 기록 */
+  function applyMany(rd, pm) {
+    for (const x of pm.plans) applyRows(x.P.pl, x.ym, x.at, '', true);
+    const okInfo = rd.info.filter(f => f.n != null && !f.dup && !f.err);
+    S.opts.log = [...okInfo.map(f => ({ at: f.at, ym: f.ym, file: f.name, n: f.n })), ...(S.opts.log || [])].slice(0, 30);
+    const day = nowStr().slice(0, 10), fails = [];
+    for (const x of rd.fail) {
+      const it = S.items[x.n]; if (!it) continue;
+      (it.fl = it.fl || {})[x.g] = day;
+      fails.push({ n: x.n, g: x.g, old: ((it.q || {})[x.g] || {}).s ?? null });
+    }
+    recordChange(pm, okInfo.map(f => f.name), fails);
+    save(); saveOpts();
+  }
+  /* 변동 기록 S.opts.chg = [{ id, at, files, yms, n, c:{nw,up,dn,gone,same,mv,fail}, rows:[[네이버번호, 평형, 이전 매매, 새 매매, kind, 억대이동 0/1, 달, 새 매물수, 이전 매물수, 빈칸 이유]] }] — 바뀐 카드만, 최근 20번 */
+  const CHG_N = 20, CHG_ROWS = 3000;
+  function recordChange(pm, files, fails) {
+    const c = { nw: 0, up: 0, dn: 0, gone: 0, same: 0, mv: 0, fail: fails.length }, rows = [];
+    for (const x of pm.plans) for (const p of x.P.pl) {
+      c[p.kind] = (c[p.kind] || 0) + 1; if (p.move) c.mv++;
+      if (p.kind === 'same' && !p.move) continue;
+      rows.push([p.it.n, p.x.g, p.old.s ?? null, p.x.s ?? null, p.kind, p.move ? 1 : 0, x.ym, p.x.sn ?? null, p.old.sn ?? null, p.why || '']);
+    }
+    for (const f of fails) rows.push([f.n, f.g, f.old, null, 'fail', 0, 0, null, null, '']);
+    S.opts.chg = [{ id: Date.now(), at: nowStr(), files, yms: pm.yms, n: pm.pl.length + fails.length, c, rows: rows.slice(0, CHG_ROWS) }, ...(Array.isArray(S.opts.chg) ? S.opts.chg : [])].slice(0, CHG_N);
+  }
+  /** 가장 최근 올리기의 바뀐 카드 → Map(`번호#평형` → row) */
+  function chgLatest() {
+    const e = Array.isArray(S.opts.chg) && S.opts.chg[0];
+    return e ? { e, map: new Map(e.rows.map(r => [`${r[0]}#${r[1]}`, r])) } : null;
+  }
+
+  return { Real, srcOf, dShort, dFull, saveFill, FILL_PER, RFB_PER, DEF_FILL, FKEY, S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
+    SIDO, SIDO_ORDER, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr };
 })();

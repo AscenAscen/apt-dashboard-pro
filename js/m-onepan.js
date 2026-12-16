@@ -14,7 +14,7 @@
   const CKEY = 'apt.m.opCol';                          // 보고 있던 지역 (이 기기)
   let root = null, loaded = false;
   const eok = (v) => (v == null ? '-' : C.eok(v));
-  const regLabel = (code) => { const r = S.regMap.get(code); if (!r) return code; const sgg = String(r[2] || ''); const m = sgg.match(/^(\S+시)\s+(\S+구)$/); return m ? `${m[1]} ${m[2]}` : sgg; };
+  const regLabel = (code) => C.regName(code);        // 시군구 이름 (중구·남구처럼 전국에 겹치는 이름은 "부산 남구"처럼 시·도를 붙임)
 
   async function ensure() {
     if (loaded) return;
@@ -55,8 +55,8 @@
         : k === 'same' ? '<span class="m-sub">그대로</span>' : k === 'new' ? '<span class="m-gold">새 호가</span>' : k === 'gone' ? '<span class="m-sub">호가 사라짐</span>' : '';
     }
     const main = inv ? (c.inv != null ? `<span${red ? ` style="${RED}"` : ''}>${eok(c.inv)}</span>` : '-')
-      : (c.sR ? `<span style="${RED}">${eok(c.s)}</span><span style="display:block;font-size:11px;${RED}">실거래 ${C.dShort(c.sR.d)}</span>` : c.s != null ? eok(c.s) : `<span class="m-sub">${c.sNo ? '최근거래 없음' : '호가 없음'}</span>`);
-    const sub = inv ? `매매 ${c.sR ? `<span style="${RED}">${eok(c.s)}(${C.dShort(c.sR.d)})</span>` : eok(c.s)} · 전세 ${r || '-'}${c.rate != null ? ` · ${c.rate}%` : ''}` : `${c.g}㎡${r ? ` · 전세 ${r}` : ''}${q.sk ? ' · <span class="m-gold">세낀</span>' : ''}`;
+      : (c.sR ? `<span style="${RED}">${eok(c.s)}</span><span style="display:block;font-size:11px;${RED}">실거래 ${C.dShort(c.sR.d)}</span>` : c.s != null ? eok(c.s) : `<span class="m-sub">${c.sNo ? '최근거래 없음' : q.ym && q.sn != null ? (q.sn > 0 ? '저층·꼭대기만' : '매물 없음') : '호가 없음'}</span>`);
+    const sub = inv ? `매매 ${c.sR ? `<span style="${RED}">${eok(c.s)}(${C.dShort(c.sR.d)})</span>` : eok(c.s)} · 전세 ${r || '-'}${c.rate != null ? ` · ${c.rate}%` : ''}` : `${c.g}㎡${r ? ` · 전세 ${r}` : ''}${q.sk ? ' · <span class="m-gold">세낀</span>' : ''}${it.fl && it.fl[c.g] ? ' · <span style="color:#f59e0b">⚠ 수집 실패</span>' : ''}`;
     const tags = (nt.tags || []).map(t => `<span class="op-tag">#${esc(t)}</span>`).join('');
     return `<button type="button" class="op-card${c.s == null ? ' noq' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}">
       <span class="m-grow" style="min-width:0"><span class="op-nm">${nt.star ? '<span class="m-gold">★</span> ' : ''}${esc(it.nm)} <span class="m-sub">${[yy, hh].filter(Boolean).join(' · ')}</span></span>
@@ -94,7 +94,7 @@
         <p class="m-sub" style="margin:0 0 4px">${o.trk ? '시세트래킹 단지로 보는 중 · ' : ''}${o.vm ? `${C.ymLabel(o.vm)} 기록 · ` : ''}${o.axis === 'inv' ? '투자금 기준' : '매매 호가 기준'} (억)${last && !o.trk ? ` · 최근 올림 ${esc(String(last.at).slice(0, 10))}` : ''}${B.hid ? ` · 숨김 ${B.hid}` : ''}</p></div>
       <div class="m-pad" id="opBody" style="padding-bottom:80px">${body}</div>
       ${o.trk || !(typeof Access === 'undefined' || Access.canCollect()) ? '' : `<button class="m-btn pri op-fab" data-up>⬆ 수집 결과 올리기</button>`}
-      <input type="file" id="mOpFile" accept=".xlsx,.json" hidden>`;
+      <input type="file" id="mOpFile" accept=".xlsx,.json" multiple hidden>`;
   }
   function go(d) {
     const B = board(); if (!B.order.length) return;
@@ -236,32 +236,43 @@
     setTimeout(() => q.focus(), 60);
   }
 
-  /* ── ② 수집 결과 올리기 (PC 와 같은 미리보기·복구 지점·올리기) ── */
-  async function upload(f) {
-    let res;
-    try { res = await C.readResult(f); } catch (e) { return toast('읽지 못했어요: ' + (e.message || e)); }
-    if (!res.rows.length) return toast(res.miss.length ? '이 파일의 단지가 한판정리에 없어요. 한판정리에서 받은 수집용 엑셀로 수집한 결과인지 확인해 주세요.' : '파일에 단지가 없어요.');
-    const P = C.plan(res), { ym, lab, pl, cnt, moves, had, later } = P;
-    const rows = pl.filter(p => p.kind !== 'same').slice(0, 300).map(p => `<div class="m-row" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;align-items:flex-start">
+  /* ── ② 수집 결과 올리기 (PC 와 같은 계산: 여러 파일 합치기 · 이미 올린 파일 건너뛰기 · 수집 실패 표시 · 변동 기록) ── */
+  async function upload(files, force) {
+    files = [...files];
+    const rd = await C.readMany(files, force), pm = C.planMany(rd);
+    const before = rd.info.filter(f => f.dup === 'before'), bad = rd.info.filter(f => f.err);
+    if (!pm.pl.length && !rd.fail.length) {
+      if (before.length && !bad.length) { if (confirm(`이미 올린 파일이에요:\n${before.map(f => '· ' + f.name).join('\n')}\n\n그래도 다시 올릴까요?`)) upload(files, true); return; }
+      return toast(bad.length ? `읽지 못했어요: ${bad[0].name} — ${bad[0].err}` : rd.miss.length ? '이 파일의 단지가 한판정리에 없어요. 한판정리에서 받은 수집용 엑셀로 수집한 결과인지 확인해 주세요.' : '파일에 단지가 없어요.');
+    }
+    const { pl, cnt, moves, had, later, lab } = pm, yms = [...new Set(pm.yms)];
+    const WHY = { low: '저층·꼭대기만', none: '매물 없음' };
+    const v = (q, why) => (q.s != null ? eok(q.s) : why ? WHY[why] : '-');
+    const rows = pl.filter(p => p.kind !== 'same').slice(0, 300).map(p => `<div class="m-row" style="padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;align-items:flex-start${p.jit ? ';opacity:.5' : ''}">
       <span class="m-grow"><b>${esc(p.it.nm)}</b> <span class="m-sub">${p.x.g}㎡ · ${esc(regLabel(p.it.code))}</span>${p.move ? `<br><span class="m-sub">${esc(lab(p.old.s))} → </span><b>${esc(lab(p.x.s))}</b>` : ''}</span>
-      <span style="text-align:right" class="${p.kind === 'up' ? 'm-up' : p.kind === 'dn' ? 'm-down' : p.kind === 'nw' ? 'm-gold' : ''}">${eok(p.old.s)} → ${eok(p.x.s)}</span></div>`).join('');
-    const body = M.sheet(`<div class="cx-head"><div><div class="cx-name">② 수집 결과 올리기</div><div class="m-sub">${esc(f.name)}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
-      <div class="m-card" style="margin-top:10px"><p style="margin:0">수집 ${esc(String(res.at).slice(0, 16))} → <b>${C.ymLabel(ym)}</b> 기록 · 카드 <b>${pl.length}장</b></p>
-        <p class="m-sub" style="margin:6px 0 0">새 호가 <b class="m-gold">${cnt('nw')}</b> · 오름 <b class="m-up">${cnt('up')}</b> · 내림 <b class="m-down">${cnt('dn')}</b> · 같음 ${cnt('same')} · 억대 칸 바뀜 ${moves}${res.miss.length ? ` · 판에 없는 단지 ${res.miss.length}개는 건너뜀` : ''}${res.skipped ? ` · 수집 못 한 줄 ${res.skipped}개는 건너뜀(지난 호가 그대로)` : ''}</p>
+      <span style="text-align:right" class="${p.kind === 'up' ? 'm-up' : p.kind === 'dn' ? 'm-down' : p.kind === 'nw' ? 'm-gold' : ''}">${v(p.old)} → ${v(p.x, p.why)}</span></div>`).join('');
+    const okF = rd.info.filter(f => f.n != null && !f.dup);
+    const fileTxt = files.length > 1 || before.length || bad.length ? `<div class="m-card" style="margin-top:8px;font-size:12.5px">${rd.info.map(f => `<div style="padding:3px 0">${esc(f.name)} — <span class="m-sub">${f.err ? '읽지 못함' : f.dup === 'before' ? '이미 올린 파일 · 건너뜀' : f.dup === 'twice' ? '같은 파일 두 번 · 한 번만' : `카드 ${f.n}장${f.fail ? ` · 못 모은 ${f.fail}` : ''}`}</span></div>`).join('')}${before.length ? '<button class="m-btn block" style="margin-top:6px" data-force>이미 올린 파일도 다시 올리기</button>' : ''}</div>` : '';
+    const body = M.sheet(`<div class="cx-head"><div><div class="cx-name">② 수집 결과 올리기</div><div class="m-sub">${files.length > 1 ? `파일 ${files.length}개` : esc(files[0].name)}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+      ${fileTxt}
+      <div class="m-card" style="margin-top:10px"><p style="margin:0">${yms.map(C.ymLabel).join(' · ') || '-'} 기록 · 카드 <b>${pl.length}장</b></p>
+        <p class="m-sub" style="margin:6px 0 0">새 호가 <b class="m-gold">${cnt('nw')}</b> · 오름 <b class="m-up">${cnt('up')}</b> · 내림 <b class="m-down">${cnt('dn')}</b> · 같음 ${cnt('same')}${cnt('gone') ? ` · 빈칸 ${cnt('gone')}` : ''} · 억대 칸 바뀜 ${moves}${rd.miss.length ? ` · 판에 없는 단지 ${rd.miss.length}줄은 건너뜀(PC에서 넣을 수 있어요)` : ''}</p>
+        ${rd.fail.length ? `<p class="m-sub" style="margin:6px 0 0;color:#f59e0b">⚠ 수집 버튼이 못 모은 카드 ${rd.fail.length}장은 지난 호가 그대로 · "수집 실패" 표시</p>` : ''}
         ${had ? `<p class="m-sub" style="margin:6px 0 0">이 달 기록이 이미 있는 카드 ${had}장은 새 것으로 바꿔요.</p>` : ''}${later ? `<p class="m-sub" style="margin:6px 0 0">더 최근 달 기록이 있는 카드 ${later}장은 화면 값이 그대로예요.</p>` : ''}
-        <p class="m-sub" style="margin:6px 0 0">올리기 직전 상태는 복구 지점으로 자동 저장돼요.</p></div>
+        <p class="m-sub" style="margin:6px 0 0">올리기 직전 상태는 복구 지점으로 자동 저장돼요. 흐린 줄 = 1% 미만 변동이거나 매물 1개뿐인 값</p></div>
       <div style="margin-top:8px">${rows || '<p class="m-empty">바뀌는 호가가 없어요. (수집일만 새로 적어요)</p>'}</div>
       <button class="m-btn pri block" style="margin-top:12px" data-apply>한판에 올리기</button>`);
     body.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-force]')) { M.close(); upload(files, true); return; }
       const b = e.target.closest('[data-apply]'); if (!b || b.disabled) return;
       b.disabled = true; b.textContent = '올리는 중…';
       if (typeof Safety !== 'undefined' && Safety.point) {
-        const ok = await Safety.point('한판정리 호가 올리기 직전', `${f.name} · ${pl.length}장`);
+        const ok = await Safety.point('한판정리 호가 올리기 직전', `${okF.map(f => f.name).join(', ').slice(0, 120)} · ${pl.length}장`);
         if (!ok && !confirm('복구 지점을 저장하지 못했어요. 그래도 올릴까요?')) { b.disabled = false; b.textContent = '한판에 올리기'; return; }
       }
-      C.applyRows(pl, ym, res.at, f.name);
+      C.applyMany(rd, pm);
       M.close(); draw();
-      toast(`${C.ymLabel(ym)} 호가를 올렸어요: ${pl.length}장 (억대 칸 바뀐 카드 ${moves}장)`);
+      toast(`호가를 올렸어요: 파일 ${okF.length}개 · ${pl.length}장 (억대 칸 바뀐 카드 ${moves}장)${rd.fail.length ? ` · 수집 실패 ${rd.fail.length}장` : ''}`);
     });
   }
   function openMore() {
@@ -298,7 +309,7 @@
         if (t.closest('[data-cmp]')) { S.opts.cmp = !S.opts.cmp; C.saveOpts(); return draw(); }
         if ((b = t.closest('.op-card'))) return openCard(b.dataset.n, +b.dataset.g);
       });
-      el.addEventListener('change', (e) => { if (e.target.id === 'mOpFile') { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) upload(f); } });
+      el.addEventListener('change', (e) => { if (e.target.id === 'mOpFile') { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) upload(fs); } });
       // 옆으로 밀어 다음 지역
       let sx = 0, sy = 0, t0 = 0;
       el.addEventListener('touchstart', (e) => { const p = e.touches[0]; sx = p.clientX; sy = p.clientY; t0 = Date.now(); }, { passive: true });
