@@ -74,7 +74,10 @@ const OnePan = (() => {
     if (k === 'all') RSEL.clear();
     else if (k === 'metro') { const on = RGN_METRO.every(x => RSEL.has(x)); RGN_METRO.forEach(x => (on ? RSEL.delete(x) : RSEL.add(x))); }
     else if (RSEL.has(k)) RSEL.delete(k); else RSEL.add(k);
-    rgSave(); mPage = 0; render();
+    rgSave(); mPage = 0;
+    const metroOn = RGN_METRO.every(x => RSEL.has(x));                         // 누르자마자 칩 색부터 (그리기는 잠깐 뒤 한 번)
+    document.querySelectorAll('#opRgn button[data-rg]').forEach(x => { const r = x.dataset.rg, on = r === 'all' ? !RSEL.size : r === 'metro' ? metroOn : RSEL.has(r); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    renderSoon();
   }
 
   /* ── 버튼 줄 메뉴 → 바로 아래 펼침 칸 (한 번에 하나) ── */
@@ -104,7 +107,7 @@ const OnePan = (() => {
     else if (k === 'star') f2.star = false; else if (k === 'tag') f2.tag = ''; else if (k === 'surge') f2.surge = false;
     else if (k === 'trk') S.opts.trk = false; else if (k === 'cmpOnly') S.opts.cmpOnly = false; else if (k === 'vm') S.opts.vm = 0;
     else if (k === 'fill') { S.fill.sr.on = false; S.fill.rr.on = false; C.saveFill(); }
-    saveOpts(); syncFilters(); render();
+    saveOpts(); syncFilters(); renderSoon();
   }
   /** 가져오기 버튼의 숫자 = 도우미에 대기 중인 결과 + 폴더에 아직 안 올린 결과 */
   function impBadge() {
@@ -210,6 +213,8 @@ const OnePan = (() => {
 #tab-onepan .oprgn button.on small{color:inherit;opacity:.85}
 #tab-onepan .oprgn button.zero:not(.on){opacity:.45}
 #tab-onepan .opmain{margin:0 0 6px}
+#tab-onepan:not(.capmode) .opcard{content-visibility:auto;contain-intrinsic-block-size:auto 46px}
+#tab-onepan .opwrap.opbusy{opacity:.55;transition:opacity .12s}
 #tab-onepan .opmain .grow{flex:1}
 #tab-onepan .opmain .presets button{margin:0}
 #tab-onepan .opmn{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
@@ -462,25 +467,25 @@ const OnePan = (() => {
       const b = e.target.closest('button[data-ps]'); if (!b) return;
       const v = b.dataset.ps, cur = new Set(S.opts.f.ps || []);
       if (!v) cur.clear(); else if (cur.has(+v)) cur.delete(+v); else cur.add(+v);
-      S.opts.f.ps = [...cur].sort((a, c) => a - c); saveOpts(); syncFilters(); render();
+      S.opts.f.ps = [...cur].sort((a, c) => a - c); saveOpts(); syncFilters(); renderSoon();
     };
-    const num = (id, k) => { $(id).onchange = () => { const v = $(id).value.trim(); S.opts.f[k] = v === '' ? 0 : +v; saveOpts(); render(); }; };
+    const num = (id, k) => { $(id).onchange = () => { const v = $(id).value.trim(); S.opts.f[k] = v === '' ? 0 : +v; saveOpts(); renderSoon(); }; };
     num('opGmin', 'gmin'); num('opGmax', 'gmax'); num('opHh', 'hh'); num('opYr', 'yr');
-    $('opRent').onchange = () => { S.opts.rent = $('opRent').checked; saveOpts(); render(); };
-    $('opLs').onchange = () => { S.opts.ls = $('opLs').checked; saveOpts(); render(); };
-    $('opEmpty').onchange = () => { S.opts.empty = $('opEmpty').checked; saveOpts(); render(); };
-    $('opCmp').onchange = () => { S.opts.cmp = $('opCmp').checked; saveOpts(); syncFilters(); render(); };
-    $('opCmpOnly').onchange = () => { S.opts.cmpOnly = $('opCmpOnly').checked; saveOpts(); render(); };
-    $('opTrk').onchange = () => { S.opts.trk = $('opTrk').checked; saveOpts(); syncFilters(); render(); };
-    $('opTrkF').onchange = () => { S.opts.trkF = $('opTrkF').value; saveOpts(); render(); };
-    $('opVm').onchange = () => { S.opts.vm = +$('opVm').value || 0; saveOpts(); syncFilters(); render(); };
-    $('opCm').onchange = () => { S.opts.cm = $('opCm').value; S.opts.cmp = true; saveOpts(); syncFilters(); render(); };
+    $('opRent').onchange = () => { S.opts.rent = $('opRent').checked; saveOpts(); renderSoon(); };
+    $('opLs').onchange = () => { S.opts.ls = $('opLs').checked; saveOpts(); renderSoon(); };
+    $('opEmpty').onchange = () => { S.opts.empty = $('opEmpty').checked; saveOpts(); renderSoon(); };
+    $('opCmp').onchange = () => { S.opts.cmp = $('opCmp').checked; saveOpts(); syncFilters(); renderSoon(); };
+    $('opCmpOnly').onchange = () => { S.opts.cmpOnly = $('opCmpOnly').checked; saveOpts(); renderSoon(); };
+    $('opTrk').onchange = () => { S.opts.trk = $('opTrk').checked; saveOpts(); syncFilters(); renderSoon(); };
+    $('opTrkF').onchange = () => { S.opts.trkF = $('opTrkF').value; saveOpts(); renderSoon(); };
+    $('opVm').onchange = () => { S.opts.vm = +$('opVm').value || 0; saveOpts(); syncFilters(); renderSoon(); };
+    $('opCm').onchange = () => { S.opts.cm = $('opCm').value; S.opts.cmp = true; saveOpts(); syncFilters(); renderSoon(); };
     $('opHist').onclick = histDlg;
     $('opChg').onclick = chgDlg;
     $('opStat').onclick = statusDlg;
-    $('opLay').onclick = (e) => { const b = e.target.closest('button[data-lay]'); if (!b) return; S.opts.lay = b.dataset.lay; saveOpts(); render(); };
-    $('opAxis').onclick = (e) => { const b = e.target.closest('button[data-ax]'); if (!b) return; S.opts.axis = b.dataset.ax; saveOpts(); syncFilters(); render(); };
-    $('opSort').onchange = () => { S.opts.sort = $('opSort').value; saveOpts(); render(); };
+    $('opLay').onclick = (e) => { const b = e.target.closest('button[data-lay]'); if (!b) return; S.opts.lay = b.dataset.lay; saveOpts(); $('opLay').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); renderSoon(); };
+    $('opAxis').onclick = (e) => { const b = e.target.closest('button[data-ax]'); if (!b) return; S.opts.axis = b.dataset.ax; saveOpts(); syncFilters(); renderSoon(); };
+    $('opSort').onchange = () => { S.opts.sort = $('opSort').value; saveOpts(); renderSoon(); };
     // 🏷 카드 표시
     $('opShowB').onclick = (e) => { e.stopPropagation(); $('opShowM').hidden = !$('opShowM').hidden; };
     document.addEventListener('click', (e) => { const mm = document.getElementById('opShowM'); if (mm && !mm.hidden && !e.target.closest('#opShowDD')) mm.hidden = true; });
@@ -488,7 +493,7 @@ const OnePan = (() => {
       const k = e.target.dataset.sh;
       if (k) { S.opts.show[k] = e.target.checked; if (k === 'real' && e.target.checked) realLoad(); }
       if (e.target.dataset.shc) S.opts.cmp = e.target.checked;
-      saveOpts(); syncFilters(); render();
+      saveOpts(); syncFilters(); renderSoon();
     };
     $('opShowM').onclick = (e) => {
       const b = e.target.closest('button[data-sha]'); if (!b) return;
@@ -496,7 +501,7 @@ const OnePan = (() => {
       if (v === 'd') { S.opts.show = { ...DEF_OPTS.show }; S.opts.rent = true; S.opts.ls = true; }
       else { Object.keys(DEF_OPTS.show).forEach(k => { S.opts.show[k] = on; }); S.opts.rent = on; S.opts.ls = on; S.opts.cmp = on; }
       if (S.opts.show.real) realLoad();
-      saveOpts(); syncFilters(); render();
+      saveOpts(); syncFilters(); renderSoon();
     };
     // 🔴 빈 값 채우기
     $('opFillB').onclick = (e) => { e.stopPropagation(); const mm = $('opFillM'); mm.hidden = !mm.hidden; if (!mm.hidden) fillMenu(); };
@@ -506,11 +511,11 @@ const OnePan = (() => {
       if (t.dataset.fon) fl[t.dataset.fon].on = t.checked;
       if (t.dataset.fper) fl[t.dataset.fper].per = +t.value || 12;
       if (t.dataset.rfb) { S.opts.rfb = t.value; saveOpts(); }
-      C.saveFill(); syncFilters(); realLoad(); render();
+      C.saveFill(); syncFilters(); realLoad(); renderSoon();
     };
-    $('opStarOnly').onchange = () => { S.opts.f2.star = $('opStarOnly').checked; saveOpts(); render(); };
-    $('opTagF').onchange = () => { S.opts.f2.tag = $('opTagF').value; saveOpts(); render(); };
-    $('opSurgeOnly').onchange = () => { S.opts.f2.surge = $('opSurgeOnly').checked; if (S.opts.f2.surge && !S.opts.cmp) { S.opts.cmp = true; } saveOpts(); syncFilters(); render(); };
+    $('opStarOnly').onchange = () => { S.opts.f2.star = $('opStarOnly').checked; saveOpts(); renderSoon(); };
+    $('opTagF').onchange = () => { S.opts.f2.tag = $('opTagF').value; saveOpts(); renderSoon(); };
+    $('opSurgeOnly').onchange = () => { S.opts.f2.surge = $('opSurgeOnly').checked; if (S.opts.f2.surge && !S.opts.cmp) { S.opts.cmp = true; } saveOpts(); syncFilters(); renderSoon(); };
     $('opCap').onclick = () => capture(true);
     $('opCapEnd').onclick = () => capture(false);
     $('opImg').onclick = imgDlg;
@@ -953,8 +958,24 @@ const OnePan = (() => {
     handleFiles(fs);
   }
 
+  /* 2026.12 속도 D: 버튼을 연달아 누르면(평형 59·74, 권역 여러 개 …) 몰아서 그림.
+     · 한동안 안 누르다 처음 누르면: 판을 흐리게 한 뒤(받았다는 표시) 바로 다음 화면에서 그림 — 기다림 없음
+     · 방금 그린 직후(0.35초 안)에 또 누르면: 0.2초 동안 더 누르는지 보고 마지막 한 번만 그림 */
+  let rPend = false, rTok = 0, rT = 0, rEnd = 0;
+  function renderSoon() {
+    const w = document.getElementById('opWrap'); if (w) w.classList.add('opbusy');
+    if (performance.now() - rEnd < 350) { rPend = true; const tok = ++rTok; clearTimeout(rT); rT = setTimeout(() => { if (tok === rTok && rPend) render(); }, 200); return; }
+    if (rPend) return;
+    rPend = true; const tok = ++rTok;
+    requestAnimationFrame(() => setTimeout(() => { if (tok === rTok && rPend) render(); }, 0));
+  }
   function render() {
+    rPend = false; rTok++; clearTimeout(rT);
+    try { render0(); } finally { rEnd = performance.now(); }
+  }
+  function render0() {
     const wrap = document.getElementById('opWrap'); if (!wrap) return;
+    wrap.classList.remove('opbusy');
     realLoad();
     CHG = (S.opts.show || {}).chg !== false && !S.opts.trk && !S.opts.vm ? chgLatest() : null;   // 가장 최근 올리기에서 바뀐 카드
     const bs = bands(), got = cards(), hid = got.hid;
