@@ -616,7 +616,11 @@ const OnePan = (() => {
   function realLoad() {
     if (!Real.on()) return;
     const codes = (S.opts.trk && typeof Tracking !== 'undefined' ? Tracking.all() : Object.values(S.items)).map(it => it.code);
-    Real.load(codes, () => { if (!root.hidden) render(); });
+    // 2026.12 속도: 받는 동안(1초마다) 판 전체를 다시 그리지 않고, 다 받은 뒤 한 번만 그림.
+    //   새로 받은 게 없으면(이미 받았거나 받는 중) 다시 그리지 않음 → render 안에서 불려도 되풀이되지 않음
+    let got = false;
+    const p = Real.load(codes, () => { got = true; });
+    if (p && p.then) p.then(() => { if (got && !root.hidden) render(); }).catch(e => console.warn('[onepan] 실거래', e));
   }
   /** 🔴 빈 값 채우기 메뉴 */
   function fillMenu() {
@@ -1039,7 +1043,7 @@ const OnePan = (() => {
     const cc = (k) => list.filter(c => c.cmp && c.cmp.kind === k).length;
     const nAlt = list.filter(c => c.rAlt).length, nSR = list.filter(c => c.sR).length, nRR = list.filter(c => c.rR).length;
     const cmpTxt = S.opts.cmp ? ` · ${cmpName()} 대비${inv ? ' 투자금' : ''} 오름 ${cc('up')} · 내림 ${cc('dn')} · 그대로 ${cc('same')}${cc('new') ? ` · 새 호가 ${cc('new')}` : ''}${cmpHid ? ` · 그대로이거나 비교할 호가가 없는 카드 ${cmpHid}장 숨김` : ''}` : '';
-    G.draw();
+    G.later();                                                                 // 아래 그래프 두 개는 판을 먼저 보여 준 뒤, 화면 가까이 있을 때만 (2026.12 속도)
     remind();
     document.getElementById('opCapT').textContent = `${RSEL.size ? `· ${rgLabel()} ` : ''}· ${S.opts.vm ? ymLabel(S.opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장`;
     document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${ONE ? used.size : cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${rgHid ? ` · 권역(${rgLabel()}) 밖 카드 ${rgHid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · 지난 전세 호가 ${nAlt}장` : ''}${nSR ? ` · 매매 실거래로 채움 ${nSR}장` : ''}${nRR ? ` · 전세 실거래로 채움 ${nRR}장` : ''}${cmpTxt}`);
@@ -2322,7 +2326,7 @@ const OnePan = (() => {
       return false;
     }
     function jump(key) {
-      const o = S.opts[key]; if (!o.show || !o.open) { o.show = true; o.open = true; saveOpts(); draw(); }
+      const o = S.opts[key]; if (!o.show || !o.open) { o.show = true; o.open = true; saveOpts(); draw(); } else if (dirty) draw();
       const el = document.getElementById(key === 'gv' ? 'opFavP' : 'opCntP'); if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
     }
 
@@ -2408,14 +2412,36 @@ const OnePan = (() => {
         o.codes = cur; saveOpts(); drawCnt();
       }
     }
-    function draw() {
-      if (!document.getElementById('opFavP')) return;
-      drawFav(); drawCnt();
+    function labels() {
       const g1 = document.getElementById('opGoFav'), g2 = document.getElementById('opGoCnt');
       if (g1) g1.textContent = S.opts.gv.show ? '📈 관심 그래프 ↓' : '📈 관심 그래프 보이기';
       if (g2) g2.textContent = S.opts.rc.show ? '📊 매물 개수 ↓' : '📊 매물 개수 보이기';
     }
-    return { draw, jump, favClick, cntClick, cardDlg, toggleFav, isFav };
+    function draw() {
+      if (!document.getElementById('opFavP')) return;
+      dirty = false; clearTimeout(tm);
+      drawFav(); drawCnt(); labels();
+    }
+    /* 2026.12 속도: 판을 다시 그릴 때마다 그래프 두 개를 바로 새로 만들면, 브라우저가 카드 7천 장짜리 판의 자리 계산을
+       그 자리에서 끝내야 해서 버튼 반응이 늦어짐 → 판이 화면에 나온 다음에 그리고, 그래프 칸이 화면에서 멀면(스크롤 아래) 미뤘다가
+       가까이 오면 그림. 여러 번 연달아 불려도 한 번만 그림 */
+    let dirty = false, tm = 0, io = null;
+    const near = new Set();
+    const PIDS = ['opFavP', 'opCntP'];
+    function sched() { clearTimeout(tm); requestAnimationFrame(() => { clearTimeout(tm); tm = setTimeout(() => { if (dirty) draw(); }, 40); }); }
+    function later() {
+      dirty = true; labels();
+      if (!S.opts.gv.show && !S.opts.rc.show) { draw(); return; }              // 둘 다 숨김 → 그릴 게 없음 (숨김 처리만)
+      if (!io && typeof IntersectionObserver !== 'undefined') {
+        io = new IntersectionObserver((es) => {
+          es.forEach(e => (e.isIntersecting ? near.add(e.target.id) : near.delete(e.target.id)));
+          if (dirty && near.size) sched();
+        }, { rootMargin: '400px 0px' });
+        PIDS.forEach(id => { const el = document.getElementById(id); if (el) io.observe(el); });
+      }
+      if (!io || near.size) sched();
+    }
+    return { draw, later, jump, favClick, cntClick, cardDlg, toggleFav, isFav };
   })();
 
   /* ═════════ 🔌 수집 도우미 (크롬 확장) 연결 — E3 (2026.12) ═════════
