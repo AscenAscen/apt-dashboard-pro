@@ -12,6 +12,8 @@
    2026.12 빈 값 채우기 (🔴 채우기 ▾): 매매 호가가 없으면 최근 매매 실거래(빨강·날짜) · 전세 호가가 없으면 지난 전세 호가(주황) → 전세 실거래(빨강)
      매매가 실거래인 카드는 전세도 빨강(출처 글자는 그대로). 기간 안에 없으면 "최근거래 없음"/"전세 없음" · 매매 값이 없는 카드는 맨 아래 "가격 없음" 줄
      계산은 js/onepan-core.js (휴대폰과 같이 씀) · 채운 값은 저장하지 않아요
+   2026.12 버튼 정리: 판 위 권역 칩(서울·경기·인천·5대 광역시·중소도시, 수도권 묶음) · 버튼 줄 하나(검색·평형·필터·보기·기록·비교·가져오기·내보내기·⚙·?)
+     메뉴를 누르면 바로 아래 펼침 칸 · 켜진 필터는 작은 칩(✕로 끄기) · 수집 도우미가 연결되면 ①② 엑셀 버튼은 숨김 · 버튼 id 는 예전 그대로
    ───────────────────────────────────────────────────────── */
 const OnePan = (() => {
   const root = document.getElementById('tab-onepan');
@@ -19,11 +21,126 @@ const OnePan = (() => {
   const esc = (s) => U.esc(s);
   /* 계산 부분은 js/onepan-core.js (휴대폰 화면과 같이 씀) — 상태는 S.items · S.opts · S.regMap */
   const C = OnePanCore, S = C.S;
-  const { KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
+  const { KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
     SIDO, SIDO_ORDER, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr } = C;
 
   let inited = false;
   let CHG = null;                       // 가장 최근 올리기의 바뀐 카드 { e, map } (🔄 이번에 바뀜 표시)
+
+  /* ═════════ 권역 (2026.12 버튼 정리): 판 위 칩 한 줄 — 서울 · 경기 · 인천 · 부산 · 대구 · 대전 · 광주 · 울산 · 중소도시 ═════════
+     · 수도권 = 서울+경기+인천 묶음 단추 · 여러 개 같이 고를 수 있음 · 아무것도 안 고르면 전체
+     · 중소도시 = 수도권과 5대 광역시를 뺀 나머지 전부 (세종·50만 이상 도시 포함)
+     · 고른 권역은 기기마다 따로 기억 (apt.onepanRgn.v1 — 자동 동기화 안 함)
+     · 판·가격순 표·한판 엑셀·한판 이미지·① 수집용 엑셀(처음 고른 지역)·📋 수집 현황에 같이 적용 */
+  const RGN = [['sl', '서울', '11'], ['gg', '경기', '41'], ['ic', '인천', '28'], ['bs', '부산', '26'], ['dg', '대구', '27'], ['dj', '대전', '30'], ['gj', '광주', '29'], ['us', '울산', '31'], ['etc', '중소도시', '']];
+  const RGN_METRO = ['sl', 'gg', 'ic'];
+  const RGN_NAME = Object.fromEntries(RGN.map(([k, n]) => [k, n]));
+  const RGN_OF_SIDO = Object.fromEntries(RGN.filter(r => r[2]).map(([k, , sd]) => [sd, k]));
+  const RGN_RANK = Object.fromEntries(RGN.map(([k], i) => [k, i]));
+  const RKEY = 'apt.onepanRgn.v1';
+  /** 지역코드 → 권역 키 */
+  const rgOf = (code) => RGN_OF_SIDO[String(code || '').slice(0, 2)] || 'etc';
+  let RSEL = new Set();
+  function rgLoad() { const v = Store.get(RKEY, []); RSEL = new Set((Array.isArray(v) ? v : []).filter(k => RGN_NAME[k])); }
+  function rgSave() { Store.set(RKEY, [...RSEL]); }
+  /** 고른 권역 안의 지역인가 (안 골랐으면 모두) */
+  const rgOk = (code) => !RSEL.size || RSEL.has(rgOf(code));
+  /** 고른 권역 이름 (수도권 묶음은 "수도권"으로) — 화면·파일 이름용 */
+  function rgLabel() {
+    if (!RSEL.size) return '';
+    const ks = RGN.map(r => r[0]).filter(k => RSEL.has(k)), metro = RGN_METRO.every(k => RSEL.has(k));
+    const rest = metro ? ks.filter(k => !RGN_METRO.includes(k)) : ks;
+    return [...(metro ? ['수도권'] : []), ...rest.map(k => RGN_NAME[k])].join('+');
+  }
+  /** 판의 지역 순서: 설정에 있는 순서 그대로 + 설정에 없는 지역은 서울 → 경기 → 인천 → 광역시 → 중소도시 순으로 뒤에 */
+  function columns() {
+    const base = C.columns(), set = new Set(S.opts.order || []);
+    const keep = base.filter(c => set.has(c)), extra = base.filter(c => !set.has(c));
+    extra.sort((a, b) => RGN_RANK[rgOf(a)] - RGN_RANK[rgOf(b)] || String(a).localeCompare(String(b)));
+    return keep.concat(extra);
+  }
+  /** 권역 칩 그리기 — cnt = { 권역 키: 카드 수 } (다른 필터는 적용한 뒤, 권역은 적용하기 전) */
+  function rgDraw(cnt, total) {
+    const el = document.getElementById('opRgn'); if (!el) return;
+    const metroN = RGN_METRO.reduce((a, k) => a + (cnt[k] || 0), 0), metroOn = RGN_METRO.every(k => RSEL.has(k));
+    const b = (k, name, n, on, title) => `<button type="button" data-rg="${k}" class="${on ? 'on' : ''}${n ? '' : ' zero'}" aria-pressed="${on ? 'true' : 'false'}"${title ? ` title="${esc(title)}"` : ''}>${esc(name)} <small>${n.toLocaleString()}</small></button>`;
+    const one = (k) => b(k, RGN_NAME[k], cnt[k] || 0, RSEL.has(k), k === 'etc' ? '수도권과 5대 광역시를 뺀 나머지 (세종·50만 이상 도시 포함)' : '');
+    el.innerHTML = `<span class="lb">권역</span>${b('all', '전체', total, !RSEL.size, '모든 권역 보기')}${b('metro', '수도권', metroN, metroOn, '서울 · 경기 · 인천을 한꺼번에 켜고 꺼요')}<span class="sep"></span>`
+      + RGN_METRO.map(one).join('') + '<span class="sep"></span>' + ['bs', 'dg', 'dj', 'gj', 'us'].map(one).join('') + '<span class="sep"></span>' + one('etc');
+  }
+  function rgClick(e) {
+    const t = e.target.closest('button[data-rg]'); if (!t) return;
+    const k = t.dataset.rg;
+    if (k === 'all') RSEL.clear();
+    else if (k === 'metro') { const on = RGN_METRO.every(x => RSEL.has(x)); RGN_METRO.forEach(x => (on ? RSEL.delete(x) : RSEL.add(x))); }
+    else if (RSEL.has(k)) RSEL.delete(k); else RSEL.add(k);
+    rgSave(); mPage = 0; render();
+  }
+
+  /* ── 버튼 줄 메뉴 → 바로 아래 펼침 칸 (한 번에 하나) ── */
+  let PANE = null, HELP = false, SHOW12 = false;
+  const HKEY = 'apt.onepanHelp.v1';
+  const PANE_T = { flt: '필터 — 보기만 바꿔요 (넣어 둔 단지·호가는 그대로)', view: '보기 — 판 모양·세로 기준·카드 표시', hist: '기록·비교 — 달별 기록과 지난 호가 비교',
+    imp: '가져오기 — 한판에 단지·호가 넣기', exp: '내보내기 — 지금 판을 파일로', more: '메뉴' };
+  function pane(k) {
+    PANE = k && k !== PANE ? k : null;
+    const p = document.getElementById('opPnl'); if (!p) return;
+    p.hidden = !PANE;
+    p.querySelectorAll('.oppane').forEach(x => { x.hidden = x.dataset.pane !== PANE; });
+    root.querySelectorAll('.opmain button[data-mn]').forEach(b => { const on = b.dataset.mn === PANE; b.classList.toggle('open', on); b.setAttribute('aria-expanded', on ? 'true' : 'false'); });
+    document.getElementById('opPnlT').textContent = PANE ? PANE_T[PANE] || '' : '';
+    if (PANE === 'imp') { extBadge(); dirBadge(); }
+    barDraw();
+  }
+  function help(on) {
+    HELP = !!on;
+    const n = document.getElementById('opNote'), b = document.getElementById('opHelp');
+    if (n) n.hidden = !HELP; if (b) b.classList.toggle('on', HELP);
+  }
+  /** 켜진 필터 칩의 ✕ */
+  function chipOff(k) {
+    const f = S.opts.f, f2 = S.opts.f2;
+    if (k === 'g') { f.gmin = 0; f.gmax = 0; } else if (k === 'hh') f.hh = 0; else if (k === 'yr') f.yr = 0;
+    else if (k === 'star') f2.star = false; else if (k === 'tag') f2.tag = ''; else if (k === 'surge') f2.surge = false;
+    else if (k === 'trk') S.opts.trk = false; else if (k === 'cmpOnly') S.opts.cmpOnly = false; else if (k === 'vm') S.opts.vm = 0;
+    else if (k === 'fill') { S.fill.sr.on = false; S.fill.rr.on = false; C.saveFill(); }
+    saveOpts(); syncFilters(); render();
+  }
+  /** 가져오기 버튼의 숫자 = 도우미에 대기 중인 결과 + 폴더에 아직 안 올린 결과 */
+  function impBadge() {
+    const st = typeof ExtLink !== 'undefined' && ExtLink.on() ? ExtLink.info() : null;
+    const n = ((st && st.pending) || []).length + (DIRN || 0);
+    root.querySelectorAll('[data-bd="imp"],[data-bd="more"]').forEach(x => { x.textContent = n ? String(n) : ''; x.classList.toggle('on', n > 0); x.title = n ? `아직 안 넣은 수집 결과 ${n}개` : ''; });
+  }
+  /** 켜진 필터 칩 · 메뉴 숫자 · 오른쪽 상태 글자 (render 끝에 매번) */
+  function barDraw() {
+    const fcs = document.getElementById('opFcs'); if (!fcs) return;
+    const f = S.opts.f, f2 = S.opts.f2 || {}, ch = [];
+    const chip = (k, t) => ch.push(`<span class="fc">${esc(t)}<button type="button" data-opx="${k}" aria-label="${esc(t)} 끄기" title="끄기">✕</button></span>`);
+    if (f.gmin || f.gmax) chip('g', `전용 ${f.gmin || ''}~${f.gmax || ''}㎡`);
+    if (f.hh) chip('hh', `세대수 ${(+f.hh).toLocaleString()}세대 이상`);
+    if (f.yr) chip('yr', `${f.yr}년 이후`);
+    if (f2.star) chip('star', '★만');
+    if (f2.tag) chip('tag', `#${f2.tag}`);
+    if (f2.surge) chip('surge', '매물 급증·급감만');
+    const nFlt = ch.length;
+    if (S.opts.trk) chip('trk', `📈 시세트래킹 단지${S.opts.trkF ? ` · ${S.opts.trkF}` : ''}`);
+    if (S.opts.cmp && S.opts.cmpOnly) chip('cmpOnly', '바뀐 카드만');
+    if (S.opts.vm) chip('vm', `🗓 ${ymLabel(S.opts.vm)} 기록`);
+    const nFill = (S.fill.sr.on ? 1 : 0) + (S.fill.rr.on ? 1 : 0);
+    if (nFill) chip('fill', `🔴 빈 값 채우기${nFill > 1 ? ' 2' : ''}`);
+    fcs.innerHTML = ch.length ? `<span>켜진 필터</span>${ch.join('')}` : '';
+    const bdF = root.querySelector('[data-bd="flt"]'), nF = nFlt + (S.opts.trk ? 1 : 0);
+    if (bdF) { bdF.textContent = nF ? String(nF) : ''; bdF.classList.toggle('on', nF > 0); }
+    const bdH = root.querySelector('[data-bd="hist"]'), hT = S.opts.vm ? `${S.opts.vm % 100}월` : S.opts.cmp ? '비교' : '';
+    if (bdH) { bdH.textContent = hT; bdH.classList.toggle('on', !!hT); }
+    impBadge();
+    const lay = { reg: '지역별', one: '한 줄', tbl: '가격순 표' }[S.opts.lay || 'reg'] || '지역별';
+    document.getElementById('opState').textContent = `판 모양 ${lay} · 세로 기준 ${S.opts.axis === 'inv' ? '투자금' : '매매 호가'} · 기준 달 ${S.opts.vm ? ymLabel(S.opts.vm) : '최신'}${RSEL.size ? ` · 권역 ${rgLabel()}` : ''}`;
+    const rl = rgLabel();
+    document.getElementById('opExpH').textContent = `한판 엑셀·이미지는 지금 화면(필터·가격대·지역 거르기)을 따라요.${rl ? ` 고른 권역(${rl})만 담기고, 파일 이름에 권역 이름이 붙어요.` : ''}`;
+    document.getElementById('opImpH').textContent = rl ? `① 수집용 엑셀 받기 창에는 고른 권역(${rl})의 지역이 미리 골라져 있어요.` : '';
+  }
 
   function colName(code) {
     const r = S.regMap.get(code); if (!r) return code;
@@ -75,7 +192,6 @@ const OnePan = (() => {
 #tab-onepan .opseg button{border-radius:0;padding:4px 10px;margin:0}
 #tab-onepan .opseg button:first-of-type{border-radius:8px 0 0 8px;margin-left:6px}#tab-onepan .opseg button:last-of-type{border-radius:0 8px 8px 0;border-left:0}
 #tab-onepan .opseg button.on{background:var(--accent,#58a6ff);border-color:var(--accent,#58a6ff);color:var(--on-accent,#fff);font-weight:700}
-#tab-onepan #opView{padding-top:2px;border-top:1px dashed var(--line,#30363d)}
 #tab-onepan .opcard .lx{display:block;font-size:10.5px;color:#d97706;opacity:.9}
 #tab-onepan .opcard.noq{border-left-color:var(--sub,#8b949e);opacity:.85}
 #tab-onepan .opcard.old{opacity:.55}
@@ -85,8 +201,39 @@ const OnePan = (() => {
 #tab-onepan[data-size="l"] .opcard{font-size:13.5px;padding:6px 8px}#tab-onepan[data-size="l"] .opcard b{font-size:14px}#tab-onepan[data-size="l"] .opboard thead th{min-width:170px}
 #tab-onepan .oppager{display:flex;gap:6px;align-items:center;padding:6px;position:sticky;left:0;background:var(--card,#161b22);border-bottom:1px solid var(--line,#30363d)}
 #tab-onepan .oppager select{flex:1;min-width:0}
-#tab-onepan .opmob{display:none}
-@media (max-width:700px){#tab-onepan .opmob{display:inline-flex}#tab-onepan #opFilters,#tab-onepan #opView{display:none}#tab-onepan .opddm{position:fixed;left:8px;right:8px;top:auto}#tab-onepan.fopen #opFilters,#tab-onepan.fopen #opView{display:flex}#tab-onepan .opwrap{max-height:calc(100vh - 170px)}#tab-onepan .opboard thead th{min-width:0;width:45%}#tab-onepan .opboard th.band{min-width:54px;font-size:11px}#tab-onepan .opnote{display:none}#tab-onepan .opbar .fhost{flex-basis:100%;max-width:none}}
+#tab-onepan .oprgn{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:7px 10px;margin:4px 0 8px;border:1px solid var(--line,#30363d);border-radius:12px;background:var(--card,#161b22)}
+#tab-onepan .oprgn .lb{font-size:12px;color:var(--sub,#8b949e);margin-right:2px;white-space:nowrap}
+#tab-onepan .oprgn .sep{width:1px;height:20px;background:var(--line,#30363d);margin:0 2px;flex:none}
+#tab-onepan .oprgn button{border-radius:999px;padding:4px 12px;font-size:13px;margin:0;width:auto;display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
+#tab-onepan .oprgn button small{font-size:11px;color:var(--sub,#8b949e);font-weight:400}
+#tab-onepan .oprgn button.on{background:var(--accent,#58a6ff);border-color:var(--accent,#58a6ff);color:var(--on-accent,#fff);font-weight:700}
+#tab-onepan .oprgn button.on small{color:inherit;opacity:.85}
+#tab-onepan .oprgn button.zero:not(.on){opacity:.45}
+#tab-onepan .opmain{margin:0 0 6px}
+#tab-onepan .opmain .grow{flex:1}
+#tab-onepan .opmain .presets button{margin:0}
+#tab-onepan .opmn{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+#tab-onepan .opmn.open{border-color:var(--accent,#58a6ff);color:var(--accent,#58a6ff);box-shadow:inset 0 0 0 1px var(--accent,#58a6ff)}
+#tab-onepan .opmn.primary.open{color:var(--on-accent,#fff)}
+#tab-onepan .opmn .bd{display:none;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--accent,#58a6ff);color:var(--on-accent,#fff);font-size:11px;font-weight:700;line-height:18px;text-align:center}
+#tab-onepan .opmn .bd.on{display:inline-block}
+#tab-onepan .opmn.primary .bd{background:#eab308;color:#111}
+#tab-onepan .opmn-mo{display:none}
+#tab-onepan #opSet,#tab-onepan #opHelp{min-width:36px;padding-left:0;padding-right:0;justify-content:center}
+#tab-onepan #opHelp.on{border-color:var(--accent,#58a6ff);color:var(--accent,#58a6ff)}
+#tab-onepan .oppnl{border:1px solid var(--accent,#58a6ff);border-radius:12px;padding:8px 12px 6px;margin:0 0 8px;background:var(--card,#161b22)}
+#tab-onepan .oppnl[hidden],#tab-onepan .oppane[hidden]{display:none}
+#tab-onepan .oppane{margin:2px 0 4px}
+#tab-onepan .oppnlx{display:flex;align-items:center;gap:8px;border-top:1px dashed var(--line,#30363d);padding-top:5px;margin-top:4px}
+#tab-onepan .oppnlx button{padding:3px 12px;font-size:12px}
+#tab-onepan .opchips{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12.5px;color:var(--sub,#8b949e);margin:0 0 8px}
+#tab-onepan .opchips .fcs{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+#tab-onepan .opchips .fc{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--line,#30363d);border-radius:999px;padding:1px 2px 1px 10px;background:var(--panel2,#1c2128);color:var(--text);white-space:nowrap}
+#tab-onepan .opchips .fc button{border:0;background:none;padding:0 7px;margin:0;width:auto;color:var(--sub,#8b949e);font-size:12px;line-height:20px}
+#tab-onepan .opchips .fc button:hover{color:#ef4444}
+#tab-onepan .opchips .opst{margin-left:auto;text-align:right}
+#tab-onepan .opnote #opNoteX{padding:1px 10px;font-size:12px;margin-left:4px}
+@media (max-width:700px){#tab-onepan .opmn-pc{display:none!important}#tab-onepan .opmn-mo{display:inline-flex}#tab-onepan .oprgn{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}#tab-onepan .oprgn::-webkit-scrollbar{display:none}#tab-onepan .oprgn button,#tab-onepan .oprgn .lb{flex:none}#tab-onepan .opddm{position:fixed;left:8px;right:8px;top:auto}#tab-onepan .opwrap{max-height:calc(100vh - 170px)}#tab-onepan .opboard thead th{min-width:0;width:45%}#tab-onepan .opboard th.band{min-width:54px;font-size:11px}#tab-onepan .opbar .fhost{flex-basis:100%;max-width:none}#tab-onepan .opchips .opst{margin-left:0;text-align:left}}
 #opSetDlg .ordlist{max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px}
 #opSetDlg .ordlist div{display:flex;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;cursor:grab;font-size:13px}
 #opSetDlg .ordlist div:hover{background:var(--hover)}#opSetDlg .ordlist div.drag{opacity:.4}#opSetDlg .ordlist div.over{box-shadow:inset 0 2px 0 var(--accent)}
@@ -120,7 +267,7 @@ const OnePan = (() => {
 #tab-onepan .opcapbar,#tab-onepan .opcaptitle{display:none}
 #tab-onepan.capmode .opcapbar{display:block;position:sticky;top:0;z-index:30;text-align:right;margin-bottom:4px}
 #tab-onepan.capmode .opcaptitle{display:inline;font-weight:700;font-size:15px}
-#tab-onepan.capmode .opbar,#tab-onepan.capmode .opnote,#tab-onepan.capmode #opSum,#tab-onepan.capmode .opremind,#tab-onepan.capmode .oppanel{display:none!important}
+#tab-onepan.capmode .opbar,#tab-onepan.capmode .opnote,#tab-onepan.capmode #opSum,#tab-onepan.capmode .opremind,#tab-onepan.capmode .oppanel,#tab-onepan.capmode .oprgn,#tab-onepan.capmode .oppnl,#tab-onepan.capmode .opchips{display:none!important}
 #tab-onepan.capmode .opwrap{max-height:none}
 #opModal .opnoteui{display:flex;flex-direction:column;gap:6px;margin:8px 0;padding:8px;border:1px dashed var(--line);border-radius:8px}
 #opModal .opnoteui #opNStar.on{color:#eab308;font-weight:700}
@@ -218,70 +365,94 @@ const OnePan = (() => {
   function shell() {
     root.innerHTML = `<div class="opcapbar"><button type="button" id="opCapEnd" class="primary">✕ 캡처 모드 끝내기</button></div>
       <div class="ophead"><h2>한판정리</h2><span class="opflt" id="opFlt"></span><span class="opcaptitle" id="opCapT"></span><span class="hint" id="opSum"></span></div>
+      <div class="oprgn" id="opRgn" role="group" aria-label="권역"></div>
       <div class="opfltp" id="opFltP" hidden></div>
       <div class="opremind" id="opRemind" hidden></div>
-      <div class="opbar">
+      <div class="opbar opmain">
         <span class="fhost"><input type="search" id="opFind" placeholder="🔎 단지 검색해서 넣기 (네이버 단지 이름, 예: 헬리오시티)" autocomplete="off"></span>
-        <button type="button" id="opRegion" title="지역을 골라 그 지역 네이버 단지를 조건에 맞게 한꺼번에 넣어요 (호가는 모으지 않아요)">🗺 지역 전체 넣기</button>
-        <button type="button" id="opXls" title="넣어 둔 평형을 아틀라스 수집 버튼 [내 단지 호가]에 넣을 엑셀로 받아요">⬇ ① 수집용 엑셀 받기</button>
-        <button type="button" id="opUp" class="primary" title="수집 버튼이 만든 결과 엑셀(.xlsx) 또는 .json — 여러 개 골라도 돼요">⬆ ② 수집 결과 올리기</button>
-        <span class="opdirw"><button type="button" id="opDir">📁 폴더에서 새 결과 올리기</button><button type="button" id="opDirSet" title="결과 폴더 연결·바꾸기">⚙</button></span>
-        <button type="button" id="opExt" hidden title="크롬 확장 '아틀라스 수집 도우미' — 수집 결과 자동 반영 · 수집용 목록 보내기">🔌 수집 도우미</button>
-        <button type="button" id="opBoardX" title="호가가 채워진 지금 한판을 엑셀로 받아요 (시트 두 장: 한판 · 목록). 내 컴퓨터에만 저장돼요">📥 한판 엑셀</button>
-        <input type="file" id="opFile" accept=".xlsx,.json" multiple hidden>
-        <button type="button" id="opFTog" class="opmob" title="평형·세대수·연식 필터 열기/닫기">필터 ▾</button>
-        <button type="button" id="opImg" title="표 전체를 그림(PNG)으로 저장해요">🖼 한판 이미지</button>
-        <button type="button" id="opCap" title="버튼·필터를 숨기고 제목과 판만 남겨요 (보고서용 캡처)">📷 캡처 모드</button>
-        <button type="button" id="opSet" title="지역 순서 · 억대 칸 · 카드 크기">⚙ 설정</button>
-        <span class="hint" id="opUpd"></span>
-      </div>
-      <div class="opbar" id="opFilters">
         <span class="presets" id="opPs" title="평형 묶음: 59 = 58~60.9㎡ · 74 = 72~76.9㎡ · 84 = 83~85.9㎡">
           <button type="button" data-ps="">전체</button><button type="button" data-ps="59">59</button><button type="button" data-ps="74">74</button><button type="button" data-ps="84">84</button></span>
-        <label>전용 <input type="number" id="opGmin" min="0" placeholder="㎡~"> ~ <input type="number" id="opGmax" min="0" placeholder="~㎡"></label>
-        <label>세대수 <input type="number" id="opHh" min="0" step="50" placeholder="전체"> 이상</label>
-        <label>연식 <input type="number" id="opYr" min="1970" max="2035" placeholder="전체"> 년 이후</label>
-        <span class="opdd" id="opShowDD"><button type="button" id="opShowB" title="카드에 보일 항목을 켜고 꺼요 (기록은 그대로)">🏷 카드 표시 ▾</button>
-          <span class="opddm" id="opShowM" hidden>
-            <label><input type="checkbox" id="opRent"> 전세</label>
-            <label title="세 낀 매물까지 포함한 최저 호가가 매매 호가보다 쌀 때 (수집 버튼 v3.4 결과부터)"><input type="checkbox" id="opLs"> 세낀 최저</label>
-            <label><input type="checkbox" data-shc="1"> 지난 호가와 비교 (▲▼)</label>
-            <label><input type="checkbox" data-sh="star"> ★ 별표</label>
-            <label><input type="checkbox" data-sh="tag"> 태그</label>
-            <label><input type="checkbox" data-sh="memo"> 📝 메모</label>
-            <label title="가장 최근에 올린 결과에서 바뀐 카드에 ▲▼·NEW 표시 (다음에 올리면 새로 바뀐 카드로 바뀌어요)"><input type="checkbox" data-sh="chg"> 🔄 이번에 바뀜 표시</label>
-            <label title="1% 미만 변동이거나 매물이 1개뿐인 값의 ▲▼ 표시를 흐리게"><input type="checkbox" data-sh="jit"> 작은 변동 흐리게</label>
-            <label title="비교 달보다 매물 수가 30% 넘게 늘거나 줄면"><input type="checkbox" data-sh="surge"> 🔺🔻 매물 급증·급감</label>
-            <label title="국토부 최근 매매 실거래와 비교 (처음 켤 때 실거래 자료를 불러와요)"><input type="checkbox" data-sh="real"> 실거래 대비 호가 %</label>
-            <label title="전세가율이 높을수록 카드 왼쪽 띠가 진한 초록"><input type="checkbox" data-sh="rateBar"> 전세가율 색 띠</label>
-            <span class="oprow" style="margin:4px 0 0"><button type="button" data-sha="1">모두 켜기</button><button type="button" data-sha="0">모두 끄기</button><button type="button" data-sha="d">기본값</button></span>
-          </span></span>
-        <span class="opdd" id="opFillDD"><button type="button" id="opFillB" title="호가가 없을 때 실거래·지난 호가로 채워 보여 줘요 (저장은 안 해요)">🔴 빈 값 채우기 ▾</button>
-          <span class="opddm opfillm" id="opFillM" hidden></span></span>
-        <label><input type="checkbox" id="opStarOnly"> ★만 보기</label>
-        <label>태그 <select id="opTagF"></select></label>
-        <label title="비교 달보다 매물 수가 30% 넘게 늘거나 줄어든 카드만"><input type="checkbox" id="opSurgeOnly"> 매물 급증·급감만</label>
-        <label><input type="checkbox" id="opEmpty"> 빈 지역도 보기</label>
-        <label title="비교 달(아래 줄에서 고름)의 호가와 비교해 오름·내림을 카드에 표시해요"><input type="checkbox" id="opCmp"> 📊 지난 호가와 비교</label>
-        <label id="opCmpOnlyL" hidden><input type="checkbox" id="opCmpOnly"> 바뀐 카드만</label>
-        <label class="optrk" title="시세트래킹 단지와 그 최근 호가로 판을 그려요 (시세트래킹에 있는 지역만 · 읽기만 해요)"><input type="checkbox" id="opTrk"> 📈 시세트래킹 단지로 보기</label>
-        <select id="opTrkF" hidden title="시세트래킹 폴더"></select>
-      </div>
-      <div class="opbar" id="opView">
-        <span class="opseg" id="opLay" title="판 모양 — 지역별: 지역마다 열 · 한 줄: 모든 지역을 억대 줄 하나에 비싼 순 · 가격순 표: 순위 표">판 모양 <button type="button" data-lay="reg">지역별</button><button type="button" data-lay="one">한 줄</button><button type="button" data-lay="tbl">가격순 표</button></span>
-        <label title="판을 그 달 호가 기록으로 보여 줘요. '최신'은 카드마다 가장 최근에 올린 달">🗓 기준 달 <select id="opVm"></select></label>
-        <label title="📊 지난 호가와 비교를 켰을 때 ▲▼를 어느 달과 비교할지">비교 달 <select id="opCm"></select></label>
-        <button type="button" id="opHist" title="달별로 올린 호가 기록 보기 · 지우기 · 엑셀로 받기">🗂 달별 기록</button>
-        <button type="button" id="opChg" title="올릴 때마다 바뀐 카드 (오름·내림·새 호가·억대 이동·수집 실패) — 최근 20번">🔄 최근 변동</button>
-        <button type="button" id="opStat" title="지역마다 마지막 수집일 · 호가 있는 카드 · 수집 실패 (오래된 지역 바로 받기)">📋 수집 현황</button>
-        <span class="opseg" id="opAxis" title="세로 칸을 매매 호가 억대 또는 투자금(매매−전세) 억대로">세로 기준 <button type="button" data-ax="sale">매매 호가</button><button type="button" data-ax="inv">투자금</button></span>
-        <label>칸 안 정렬 <select id="opSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
+        <button type="button" class="opmn" data-mn="flt" title="전용·세대수·연식·별표·태그·매물 급증·시세트래킹 단지로 보기">필터<span class="bd" data-bd="flt"></span> ▾</button>
+        <button type="button" class="opmn opmn-pc" data-mn="view" title="판 모양 · 세로 기준 · 칸 안 정렬 · 카드 표시 · 빈 값 채우기 · 빈 지역">보기 ▾</button>
+        <button type="button" class="opmn opmn-pc" data-mn="hist" title="기준 달 · 비교 달 · 달별 기록 · 최근 변동 · 수집 현황 · 그래프">기록·비교<span class="bd" data-bd="hist"></span> ▾</button>
         <span class="grow"></span>
-        <button type="button" id="opGoFav" class="ghost" title="표 아래 관심 단지 그래프로 내려가요">📈 관심 그래프 ↓</button>
-        <button type="button" id="opGoCnt" class="ghost" title="표 아래 지역별 매물 개수로 내려가요">📊 매물 개수 ↓</button>
+        <button type="button" class="opmn opmn-pc primary" data-mn="imp" title="한판에 자료 넣기 — 지역 전체 넣기 · 수집 도우미 · 폴더에서 새 결과 · 수집용 엑셀">가져오기<span class="bd" data-bd="imp"></span> ▾</button>
+        <button type="button" class="opmn opmn-pc" data-mn="exp" title="한판을 파일로 — 한판 엑셀 · 한판 이미지 · 캡처 모드">내보내기 ▾</button>
+        <button type="button" id="opSet" class="opmn-pc" title="지역 순서 · 억대 칸 · 카드 크기" aria-label="설정">⚙</button>
+        <button type="button" id="opHelp" class="opmn-pc" title="이 탭 쓰는 법 보기·닫기" aria-label="도움말">?</button>
+        <button type="button" class="opmn opmn-mo" data-mn="more" aria-label="메뉴 더 보기">⋯<span class="bd" data-bd="more"></span></button>
       </div>
-      <p class="opnote">가로는 서울 → 경기 순으로 지역, 세로는 <b>네이버 매매 호가</b>(또는 <b>투자금</b>) 억대 칸이에요. 호가는 올린 <b>달별로 기록</b>돼서 🗓 기준 달로 지난 판을 볼 수 있어요. 호가가 없는 카드는 맨 아래 <b>호가 없음</b> 줄에 모여요. 카드를 누르면 평형 넣기/빼기·네이버 페이지·빼기를 할 수 있어요.
-      <br><span class="col-only">호가 넣기: <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 <a href="#atlas-collector">아틀라스 수집 버튼</a> <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. </span><span class="col-no">호가 보기: <b>📈 시세트래킹 단지로 보기</b>를 켜면 시세트래킹에 직접 적은 호가로 한판을 정리해 볼 수 있어요. </span>이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요.</p>
+      <div class="oppnl" id="opPnl" hidden>
+        <div class="oppane opbar" data-pane="flt" hidden>
+          <label>전용 <input type="number" id="opGmin" min="0" placeholder="㎡~"> ~ <input type="number" id="opGmax" min="0" placeholder="~㎡"></label>
+          <label>세대수 <input type="number" id="opHh" min="0" step="50" placeholder="전체"> 이상</label>
+          <label>연식 <input type="number" id="opYr" min="1970" max="2035" placeholder="전체"> 년 이후</label>
+          <label><input type="checkbox" id="opStarOnly"> ★만 보기</label>
+          <label>태그 <select id="opTagF"></select></label>
+          <label title="비교 달보다 매물 수가 30% 넘게 늘거나 줄어든 카드만"><input type="checkbox" id="opSurgeOnly"> 매물 급증·급감만</label>
+          <label class="optrk" title="시세트래킹 단지와 그 최근 호가로 판을 그려요 (시세트래킹에 있는 지역만 · 읽기만 해요)"><input type="checkbox" id="opTrk"> 📈 시세트래킹 단지로 보기</label>
+          <select id="opTrkF" hidden title="시세트래킹 폴더"></select>
+        </div>
+        <div class="oppane opbar" data-pane="view" hidden>
+          <span class="opseg" id="opLay" title="판 모양 — 지역별: 지역마다 열 · 한 줄: 모든 지역을 억대 줄 하나에 비싼 순 · 가격순 표: 순위 표">판 모양 <button type="button" data-lay="reg">지역별</button><button type="button" data-lay="one">한 줄</button><button type="button" data-lay="tbl">가격순 표</button></span>
+          <span class="opseg" id="opAxis" title="세로 칸을 매매 호가 억대 또는 투자금(매매−전세) 억대로">세로 기준 <button type="button" data-ax="sale">매매 호가</button><button type="button" data-ax="inv">투자금</button></span>
+          <label>칸 안 정렬 <select id="opSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
+          <span class="opdd" id="opShowDD"><button type="button" id="opShowB" title="카드에 보일 항목을 켜고 꺼요 (기록은 그대로)">🏷 카드 표시 ▾</button>
+            <span class="opddm" id="opShowM" hidden>
+              <label><input type="checkbox" id="opRent"> 전세</label>
+              <label title="세 낀 매물까지 포함한 최저 호가가 매매 호가보다 쌀 때 (수집 버튼 v3.4 결과부터)"><input type="checkbox" id="opLs"> 세낀 최저</label>
+              <label><input type="checkbox" data-shc="1"> 지난 호가와 비교 (▲▼)</label>
+              <label><input type="checkbox" data-sh="star"> ★ 별표</label>
+              <label><input type="checkbox" data-sh="tag"> 태그</label>
+              <label><input type="checkbox" data-sh="memo"> 📝 메모</label>
+              <label title="가장 최근에 올린 결과에서 바뀐 카드에 ▲▼·NEW 표시 (다음에 올리면 새로 바뀐 카드로 바뀌어요)"><input type="checkbox" data-sh="chg"> 🔄 이번에 바뀜 표시</label>
+              <label title="1% 미만 변동이거나 매물이 1개뿐인 값의 ▲▼ 표시를 흐리게"><input type="checkbox" data-sh="jit"> 작은 변동 흐리게</label>
+              <label title="비교 달보다 매물 수가 30% 넘게 늘거나 줄면"><input type="checkbox" data-sh="surge"> 🔺🔻 매물 급증·급감</label>
+              <label title="국토부 최근 매매 실거래와 비교 (처음 켤 때 실거래 자료를 불러와요)"><input type="checkbox" data-sh="real"> 실거래 대비 호가 %</label>
+              <label title="전세가율이 높을수록 카드 왼쪽 띠가 진한 초록"><input type="checkbox" data-sh="rateBar"> 전세가율 색 띠</label>
+              <span class="oprow" style="margin:4px 0 0"><button type="button" data-sha="1">모두 켜기</button><button type="button" data-sha="0">모두 끄기</button><button type="button" data-sha="d">기본값</button></span>
+            </span></span>
+          <span class="opdd" id="opFillDD"><button type="button" id="opFillB" title="호가가 없을 때 실거래·지난 호가로 채워 보여 줘요 (저장은 안 해요)">🔴 빈 값 채우기 ▾</button>
+            <span class="opddm opfillm" id="opFillM" hidden></span></span>
+          <label><input type="checkbox" id="opEmpty"> 빈 지역도 보기</label>
+        </div>
+        <div class="oppane opbar" data-pane="hist" hidden>
+          <label title="판을 그 달 호가 기록으로 보여 줘요. '최신'은 카드마다 가장 최근에 올린 달">🗓 기준 달 <select id="opVm"></select></label>
+          <label title="📊 지난 호가와 비교를 켰을 때 ▲▼를 어느 달과 비교할지">비교 달 <select id="opCm"></select></label>
+          <label title="비교 달의 호가와 비교해 오름·내림을 카드에 표시해요"><input type="checkbox" id="opCmp"> 📊 지난 호가와 비교</label>
+          <label id="opCmpOnlyL" hidden><input type="checkbox" id="opCmpOnly"> 바뀐 카드만</label>
+          <button type="button" id="opHist" title="달별로 올린 호가 기록 보기 · 지우기 · 엑셀로 받기">🗂 달별 기록</button>
+          <button type="button" id="opChg" title="올릴 때마다 바뀐 카드 (오름·내림·새 호가·억대 이동·수집 실패) — 최근 20번">🔄 최근 변동</button>
+          <button type="button" id="opStat" title="지역마다 마지막 수집일 · 호가 있는 카드 · 수집 실패 (오래된 지역 바로 받기)">📋 수집 현황</button>
+          <button type="button" id="opGoFav" class="ghost" title="표 아래 관심 단지 그래프로 내려가요">📈 관심 그래프 ↓</button>
+          <button type="button" id="opGoCnt" class="ghost" title="표 아래 지역별 매물 개수로 내려가요">📊 매물 개수 ↓</button>
+        </div>
+        <div class="oppane opbar" data-pane="imp" hidden>
+          <button type="button" id="opRegion" title="지역을 골라 그 지역 네이버 단지를 조건에 맞게 한꺼번에 넣어요 (호가는 모으지 않아요)">🗺 지역 전체 넣기</button>
+          <button type="button" id="opExt" hidden title="크롬 확장 '아틀라스 수집 도우미' — 수집 결과 자동 반영 · 수집용 목록 보내기">🔌 수집 도우미</button>
+          <span class="opdirw"><button type="button" id="opDir">📁 폴더에서 새 결과 올리기</button><button type="button" id="opDirSet" title="결과 폴더 연결·바꾸기">⚙</button></span>
+          <button type="button" id="opXls" title="넣어 둔 평형을 아틀라스 수집 버튼 [내 단지 호가]에 넣을 엑셀로 받아요">⬇ ① 수집용 엑셀 받기</button>
+          <button type="button" id="opUp" title="수집 버튼이 만든 결과 엑셀(.xlsx) 또는 .json — 여러 개 골라도 돼요">⬆ ② 수집 결과 올리기</button>
+          <button type="button" id="opShow12" class="ghost" hidden title="수집 도우미가 연결돼 있어 숨긴 ①② 엑셀 버튼을 보여요">① ② 엑셀 버튼 보이기</button>
+          <input type="file" id="opFile" accept=".xlsx,.json" multiple hidden>
+          <span class="hint" id="opImpH" style="margin:0;flex-basis:100%"></span>
+        </div>
+        <div class="oppane opbar" data-pane="exp" hidden>
+          <button type="button" id="opBoardX" title="호가가 채워진 지금 한판을 엑셀로 받아요 (시트 두 장: 한판 · 목록). 내 컴퓨터에만 저장돼요">📥 한판 엑셀</button>
+          <button type="button" id="opImg" title="표 전체를 그림(PNG)으로 저장해요">🖼 한판 이미지</button>
+          <button type="button" id="opCap" title="버튼·필터를 숨기고 제목과 판만 남겨요 (보고서용 캡처)">📷 캡처 모드</button>
+          <span class="hint" id="opExpH" style="margin:0;flex-basis:100%"></span>
+        </div>
+        <div class="oppane opbar" data-pane="more" hidden>
+          <button type="button" data-opgo="view">보기 ▸</button><button type="button" data-opgo="hist">기록·비교 ▸</button>
+          <button type="button" data-opgo="imp">가져오기 ▸</button><button type="button" data-opgo="exp">내보내기 ▸</button>
+          <button type="button" data-opgo="set">⚙ 설정</button><button type="button" data-opgo="help">? 도움말</button>
+        </div>
+        <div class="oppnlx"><span class="hint" id="opPnlT" style="margin:0"></span><span class="grow"></span><button type="button" id="opPnlX">닫기</button></div>
+      </div>
+      <div class="opchips" id="opChips"><span class="fcs" id="opFcs"></span><span class="opst"><span id="opState"></span> · <span id="opUpd"></span></span></div>
+      <p class="opnote" id="opNote" hidden>가로는 서울 → 경기 → 인천 → 광역시 → 중소도시 순으로 지역, 세로는 <b>네이버 매매 호가</b>(또는 <b>투자금</b>) 억대 칸이에요. 맨 위 <b>권역</b> 칩으로 보고 싶은 권역만 고를 수 있어요(여러 개 가능). 호가는 올린 <b>달별로 기록</b>돼서 <b>기록·비교 ▾ → 🗓 기준 달</b>로 지난 판을 볼 수 있어요. 호가가 없는 카드는 맨 아래 <b>가격 없음</b> 줄에 모여요. 카드를 누르면 평형 넣기/빼기·네이버 페이지·빼기를 할 수 있어요.
+      <br><span class="col-only">호가 넣기: <b>가져오기 ▾</b> → 🔌 수집 도우미(크롬 확장)가 있으면 수집 결과가 저절로 들어오고, 없으면 <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 <a href="#atlas-collector">아틀라스 수집 버튼</a> <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. </span><span class="col-no">호가 보기: <b>필터 ▾ → 📈 시세트래킹 단지로 보기</b>를 켜면 시세트래킹에 직접 적은 호가로 한판을 정리해 볼 수 있어요. </span>이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요. <button type="button" id="opNoteX" class="ghost">닫기</button></p>
       <div class="opwrap" id="opWrap"></div>
       <section class="oppanel" id="opFavP"></section>
       <section class="oppanel" id="opCntP"></section>`;
@@ -354,12 +525,27 @@ const OnePan = (() => {
     $('opXls').onclick = exportXls;
     $('opRegion').onclick = regionDlg;
     $('opSet').onclick = settingsDlg;
-    $('opFTog').onclick = () => root.classList.toggle('fopen');
     window.addEventListener('resize', () => { if (!root.hidden && isMobile() !== lastMobile) render(); });
     $('opUp').onclick = () => $('opFile').click();
     $('opDir').onclick = () => dirUpload();
     $('opDirSet').onclick = async () => { if (await dirPick()) dirBadge(); };
     $('opExt').onclick = () => extDlg();
+    // 권역 칩 · 메뉴(펼침 칸) · 켜진 필터 칩 · 도움말 (2026.12 버튼 정리)
+    $('opRgn').onclick = rgClick;
+    root.querySelector('.opmain').addEventListener('click', (e) => { const b = e.target.closest('button[data-mn]'); if (b) pane(b.dataset.mn); });
+    $('opPnlX').onclick = () => pane(null);
+    $('opPnl').addEventListener('click', (e) => {
+      const g = e.target.closest('button[data-opgo]'); if (!g) return;
+      const k = g.dataset.opgo;
+      if (k === 'set') { pane(null); settingsDlg(); } else if (k === 'help') { pane(null); help(true); } else pane(k);
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && PANE && !root.hidden && !document.querySelector('.modal:not([hidden])')) pane(null); });
+    $('opHelp').onclick = () => help(!HELP);
+    $('opNoteX').onclick = () => help(false);
+    $('opShow12').onclick = () => { SHOW12 = true; extBadge(); };
+    $('opFcs').onclick = (e) => { const b = e.target.closest('button[data-opx]'); if (b) chipOff(b.dataset.opx); };
+    if (!Store.get(HKEY, false)) { Store.set(HKEY, true); HELP = true; }          // 처음 한 번만 도움말을 펼쳐 둠
+    help(HELP);
     extBadge();
     dirKV('readonly', st => st.get('dir')).then(h => { if (h && h.kind === 'directory') DIRH = h; dirBadge(); }).catch(() => dirBadge());
     window.addEventListener('focus', () => { if (root && root.offsetParent) dirBadge(); });   // 다른 창에서 수집하고 돌아오면 개수 다시 셈
@@ -414,6 +600,7 @@ const OnePan = (() => {
     $('opAxis').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ax === (S.opts.axis || 'sale')));
     $('opSort').value = SORTS[S.opts.sort] ? S.opts.sort : 'sd';
     m3sync();
+    extBadge();
   }
   function m3sync() {
     const $ = (id) => document.getElementById(id);
@@ -510,7 +697,7 @@ const OnePan = (() => {
     const inPr = (v) => { const p = S.opts.pr; return v != null && (p.lo == null || v / 10000 >= p.lo) && (p.hi == null || v / 10000 < p.hi); };
     const bandIn = (b) => { const p = S.opts.pr; return (p.lo == null || (b.lo !== -Infinity && b.lo >= p.lo)) && (p.hi == null || (b.hi !== Infinity && b.hi <= p.hi)); };
     const regOk = (code) => { const o = S.opts.colOnly || [], h = S.opts.colHide || []; return (!o.length || o.includes(code)) && !h.includes(code); };
-    const passView = (c) => regOk(c.it.code) && (!prOn() || inPr(c.v));
+    const passView = (c) => rgOk(c.it.code) && regOk(c.it.code) && (!prOn() || inPr(c.v));
     const anyOn = () => prOn() || (S.opts.colOnly || []).length > 0 || (S.opts.colHide || []).length > 0;
     /** 가격 구간 글자: 1억 폭 칸이면 "10~12억대", 아니면 "10~13억" (lo 이상 hi 미만) */
     const rangeText = (lo, hi, unit1) => ((lo == null || lo === -Infinity) && (hi == null || hi === Infinity) ? '모든 가격대' : hi == null || hi === Infinity ? `${fmt(lo)}억 이상` : lo == null || lo === -Infinity ? `${fmt(hi)}억 미만`
@@ -710,7 +897,7 @@ const OnePan = (() => {
     const head = ['순위', inv ? '투자금(만원)' : '매매 호가(만원)', '억대 칸', '단지', '시·도', '지역', '평형(㎡)', '연식', '세대수', '매매 호가(만원)', '전세(만원)', '갭(만원)', '전세가율(%)', '매매 매물 수', '세낀', '수집일', '네이버번호'];
     const rows = list.map((c, i) => { const q = c.q || {}; return [i + 1, c.v, lab(c.v), c.it.nm, sidoOf(c.it.code), regName(c.it.code), c.g, c.it.yr || '', c.it.hh || '', c.s ?? '', tblR(c) ?? '', tblGap(c) ?? '', c.rate ?? '', q.sn ?? '', q.sk ? '세낀' : '', String(q.at || '').slice(0, 16), c.it.n]; });
     const d = new Date(), p = (n) => String(n).padStart(2, '0');
-    U.xlsx(`한판정리_가격순_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.xlsx`, [{ name: '가격순', rows: [head, ...rows] }]);
+    U.xlsx(`한판정리_가격순_${RSEL.size ? rgLabel() + '_' : ''}${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.xlsx`, [{ name: '가격순', rows: [head, ...rows] }]);
   }
 
   /* ═════════ 📁 폴더에서 새 결과 올리기 (2026.12): 수집 버튼이 결과를 저장하는 폴더를 한 번 연결 → 아직 안 올린 결과 파일만 골라 미리보기 ═════════
@@ -743,7 +930,7 @@ const OnePan = (() => {
     const b = document.getElementById('opDir'); if (!b) return;
     DIRN = 0;
     if (DIRH && await dirPerm(false)) { try { DIRN = (await dirNew()).length; } catch (e) { DIRN = 0; } }
-    b.textContent = `📁 폴더에서 새 결과 올리기${DIRN ? ` (${DIRN})` : ''}`;
+    b.textContent = `📁 폴더에서 새 결과 올리기${DIRN ? ` (${DIRN})` : ''}`; impBadge();
     b.classList.toggle('hot', DIRN > 0);
     b.title = DIRH ? `연결한 폴더: ${DIRH.name}${DIRN ? ` · 아직 안 올린 결과 ${DIRN}개` : ''} (⚙로 폴더 바꾸기)` : '수집 버튼이 결과를 저장하는 폴더를 연결하면, 아직 안 올린 결과만 골라 한 번에 올려요';
   }
@@ -771,6 +958,11 @@ const OnePan = (() => {
     list.forEach(c => { c.cmp = cmpOf(c, bs); });
     let cmpHid = 0;
     if (S.opts.cmp && S.opts.cmpOnly) { const keep = list.filter(c => ['up', 'dn', 'new', 'gone'].includes(c.cmp.kind)); cmpHid = list.length - keep.length; list = keep; }
+    // 권역 (칩 숫자는 권역을 거르기 전 — 다른 필터는 적용한 뒤)
+    const rgCnt = {}; list.forEach(c => { const k = rgOf(c.it.code); rgCnt[k] = (rgCnt[k] || 0) + 1; });
+    const rgTotal = list.length;
+    list = list.filter(c => rgOk(c.it.code));
+    const rgHid = rgTotal - list.length;
     // 가격대·지역 거르기 (listR = 지역만 거른 카드 → ▲▼ 줄의 "그 위/아래 카드 수"에 씀)
     const nPre = list.length, pOn = F.prOn();
     const listR = list.filter(c => F.regOk(c.it.code));
@@ -787,7 +979,7 @@ const OnePan = (() => {
       if (!cell.has(k)) cell.set(k, []); cell.get(k).push(c); used.add(c.it.code);
     }
     for (const arr of cell.values()) { if (ONE) arr.sort(byValDesc); else sortCards(arr); }   // 한 줄 판은 비싼 순
-    const all = allCols();
+    const all = allCols().filter(rgOk);                                        // 고른 권역의 지역만
     const only = (S.opts.colOnly || []).filter(c => all.includes(c));
     let cols = only.length ? all.filter(c => only.includes(c))                 // 고른 지역은 카드가 없어도 보여 줌
       : S.opts.empty || !used.size ? all : all.filter(c => used.has(c));
@@ -835,7 +1027,12 @@ const OnePan = (() => {
     const nor = inv && list.some(c => rowOf(bs, c) === 'nor') ? `<tr class="none"><th class="band" title="매매 호가는 있는데 전세 호가가 없어(최근 3개월에도 없음) 투자금을 계산하지 못한 카드">전세 호가 없음</th>${cols.map(c => td(c, 'nor')).join('')}</tr>` : '';
     const none = pOn ? '' : `<tr class="none"><th class="band" title="매매 값이 없는 카드 (호가 없음${S.fill.sr.on ? ' · 기간 안 실거래도 없음' : ''})">가격 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;   // 가격대를 고르면 호가 없음 줄은 숨김
     root.dataset.size = S.opts.size || 'm';
-    wrap.innerHTML = lay === 'tbl' ? tblHtml(list, bs, inv) : pager + `<table class="opboard"><thead>${head}</thead><tbody>${rows}${nor}${none}</tbody></table>`;
+    const rgEmpty = RSEL.size > 0 && rgTotal - rgHid === 0;                    // 고른 권역에 카드가 하나도 없음
+    const rgHas = rgEmpty && (S.opts.trk ? allCols().some(rgOk) : Object.values(S.items).some(it => it && rgOk(it.code)));   // 단지는 있는데 필터로 숨었는지
+    wrap.innerHTML = rgEmpty ? `<p class="hint" style="padding:18px 14px;margin:0">고른 권역(<b>${esc(rgLabel())}</b>)에 보여 줄 카드가 없어요. ${rgHas
+      ? `그 권역 단지가 지금 <b>필터</b>에 걸려 숨어 있어요 — 위 <b>켜진 필터</b>의 ✕로 풀어 보세요.`
+      : `위 <b>권역</b> 칩에서 다른 권역을 고르거나, <b>가져오기 ▾ → 🗺 지역 전체 넣기</b>로 그 권역의 단지를 먼저 넣어 주세요.`}</p>`
+      : lay === 'tbl' ? tblHtml(list, bs, inv) : pager + `<table class="opboard"><thead>${head}</thead><tbody>${rows}${nor}${none}</tbody></table>`;
     const nCx = S.opts.trk ? new Set(list.map(c => c.it.id)).size : Object.keys(S.items).length, nCard = list.length, nQ = list.filter(c => c.s != null && !c.sR).length;
     const last = (S.opts.log || [])[0];
     document.getElementById('opUpd').textContent = S.opts.vm ? `🗓 ${ymLabel(S.opts.vm)} 기록으로 보는 중${S.opts.trk ? ' (시세트래킹)' : ''}` : S.opts.trk ? '📈 시세트래킹 단지를 보는 중 (각 단지의 가장 최근 달 호가 · 읽기만 해요)' : last ? `호가 업데이트: ${String(last.at).slice(0, 16)} (${last.n}장)` : '아직 올린 호가가 없어요';
@@ -844,9 +1041,10 @@ const OnePan = (() => {
     const cmpTxt = S.opts.cmp ? ` · ${cmpName()} 대비${inv ? ' 투자금' : ''} 오름 ${cc('up')} · 내림 ${cc('dn')} · 그대로 ${cc('same')}${cc('new') ? ` · 새 호가 ${cc('new')}` : ''}${cmpHid ? ` · 그대로이거나 비교할 호가가 없는 카드 ${cmpHid}장 숨김` : ''}` : '';
     G.draw();
     remind();
-    document.getElementById('opCapT').textContent = `· ${S.opts.vm ? ymLabel(S.opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장`;
-    document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${ONE ? used.size : cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · 지난 전세 호가 ${nAlt}장` : ''}${nSR ? ` · 매매 실거래로 채움 ${nSR}장` : ''}${nRR ? ` · 전세 실거래로 채움 ${nRR}장` : ''}${cmpTxt}`);
+    document.getElementById('opCapT').textContent = `${RSEL.size ? `· ${rgLabel()} ` : ''}· ${S.opts.vm ? ymLabel(S.opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장`;
+    document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${ONE ? used.size : cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${rgHid ? ` · 권역(${rgLabel()}) 밖 카드 ${rgHid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · 지난 전세 호가 ${nAlt}장` : ''}${nSR ? ` · 매매 실거래로 채움 ${nSR}장` : ''}${nRR ? ` · 전세 실거래로 채움 ${nRR}장` : ''}${cmpTxt}`);
     F.draw(all);
+    rgDraw(rgCnt, rgTotal); barDraw();
   }
   /** 판의 지역 열 전체 (시세트래킹 보기면 시세트래킹에 있는 지역만) */
   function allCols() {
@@ -988,14 +1186,15 @@ const OnePan = (() => {
     if (!all0.length) return U.toast('한판에 카드가 없어요. 먼저 단지를 넣어 주세요.');
     const bx = { lo: '', hi: '', none: false, regs: [], ...(S.opts.bx || {}) };
     const regAll = (() => { const used = new Set(all0.map(c => c.it.code)), cols0 = columns(); return cols0.filter(c => used.has(c)).concat([...used].filter(c => !cols0.includes(c))); })();
-    const regSel = new Set((bx.regs || []).filter(c => regAll.includes(c)));   // 비면 전체
+    const rgRegs = RSEL.size ? regAll.filter(rgOk) : [];
+    const regSel = new Set((rgRegs.length && rgRegs.length < regAll.length ? rgRegs : (bx.regs || [])).filter(c => regAll.includes(c)));   // 비면 전체 · 권역을 골랐으면 그 권역 지역
     const PRE = [['전체', '', ''], ['~5억', '', 5], ['5~10억', 5, 10], ['10~15억', 10, 15], ['15~20억', 15, 20], ['20~30억', 20, 30], ['30억~', 30, '']];
     const m = modal();
     m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>📥 한판 엑셀 받기</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:0">호가가 채워진 한판을 엑셀로 받아요. 시트 두 장이에요 — <b>한판</b>(화면 모양 그대로) · <b>목록</b>(카드 한 장 = 한 줄, 정렬·필터·계산용).<br>
       ${S.opts.trk ? '지금은 📈 시세트래킹 단지로 보는 중이라 그 화면을 받아요.<br>' : ''}호가가 들어 있으니 <b>내 컴퓨터에만</b> 두세요.</p>
       <div style="margin-top:8px"><b style="font-size:13px">지역</b> <span class="hint" id="opBxRegN"></span>
-        <span class="oprow" style="display:inline-flex;gap:4px;margin:0 0 0 6px"><button type="button" class="chip" data-rq="all">모두</button><button type="button" class="chip" data-rq="11">서울만</button><button type="button" class="chip" data-rq="41">경기만</button><button type="button" class="chip" data-rq="view">지금 판에 보이는 지역</button></span>
+        <span class="oprow" style="display:inline-flex;gap:4px;margin:0 0 0 6px"><button type="button" class="chip" data-rq="all">모두</button><button type="button" class="chip" data-rq="11">서울만</button><button type="button" class="chip" data-rq="41">경기만</button><button type="button" class="chip" data-rq="view">지금 판에 보이는 지역</button>${RSEL.size ? `<button type="button" class="chip" data-rq="rg">고른 권역 (${esc(rgLabel())})</button>` : ''}</span>
         <div id="opBxReg" style="display:flex;flex-wrap:wrap;gap:2px 10px;max-height:120px;overflow:auto;margin-top:4px;font-size:12.5px">${regAll.map(c => `<label><input type="checkbox" data-reg="${c}"> ${esc(regName(c))}</label>`).join('')}</div></div>
       <div class="oprow" style="flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">
         <b style="font-size:13px">가격대 (매매${S.fill.sr.on ? ' · 실거래로 채운 값 포함' : ' 호가'})</b>
@@ -1030,6 +1229,7 @@ const OnePan = (() => {
       const q = b.dataset.rq; regSel.clear();
       if (q === '11' || q === '41') regAll.filter(c => c.startsWith(q)).forEach(c => regSel.add(c));
       else if (q === 'view') { const v = new Set(vis0.map(c => c.it.code)); regAll.filter(c => v.has(c)).forEach(c => regSel.add(c)); }
+      else if (q === 'rg') regAll.filter(rgOk).forEach(c => regSel.add(c));
       if (regSel.size === regAll.length) regSel.clear();
       drawReg(); upd();
     });
@@ -1064,7 +1264,8 @@ const OnePan = (() => {
       const r = cur.r; S.opts.bx = r; saveOpts();
       if (r.lo !== '' && r.hi !== '' && r.lo >= r.hi) return U.toast('가격대의 최소가 최대보다 작아야 해요.');
       m.hidden = true;
-      const rt = regSel.size ? (regSel.size <= 2 ? [...regSel].map(c => regName(c).replace(/\s+/g, '')).join('+') : `${regSel.size}개지역`) : '';
+      const rgSame = RSEL.size && regSel.size && regAll.filter(rgOk).length === regSel.size && [...regSel].every(rgOk);
+      const rt = rgSame ? rgLabel() : regSel.size ? (regSel.size <= 2 ? [...regSel].map(c => regName(c).replace(/\s+/g, '')).join('+') : `${regSel.size}개지역`) : '';
       writeBoardXls(list, isAll, [rt, tagOf(r)].filter(Boolean).join('_'), r);
     };
     $i('opBxVis').onclick = () => go(cur.vis, false);
@@ -1098,7 +1299,7 @@ const OnePan = (() => {
     const fillCol = (c) => (c.sR || c.rR ? RED : c.rAlt ? ORA : null);       // 판 칸 글자색: 실거래가 하나라도 있으면 빨강, 지난 호가만 있으면 주황
     const used = [...new Set(list.map(c => c.it.code))];
     let cols = cols0.filter(c => used.includes(c)).concat(used.filter(c => !cols0.includes(c)));
-    if ((S.opts.empty || (S.opts.colOnly || []).length) && !isAll && !S.opts.trk) cols = cols0.filter(F.regOk);
+    if ((S.opts.empty || (S.opts.colOnly || []).length) && !isAll && !S.opts.trk) cols = cols0.filter(c => F.regOk(c) && rgOk(c));
     const ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
     const sorted = sortCards(list.slice()).sort((a, b) => ord(a.it.code) - ord(b.it.code));   // 지역 순 (같은 지역 안은 칸 안 정렬 순서 — 정렬은 순서를 지켜요)
     const cmpTxt = (c) => {
@@ -1290,7 +1491,8 @@ const OnePan = (() => {
     const cols0 = columns(), ord = (c) => { const i = cols0.indexOf(c); return i < 0 ? 999 : i; };
     const codesIn = [...new Set(all.map(x => x.it.code))].sort((a, b) => ord(a) - ord(b));
     const xr = S.opts.xr || {};
-    const sel = new Set(((preset && preset.codes) || xr.codes || []).filter(c => codesIn.includes(c)));
+    const rgCodes = RSEL.size ? codesIn.filter(rgOk) : [];                    // 권역을 골랐으면 그 권역 지역부터
+    const sel = new Set(((preset && preset.codes) || (rgCodes.length ? rgCodes : xr.codes) || []).filter(c => codesIn.includes(c)));
     const stMap = regStatus(), ym0 = nowYm();
     if (!sel.size) codesIn.forEach(c => sel.add(c));
     const m = modal();
@@ -1549,18 +1751,19 @@ const OnePan = (() => {
     const map = regStatus();
     if (!map.size) return U.toast('판에 넣은 단지가 없어요. 🗺 지역 전체 넣기로 먼저 넣어 주세요.');
     const cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
-    let sg = '', sort = (S.opts.stSort || 'ord');
+    let sg = RSEL.size ? 'cur' : '', sort = (S.opts.stSort || 'ord');      // 권역을 골랐으면 그 권역부터
     const m = modal();
     const draw = () => {
       const all = [...map.values()];
-      const sgs = [...new Set(all.map(o => sidoKey(o.code)))].sort((a, b) => SIDO_ORDER.indexOf(a) - SIDO_ORDER.indexOf(b));
-      let list = all.filter(o => !sg || sidoKey(o.code) === sg);
+      const sgs = [...new Set(all.map(o => rgOf(o.code)))].sort((a, b) => RGN_RANK[a] - RGN_RANK[b]);
+      const inSg = (code) => !sg || (sg === 'cur' ? rgOk(code) : sg === 'metro' ? RGN_METRO.includes(rgOf(code)) : rgOf(code) === sg);
+      let list = all.filter(o => inSg(o.code));
       list.sort(sort === 'old' ? (a, b) => (b.days == null ? 1e9 : b.days) - (a.days == null ? 1e9 : a.days) || ord(a.code) - ord(b.code) : (a, b) => ord(a.code) - ord(b.code));
       const cnt = (st) => list.filter(o => o.st === st).length, olds = list.filter(o => o.st === 'old' || o.st === 'none');
       m.innerHTML = `<div class="modalbox" style="width:min(820px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>📋 수집 현황</strong><span class="grow"></span><button data-close>닫기</button></div>
         ${DIRN ? `<p style="margin:4px 0;color:#eab308">📁 "${esc(DIRH ? DIRH.name : '')}" 폴더에 아직 안 올린 결과가 <b>${DIRN}개</b> 있어요. <button type="button" id="opStDir">지금 올리기</button></p>` : ''}
         <p class="hint" style="margin:4px 0">지역마다 마지막으로 호가를 모은 날이에요. ${ST_DOT.ok} ${ST_DAYS[0]}일 안 · ${ST_DOT.mid} ${ST_DAYS[0] + 1}~${ST_DAYS[1]}일 · ${ST_DOT.old} ${ST_DAYS[1]}일 넘음 · ${ST_DOT.none} 아직 안 모음</p>
-        <div class="oprow"><label>시·도 <select id="opStS"><option value="">전체</option>${sgs.map(k => `<option value="${k}" ${k === sg ? 'selected' : ''}>${esc(SIDO[k] || '기타')}</option>`).join('')}</select></label>
+        <div class="oprow"><label>권역 <select id="opStS"><option value="">전체</option>${RSEL.size ? `<option value="cur" ${sg === 'cur' ? 'selected' : ''}>지금 고른 권역 (${esc(rgLabel())})</option>` : ''}${sgs.some(k => RGN_METRO.includes(k)) ? `<option value="metro" ${sg === 'metro' ? 'selected' : ''}>수도권 (서울+경기+인천)</option>` : ''}${sgs.map(k => `<option value="${k}" ${k === sg ? 'selected' : ''}>${esc(RGN_NAME[k])}</option>`).join('')}</select></label>
           <span class="opseg" id="opStO"><button type="button" data-o="ord" class="${sort === 'ord' ? 'on' : ''}">판 순서</button><button type="button" data-o="old" class="${sort === 'old' ? 'on' : ''}">오래된 순</button></span>
           <span class="hint" style="margin:0">${ST_DOT.ok} ${cnt('ok')} · ${ST_DOT.mid} ${cnt('mid')} · ${ST_DOT.old} ${cnt('old')} · ${ST_DOT.none} ${cnt('none')}</span>
           <span class="grow"></span><button type="button" class="primary" id="opStGo" ${olds.length ? '' : 'disabled'} title="${ST_DAYS[1]}일 넘었거나 아직 안 모은 지역을 골라 ① 수집용 엑셀 받기 창을 열어요">⬇ 오래된 지역 받기 (${olds.length}곳)</button></div>
@@ -1953,7 +2156,7 @@ const OnePan = (() => {
   function drawImage(list, bs, scale, withTitle) {
     const inv = S.opts.axis === 'inv', cs = getComputedStyle(document.documentElement), cv = (n, d) => cs.getPropertyValue(n).trim() || d;
     const COL = { bg: cv('--card', '#161b22'), card: cv('--panel2', '#1c2128'), line: cv('--line', '#30363d'), text: cv('--text', '#e6edf3'), sub: cv('--sub', '#8b949e'), acc: cv('--accent', '#58a6ff') };
-    const cols0 = columns().filter(F.regOk), used = new Set(list.map(c => c.it.code));
+    const cols0 = columns().filter(c => F.regOk(c) && rgOk(c)), used = new Set(list.map(c => c.it.code));
     const cols = cols0.filter(c => used.has(c)).concat([...used].filter(c => !cols0.includes(c)));
     const rowKeys = [], idx = list.map(c => bandIdx(bs, c.v)).filter(i => i >= 0);
     if (idx.length) for (let i = Math.min(...idx); i <= Math.max(...idx); i++) rowKeys.push(i);
@@ -2264,6 +2467,10 @@ const OnePan = (() => {
     const b = document.getElementById('opExt'); if (!b) return;
     const on = typeof ExtLink !== 'undefined' && ExtLink.on(), st = on ? ExtLink.info() : null;
     b.hidden = !on;
+    // 도우미가 연결돼 있으면 ① 수집용 엑셀 받기 · ② 수집 결과 올리기는 숨김 (📈 시세트래킹 보기는 도우미가 안 받으니 그대로 보임)
+    const hide12 = on && !S.opts.trk && !SHOW12, x1 = document.getElementById('opXls'), x2 = document.getElementById('opUp'), x3 = document.getElementById('opShow12');
+    if (x1) x1.hidden = hide12; if (x2) x2.hidden = hide12; if (x3) x3.hidden = !hide12;
+    impBadge();
     if (!on) return;
     const n = st && st.pending ? st.pending.length : 0;
     b.textContent = `🔌 수집 도우미${n ? ` (${n})` : ''}`;
@@ -2316,14 +2523,14 @@ const OnePan = (() => {
   async function open() {
     css();
     if (!inited) {
-      inited = true; load(); F.fixOpts();
+      inited = true; load(); F.fixOpts(); rgLoad();
       try { S.regMap = await Kit.regions(); } catch (e) { console.warn('[onepan] 지역 목록', e); }
       shell();
     }
     render(); dirBadge(); extBadge();
   }
   /** 다른 기기·백업에서 값이 바뀌었을 때 */
-  function reload() { load(); F.fixOpts(); if (inited) { syncFilters(); render(); } }
+  function reload() { load(); F.fixOpts(); rgLoad(); if (inited) { syncFilters(); render(); } }
 
   return { open, reload, bands, columns, cards, extApply, extFiles, extBadge, _keys: [KEY, OKEY], _dir: (h) => { DIRH = h; return dirBadge(); } };   // _dir: 시험용
 })();
