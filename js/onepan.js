@@ -43,10 +43,32 @@ const OnePan = (() => {
   let RSEL = new Set();
   function rgLoad() { const v = Store.get(RKEY, []); RSEL = new Set((Array.isArray(v) ? v : []).filter(k => RGN_NAME[k])); }
   function rgSave() { Store.set(RKEY, [...RSEL]); }
-  /** 고른 권역 안의 지역인가 (안 골랐으면 모두) */
-  const rgOk = (code) => !RSEL.size || RSEL.has(rgOf(code));
-  /** 고른 권역 이름 (수도권 묶음은 "수도권"으로) — 화면·파일 이름용 */
-  function rgLabel() {
+  /* ═════════ 🏡 앞마당 체크 (2026.12): [앞마당] 탭(yardmap.js)에서 색이 켜진 박스(on)의 지역만 보기 ═════════
+     · 앞마당 탭 저장값 apt.yardmap.v1 을 읽기만 함 (박스 = "시도|시군구" 이름 → 지역 목록에서 지역코드로 바꿈)
+     · 한판정리 탭을 열 때마다 다시 읽음 → 앞마당 탭에서 켜고 끈 것이 바로 반영
+     · 켜짐 상태는 권역 칩처럼 기기마다 따로 기억 (apt.onepanYard.v1 — 자동 동기화 안 함)
+     · 권역 칩과 같이 켜면 둘 다 맞는 지역만 (예: 앞마당 + 서울 = 서울 안의 앞마당) */
+  const YKEY = 'apt.onepanYard.v1';
+  let YON = false, YSET = new Set(), YN = 0, YNONE = true;
+  function ydLoad() { YON = Store.get(YKEY, false) === true; }
+  function ydSave() { Store.set(YKEY, YON); }
+  function ydRead() {
+    const st = Store.get('apt.yardmap.v1', null), ids = new Set();
+    YNONE = !(st && Array.isArray(st.groups));
+    if (!YNONE) st.groups.forEach(g => (g && Array.isArray(g.boxes) ? g.boxes : []).forEach(b => { if (b && b.on) ids.add(`${b.sido}|${b.sgg}`); }));
+    YN = ids.size; YSET = new Set();
+    for (const r of S.regMap.values()) if (ids.has(`${r[1]}|${r[2]}`)) YSET.add(String(r[0]));
+  }
+  /** 앞마당 지역인가 (앞마당 체크를 안 켰으면 모두) */
+  const ydOk = (code) => !YON || YSET.has(String(code));
+  /** 권역 칩이나 앞마당 체크 중 하나라도 켜져 있나 */
+  const rgOn = () => RSEL.size > 0 || YON;
+  /** 고른 권역 안의 지역인가 (안 골랐으면 모두) — 앞마당 체크도 같이 봄 */
+  const rgOk = (code) => ydOk(code) && (!RSEL.size || RSEL.has(rgOf(code)));
+  /** 고른 권역 이름 (+ 앞마당) — 화면·파일 이름용 */
+  function rgLabel() { const r = rgLabelR(); return YON ? (r ? `앞마당+${r}` : '앞마당') : r; }
+  /** 권역 칩만의 이름 (수도권 묶음은 "수도권"으로) */
+  function rgLabelR() {
     if (!RSEL.size) return '';
     const ks = RGN.map(r => r[0]).filter(k => RSEL.has(k)), metro = RGN_METRO.every(k => RSEL.has(k));
     const rest = metro ? ks.filter(k => !RGN_METRO.includes(k)) : ks;
@@ -65,18 +87,26 @@ const OnePan = (() => {
     const metroN = RGN_METRO.reduce((a, k) => a + (cnt[k] || 0), 0), metroOn = RGN_METRO.every(k => RSEL.has(k));
     const b = (k, name, n, on, title) => `<button type="button" data-rg="${k}" class="${on ? 'on' : ''}${n ? '' : ' zero'}" aria-pressed="${on ? 'true' : 'false'}"${title ? ` title="${esc(title)}"` : ''}>${esc(name)} <small>${n.toLocaleString()}</small></button>`;
     const one = (k) => b(k, RGN_NAME[k], cnt[k] || 0, RSEL.has(k), k === 'etc' ? '수도권과 5대 광역시를 뺀 나머지 (세종·50만 이상 도시 포함)' : '');
-    el.innerHTML = `<span class="lb">권역</span>${b('all', '전체', total, !RSEL.size, '모든 권역 보기')}${b('metro', '수도권', metroN, metroOn, '서울 · 경기 · 인천을 한꺼번에 켜고 꺼요')}<span class="sep"></span>`
+    const yT = YNONE ? '앞마당 탭을 열어 지역 박스를 켜 주세요' : YN ? `앞마당 탭에서 색을 켠 지역 ${YN}곳만 보기${YSET.size < YN ? ` (지역 자료와 연결된 곳 ${YSET.size}곳)` : ''}` : '앞마당 탭에서 켠 지역이 없어요';
+    el.innerHTML = `<button type="button" data-rg="yd" class="ydchip${YON ? ' on' : ''}${YN ? '' : ' zero'}" aria-pressed="${YON ? 'true' : 'false'}" title="${esc(yT)}">🏡 앞마당 <small>${YN}</small></button><span class="sep"></span>`
+      + `<span class="lb">권역</span>${b('all', '전체', total, !RSEL.size, '모든 권역 보기')}${b('metro', '수도권', metroN, metroOn, '서울 · 경기 · 인천을 한꺼번에 켜고 꺼요')}<span class="sep"></span>`
       + RGN_METRO.map(one).join('') + '<span class="sep"></span>' + ['bs', 'dg', 'dj', 'gj', 'us'].map(one).join('') + '<span class="sep"></span>' + one('etc');
   }
   function rgClick(e) {
     const t = e.target.closest('button[data-rg]'); if (!t) return;
     const k = t.dataset.rg;
+    if (k === 'yd') {
+      if (!YON) { ydRead(); if (!YN) return U.toast(YNONE ? '앞마당 탭을 열어 지역 박스를 먼저 켜 주세요.' : '앞마당 탭에서 켠 지역이 없어요. 앞마당 탭에서 지역 박스를 먼저 켜 주세요.'); }
+      YON = !YON; ydSave(); mPage = 0;
+      t.classList.toggle('on', YON); t.setAttribute('aria-pressed', YON ? 'true' : 'false');
+      return renderSoon();
+    }
     if (k === 'all') RSEL.clear();
     else if (k === 'metro') { const on = RGN_METRO.every(x => RSEL.has(x)); RGN_METRO.forEach(x => (on ? RSEL.delete(x) : RSEL.add(x))); }
     else if (RSEL.has(k)) RSEL.delete(k); else RSEL.add(k);
     rgSave(); mPage = 0;
     const metroOn = RGN_METRO.every(x => RSEL.has(x));                         // 누르자마자 칩 색부터 (그리기는 잠깐 뒤 한 번)
-    document.querySelectorAll('#opRgn button[data-rg]').forEach(x => { const r = x.dataset.rg, on = r === 'all' ? !RSEL.size : r === 'metro' ? metroOn : RSEL.has(r); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    document.querySelectorAll('#opRgn button[data-rg]:not([data-rg="yd"])').forEach(x => { const r = x.dataset.rg, on = r === 'all' ? !RSEL.size : r === 'metro' ? metroOn : RSEL.has(r); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     renderSoon();
   }
 
@@ -139,10 +169,10 @@ const OnePan = (() => {
     if (bdH) { bdH.textContent = hT; bdH.classList.toggle('on', !!hT); }
     impBadge();
     const lay = { reg: '지역별', one: '한 줄', tbl: '가격순 표' }[S.opts.lay || 'reg'] || '지역별';
-    document.getElementById('opState').textContent = `판 모양 ${lay} · 세로 기준 ${S.opts.axis === 'inv' ? '투자금' : '매매 호가'} · 기준 달 ${S.opts.vm ? ymLabel(S.opts.vm) : '최신'}${RSEL.size ? ` · 권역 ${rgLabel()}` : ''}`;
+    document.getElementById('opState').textContent = `판 모양 ${lay} · 세로 기준 ${S.opts.axis === 'inv' ? '투자금' : '매매 호가'} · 기준 달 ${S.opts.vm ? ymLabel(S.opts.vm) : '최신'}${rgOn() ? ` · ${YON ? '' : '권역 '}${rgLabel()}` : ''}`;
     const rl = rgLabel();
-    document.getElementById('opExpH').textContent = `한판 엑셀·이미지는 지금 화면(필터·가격대·지역 거르기)을 따라요.${rl ? ` 고른 권역(${rl})만 담기고, 파일 이름에 권역 이름이 붙어요.` : ''}`;
-    document.getElementById('opImpH').textContent = rl ? `① 수집용 엑셀 받기 창에는 고른 권역(${rl})의 지역이 미리 골라져 있어요.` : '';
+    document.getElementById('opExpH').textContent = `한판 엑셀·이미지는 지금 화면(필터·가격대·지역 거르기)을 따라요.${rl ? ` 고른 ${YON ? '지역' : '권역'}(${rl})만 담기고, 파일 이름에 ${YON ? '그' : '권역'} 이름이 붙어요.` : ''}`;
+    document.getElementById('opImpH').textContent = rl ? `① 수집용 엑셀 받기 창에는 고른 ${YON ? '지역' : '권역'}(${rl})의 지역이 미리 골라져 있어요.` : '';
   }
 
   function colName(code) {
@@ -212,6 +242,7 @@ const OnePan = (() => {
 #tab-onepan .oprgn button.on{background:var(--accent,#58a6ff);border-color:var(--accent,#58a6ff);color:var(--on-accent,#fff);font-weight:700}
 #tab-onepan .oprgn button.on small{color:inherit;opacity:.85}
 #tab-onepan .oprgn button.zero:not(.on){opacity:.45}
+#tab-onepan .oprgn button.ydchip.on{background:#2f9e6b;border-color:#2f9e6b;color:#fff}
 #tab-onepan .opmain{margin:0 0 6px}
 #tab-onepan:not(.capmode) .opcard{content-visibility:auto;contain-intrinsic-block-size:auto 46px}
 #tab-onepan .opwrap.opbusy{opacity:.55;transition:opacity .12s}
@@ -906,7 +937,7 @@ const OnePan = (() => {
     const head = ['순위', inv ? '투자금(만원)' : '매매 호가(만원)', '억대 칸', '단지', '시·도', '지역', '평형(㎡)', '연식', '세대수', '매매 호가(만원)', '전세(만원)', '갭(만원)', '전세가율(%)', '매매 매물 수', '세낀', '수집일', '네이버번호'];
     const rows = list.map((c, i) => { const q = c.q || {}; return [i + 1, c.v, lab(c.v), c.it.nm, sidoOf(c.it.code), regName(c.it.code), c.g, c.it.yr || '', c.it.hh || '', c.s ?? '', tblR(c) ?? '', tblGap(c) ?? '', c.rate ?? '', q.sn ?? '', q.sk ? '세낀' : '', String(q.at || '').slice(0, 16), c.it.n]; });
     const d = new Date(), p = (n) => String(n).padStart(2, '0');
-    U.xlsx(`한판정리_가격순_${RSEL.size ? rgLabel() + '_' : ''}${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.xlsx`, [{ name: '가격순', rows: [head, ...rows] }]);
+    U.xlsx(`한판정리_가격순_${rgOn() ? rgLabel() + '_' : ''}${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}.xlsx`, [{ name: '가격순', rows: [head, ...rows] }]);
   }
 
   /* ═════════ 📁 폴더에서 새 결과 올리기 (2026.12): 수집 버튼이 결과를 저장하는 폴더를 한 번 연결 → 아직 안 올린 결과 파일만 골라 미리보기 ═════════
@@ -984,8 +1015,9 @@ const OnePan = (() => {
     let cmpHid = 0;
     if (S.opts.cmp && S.opts.cmpOnly) { const keep = list.filter(c => ['up', 'dn', 'new', 'gone'].includes(c.cmp.kind)); cmpHid = list.length - keep.length; list = keep; }
     // 권역 (칩 숫자는 권역을 거르기 전 — 다른 필터는 적용한 뒤)
-    const rgCnt = {}; list.forEach(c => { const k = rgOf(c.it.code); rgCnt[k] = (rgCnt[k] || 0) + 1; });
-    const rgTotal = list.length;
+    const rgBase = YON ? list.filter(c => ydOk(c.it.code)) : list, ydHid = list.length - rgBase.length;   // 앞마당 밖 카드
+    const rgCnt = {}; rgBase.forEach(c => { const k = rgOf(c.it.code); rgCnt[k] = (rgCnt[k] || 0) + 1; });
+    const rgTotal = rgBase.length;
     list = list.filter(c => rgOk(c.it.code));
     const rgHid = rgTotal - list.length;
     // 가격대·지역 거르기 (listR = 지역만 거른 카드 → ▲▼ 줄의 "그 위/아래 카드 수"에 씀)
@@ -1052,11 +1084,13 @@ const OnePan = (() => {
     const nor = inv && list.some(c => rowOf(bs, c) === 'nor') ? `<tr class="none"><th class="band" title="매매 호가는 있는데 전세 호가가 없어(최근 3개월에도 없음) 투자금을 계산하지 못한 카드">전세 호가 없음</th>${cols.map(c => td(c, 'nor')).join('')}</tr>` : '';
     const none = pOn ? '' : `<tr class="none"><th class="band" title="매매 값이 없는 카드 (호가 없음${S.fill.sr.on ? ' · 기간 안 실거래도 없음' : ''})">가격 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;   // 가격대를 고르면 호가 없음 줄은 숨김
     root.dataset.size = S.opts.size || 'm';
-    const rgEmpty = RSEL.size > 0 && rgTotal - rgHid === 0;                    // 고른 권역에 카드가 하나도 없음
+    const rgEmpty = rgOn() && rgTotal - rgHid === 0;                    // 고른 권역에 카드가 하나도 없음
     const rgHas = rgEmpty && (S.opts.trk ? allCols().some(rgOk) : Object.values(S.items).some(it => it && rgOk(it.code)));   // 단지는 있는데 필터로 숨었는지
-    wrap.innerHTML = rgEmpty ? `<p class="hint" style="padding:18px 14px;margin:0">고른 권역(<b>${esc(rgLabel())}</b>)에 보여 줄 카드가 없어요. ${rgHas
+    wrap.innerHTML = rgEmpty ? `<p class="hint" style="padding:18px 14px;margin:0">${YON && !RSEL.size ? '🏡 <b>앞마당</b> 지역' : `고른 권역(<b>${esc(rgLabel())}</b>)`}에 보여 줄 카드가 없어요. ${YON && !YSET.size
+      ? `<b>앞마당</b> 탭에서 켠 지역이 없어요 — 앞마당 탭에서 지역 박스를 켜거나, 위 <b>🏡 앞마당</b> 칩을 꺼 주세요.`
+      : rgHas
       ? `그 권역 단지가 지금 <b>필터</b>에 걸려 숨어 있어요 — 위 <b>켜진 필터</b>의 ✕로 풀어 보세요.`
-      : `위 <b>권역</b> 칩에서 다른 권역을 고르거나, <b>가져오기 ▾ → 🗺 지역 전체 넣기</b>로 그 권역의 단지를 먼저 넣어 주세요.`}</p>`
+      : `위 <b>권역</b>${YON ? '·<b>🏡 앞마당</b>' : ''} 칩을 바꾸거나, <b>가져오기 ▾ → 🗺 지역 전체 넣기</b>로 그 지역의 단지를 먼저 넣어 주세요.`}</p>`
       : lay === 'tbl' ? tblHtml(list, bs, inv) : pager + `<table class="opboard"><thead>${head}</thead><tbody>${rows}${nor}${none}</tbody></table>`;
     const nCx = S.opts.trk ? new Set(list.map(c => c.it.id)).size : Object.keys(S.items).length, nCard = list.length, nQ = list.filter(c => c.s != null && !c.sR).length;
     const last = (S.opts.log || [])[0];
@@ -1066,8 +1100,8 @@ const OnePan = (() => {
     const cmpTxt = S.opts.cmp ? ` · ${cmpName()} 대비${inv ? ' 투자금' : ''} 오름 ${cc('up')} · 내림 ${cc('dn')} · 그대로 ${cc('same')}${cc('new') ? ` · 새 호가 ${cc('new')}` : ''}${cmpHid ? ` · 그대로이거나 비교할 호가가 없는 카드 ${cmpHid}장 숨김` : ''}` : '';
     G.later();                                                                 // 아래 그래프 두 개는 판을 먼저 보여 준 뒤, 화면 가까이 있을 때만 (2026.12 속도)
     remind();
-    document.getElementById('opCapT').textContent = `${RSEL.size ? `· ${rgLabel()} ` : ''}· ${S.opts.vm ? ymLabel(S.opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장`;
-    document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${ONE ? used.size : cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${rgHid ? ` · 권역(${rgLabel()}) 밖 카드 ${rgHid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · 지난 전세 호가 ${nAlt}장` : ''}${nSR ? ` · 매매 실거래로 채움 ${nSR}장` : ''}${nRR ? ` · 전세 실거래로 채움 ${nRR}장` : ''}${cmpTxt}`);
+    document.getElementById('opCapT').textContent = `${rgOn() ? `· ${rgLabel()} ` : ''}· ${S.opts.vm ? ymLabel(S.opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장`;
+    document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${ONE ? used.size : cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${ydHid ? ` · 앞마당 밖 카드 ${ydHid}장` : ''}${rgHid ? ` · 권역(${rgLabelR()}) 밖 카드 ${rgHid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · 지난 전세 호가 ${nAlt}장` : ''}${nSR ? ` · 매매 실거래로 채움 ${nSR}장` : ''}${nRR ? ` · 전세 실거래로 채움 ${nRR}장` : ''}${cmpTxt}`);
     F.draw(all);
     rgDraw(rgCnt, rgTotal); barDraw();
   }
@@ -1211,7 +1245,7 @@ const OnePan = (() => {
     if (!all0.length) return U.toast('한판에 카드가 없어요. 먼저 단지를 넣어 주세요.');
     const bx = { lo: '', hi: '', none: false, regs: [], ...(S.opts.bx || {}) };
     const regAll = (() => { const used = new Set(all0.map(c => c.it.code)), cols0 = columns(); return cols0.filter(c => used.has(c)).concat([...used].filter(c => !cols0.includes(c))); })();
-    const rgRegs = RSEL.size ? regAll.filter(rgOk) : [];
+    const rgRegs = rgOn() ? regAll.filter(rgOk) : [];
     const regSel = new Set((rgRegs.length && rgRegs.length < regAll.length ? rgRegs : (bx.regs || [])).filter(c => regAll.includes(c)));   // 비면 전체 · 권역을 골랐으면 그 권역 지역
     const PRE = [['전체', '', ''], ['~5억', '', 5], ['5~10억', 5, 10], ['10~15억', 10, 15], ['15~20억', 15, 20], ['20~30억', 20, 30], ['30억~', 30, '']];
     const m = modal();
@@ -1219,7 +1253,7 @@ const OnePan = (() => {
       <p class="hint" style="margin:0">호가가 채워진 한판을 엑셀로 받아요. 시트 두 장이에요 — <b>한판</b>(화면 모양 그대로) · <b>목록</b>(카드 한 장 = 한 줄, 정렬·필터·계산용).<br>
       ${S.opts.trk ? '지금은 📈 시세트래킹 단지로 보는 중이라 그 화면을 받아요.<br>' : ''}호가가 들어 있으니 <b>내 컴퓨터에만</b> 두세요.</p>
       <div style="margin-top:8px"><b style="font-size:13px">지역</b> <span class="hint" id="opBxRegN"></span>
-        <span class="oprow" style="display:inline-flex;gap:4px;margin:0 0 0 6px"><button type="button" class="chip" data-rq="all">모두</button><button type="button" class="chip" data-rq="11">서울만</button><button type="button" class="chip" data-rq="41">경기만</button><button type="button" class="chip" data-rq="view">지금 판에 보이는 지역</button>${RSEL.size ? `<button type="button" class="chip" data-rq="rg">고른 권역 (${esc(rgLabel())})</button>` : ''}</span>
+        <span class="oprow" style="display:inline-flex;gap:4px;margin:0 0 0 6px"><button type="button" class="chip" data-rq="all">모두</button><button type="button" class="chip" data-rq="11">서울만</button><button type="button" class="chip" data-rq="41">경기만</button><button type="button" class="chip" data-rq="view">지금 판에 보이는 지역</button>${rgOn() ? `<button type="button" class="chip" data-rq="rg">${YON && !RSEL.size ? '🏡 앞마당 지역' : `고른 권역 (${esc(rgLabel())})`}</button>` : ''}</span>
         <div id="opBxReg" style="display:flex;flex-wrap:wrap;gap:2px 10px;max-height:120px;overflow:auto;margin-top:4px;font-size:12.5px">${regAll.map(c => `<label><input type="checkbox" data-reg="${c}"> ${esc(regName(c))}</label>`).join('')}</div></div>
       <div class="oprow" style="flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">
         <b style="font-size:13px">가격대 (매매${S.fill.sr.on ? ' · 실거래로 채운 값 포함' : ' 호가'})</b>
@@ -1289,7 +1323,7 @@ const OnePan = (() => {
       const r = cur.r; S.opts.bx = r; saveOpts();
       if (r.lo !== '' && r.hi !== '' && r.lo >= r.hi) return U.toast('가격대의 최소가 최대보다 작아야 해요.');
       m.hidden = true;
-      const rgSame = RSEL.size && regSel.size && regAll.filter(rgOk).length === regSel.size && [...regSel].every(rgOk);
+      const rgSame = rgOn() && regSel.size && regAll.filter(rgOk).length === regSel.size && [...regSel].every(rgOk);
       const rt = rgSame ? rgLabel() : regSel.size ? (regSel.size <= 2 ? [...regSel].map(c => regName(c).replace(/\s+/g, '')).join('+') : `${regSel.size}개지역`) : '';
       writeBoardXls(list, isAll, [rt, tagOf(r)].filter(Boolean).join('_'), r);
     };
@@ -1516,7 +1550,7 @@ const OnePan = (() => {
     const cols0 = columns(), ord = (c) => { const i = cols0.indexOf(c); return i < 0 ? 999 : i; };
     const codesIn = [...new Set(all.map(x => x.it.code))].sort((a, b) => ord(a) - ord(b));
     const xr = S.opts.xr || {};
-    const rgCodes = RSEL.size ? codesIn.filter(rgOk) : [];                    // 권역을 골랐으면 그 권역 지역부터
+    const rgCodes = rgOn() ? codesIn.filter(rgOk) : [];                    // 권역을 골랐으면 그 권역 지역부터
     const sel = new Set(((preset && preset.codes) || (rgCodes.length ? rgCodes : xr.codes) || []).filter(c => codesIn.includes(c)));
     const stMap = regStatus(), ym0 = nowYm();
     if (!sel.size) codesIn.forEach(c => sel.add(c));
@@ -1776,7 +1810,7 @@ const OnePan = (() => {
     const map = regStatus();
     if (!map.size) return U.toast('판에 넣은 단지가 없어요. 🗺 지역 전체 넣기로 먼저 넣어 주세요.');
     const cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
-    let sg = RSEL.size ? 'cur' : '', sort = (S.opts.stSort || 'ord');      // 권역을 골랐으면 그 권역부터
+    let sg = rgOn() ? 'cur' : '', sort = (S.opts.stSort || 'ord');      // 권역을 골랐으면 그 권역부터
     const m = modal();
     const draw = () => {
       const all = [...map.values()];
@@ -1788,7 +1822,7 @@ const OnePan = (() => {
       m.innerHTML = `<div class="modalbox" style="width:min(820px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>📋 수집 현황</strong><span class="grow"></span><button data-close>닫기</button></div>
         ${DIRN ? `<p style="margin:4px 0;color:#eab308">📁 "${esc(DIRH ? DIRH.name : '')}" 폴더에 아직 안 올린 결과가 <b>${DIRN}개</b> 있어요. <button type="button" id="opStDir">지금 올리기</button></p>` : ''}
         <p class="hint" style="margin:4px 0">지역마다 마지막으로 호가를 모은 날이에요. ${ST_DOT.ok} ${ST_DAYS[0]}일 안 · ${ST_DOT.mid} ${ST_DAYS[0] + 1}~${ST_DAYS[1]}일 · ${ST_DOT.old} ${ST_DAYS[1]}일 넘음 · ${ST_DOT.none} 아직 안 모음</p>
-        <div class="oprow"><label>권역 <select id="opStS"><option value="">전체</option>${RSEL.size ? `<option value="cur" ${sg === 'cur' ? 'selected' : ''}>지금 고른 권역 (${esc(rgLabel())})</option>` : ''}${sgs.some(k => RGN_METRO.includes(k)) ? `<option value="metro" ${sg === 'metro' ? 'selected' : ''}>수도권 (서울+경기+인천)</option>` : ''}${sgs.map(k => `<option value="${k}" ${k === sg ? 'selected' : ''}>${esc(RGN_NAME[k])}</option>`).join('')}</select></label>
+        <div class="oprow"><label>권역 <select id="opStS"><option value="">전체</option>${rgOn() ? `<option value="cur" ${sg === 'cur' ? 'selected' : ''}>${YON && !RSEL.size ? '🏡 앞마당 지역' : `지금 고른 권역 (${esc(rgLabel())})`}</option>` : ''}${sgs.some(k => RGN_METRO.includes(k)) ? `<option value="metro" ${sg === 'metro' ? 'selected' : ''}>수도권 (서울+경기+인천)</option>` : ''}${sgs.map(k => `<option value="${k}" ${k === sg ? 'selected' : ''}>${esc(RGN_NAME[k])}</option>`).join('')}</select></label>
           <span class="opseg" id="opStO"><button type="button" data-o="ord" class="${sort === 'ord' ? 'on' : ''}">판 순서</button><button type="button" data-o="old" class="${sort === 'old' ? 'on' : ''}">오래된 순</button></span>
           <span class="hint" style="margin:0">${ST_DOT.ok} ${cnt('ok')} · ${ST_DOT.mid} ${cnt('mid')} · ${ST_DOT.old} ${cnt('old')} · ${ST_DOT.none} ${cnt('none')}</span>
           <span class="grow"></span><button type="button" class="primary" id="opStGo" ${olds.length ? '' : 'disabled'} title="${ST_DAYS[1]}일 넘었거나 아직 안 모은 지역을 골라 ① 수집용 엑셀 받기 창을 열어요">⬇ 오래된 지역 받기 (${olds.length}곳)</button></div>
@@ -2246,7 +2280,7 @@ const OnePan = (() => {
         y += rh; x.beginPath(); x.moveTo(0, y); x.lineTo(width, y); x.stroke();
       }
       const a = document.createElement('a'); a.href = cvs.toDataURL('image/png');
-      a.download = `한판정리_${inv ? '투자금기준_' : ''}${ymd}${pages.length > 1 ? '_' + (pi + 1) : ''}.png`; document.body.appendChild(a); a.click(); a.remove();
+      a.download = `한판정리_${rgOn() ? rgLabel() + '_' : ''}${inv ? '투자금기준_' : ''}${ymd}${pages.length > 1 ? '_' + (pi + 1) : ''}.png`; document.body.appendChild(a); a.click(); a.remove();
     });
     U.toast(`한판 이미지를 ${pages.length}장 받았어요 (카드 ${list.length}장)`);
   }
@@ -2570,14 +2604,15 @@ const OnePan = (() => {
   async function open() {
     css();
     if (!inited) {
-      inited = true; load(); F.fixOpts(); rgLoad();
+      inited = true; load(); F.fixOpts(); rgLoad(); ydLoad();
       try { S.regMap = await Kit.regions(); } catch (e) { console.warn('[onepan] 지역 목록', e); }
       shell();
     }
+    ydRead();                                                                  // 앞마당 탭에서 켜고 끈 것 반영 (열 때마다)
     render(); dirBadge(); extBadge();
   }
   /** 다른 기기·백업에서 값이 바뀌었을 때 */
-  function reload() { load(); F.fixOpts(); rgLoad(); if (inited) { syncFilters(); render(); } }
+  function reload() { load(); F.fixOpts(); rgLoad(); ydLoad(); if (inited) { ydRead(); syncFilters(); render(); } }
 
   return { open, reload, bands, columns, cards, extApply, extFiles, extBadge, _keys: [KEY, OKEY], _dir: (h) => { DIRH = h; return dirBadge(); } };   // _dir: 시험용
 })();
