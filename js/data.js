@@ -319,8 +319,8 @@ const U = {
     el.textContent = msg; el.hidden = false;
     clearTimeout(U._t); U._t = setTimeout(() => { el.hidden = true; }, 2600);
   },
-  /** 엑셀 저장. sheets = [{ name, rows: [[…], …] }] */
-  async xlsx(filename, sheets) {
+  /** 엑셀 저장. sheets = [{ name, rows: [[…], …] }] · opt.b64 = 저장하지 않고 파일 내용(base64)만 돌려줌 (수집 도우미로 보낼 때) */
+  async xlsx(filename, sheets, opt) {
     await needXLSX();                                // 처음 한 번만 엑셀 라이브러리를 받음
     const wb = XLSX.utils.book_new();
     for (const s of sheets) {
@@ -331,6 +331,7 @@ const U = {
       }));
       XLSX.utils.book_append_sheet(wb, ws, s.name.slice(0, 31));
     }
+    if (opt && opt.b64) return XLSX.write(wb, { bookType: 'xlsx', type: 'base64' });
     XLSX.writeFile(wb, filename);
   },
   /** CSV 저장 (엑셀에서 한글이 깨지지 않게 BOM 포함). rows = [[…], …] */

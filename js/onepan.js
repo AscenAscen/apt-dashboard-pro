@@ -20,7 +20,7 @@ const OnePan = (() => {
   /* 계산 부분은 js/onepan-core.js (휴대폰 화면과 같이 씀) — 상태는 S.items · S.opts · S.regMap */
   const C = OnePanCore, S = C.S;
   const { KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
-    SIDO, SIDO_ORDER, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest } = C;
+    SIDO, SIDO_ORDER, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr } = C;
 
   let inited = false;
   let CHG = null;                       // 가장 최근 올리기의 바뀐 카드 { e, map } (🔄 이번에 바뀜 표시)
@@ -161,6 +161,7 @@ const OnePan = (() => {
 #tab-onepan .optbl td.r{text-align:right}#tab-onepan .optbl tr.optr{cursor:pointer}#tab-onepan .optbl tr.optr:hover td{background:rgba(88,166,255,.08)}#tab-onepan .optbl tr.sr td:nth-child(2){color:#ef4444}
 #tab-onepan .optbl .dl.up,#tab-onepan .optbl .cg.up{color:#e5484d}#tab-onepan .optbl .dl.dn,#tab-onepan .optbl .cg.dn{color:#3e8bff}#tab-onepan .optbl .cg{font-size:11px;font-weight:700;margin-left:4px}
 #tab-onepan .opdirw{display:inline-flex;gap:0}#tab-onepan .opdirw button:first-child{border-radius:8px 0 0 8px}#tab-onepan .opdirw button:last-child{border-radius:0 8px 8px 0;border-left:0;padding:0 8px}
+#tab-onepan #opExt.ok{border-color:#22c55e;color:#22c55e}#tab-onepan #opExt.hot{background:rgba(234,179,8,.18);border-color:#eab308;color:#eab308;font-weight:700}
 #tab-onepan #opDir.hot{background:rgba(234,179,8,.18);border-color:#eab308;color:#eab308;font-weight:700}
 #opModal .opstt td,#opModal .opstt th{padding:4px 8px;border-bottom:1px solid var(--line,#30363d);white-space:nowrap}#opModal .opstt .r{text-align:right}
 #opModal .opstt tr.st-old td:first-child b{color:#f87171}#opModal .opstt tr.st-none td{color:var(--sub,#8b949e)}
@@ -225,6 +226,7 @@ const OnePan = (() => {
         <button type="button" id="opXls" title="넣어 둔 평형을 아틀라스 수집 버튼 [내 단지 호가]에 넣을 엑셀로 받아요">⬇ ① 수집용 엑셀 받기</button>
         <button type="button" id="opUp" class="primary" title="수집 버튼이 만든 결과 엑셀(.xlsx) 또는 .json — 여러 개 골라도 돼요">⬆ ② 수집 결과 올리기</button>
         <span class="opdirw"><button type="button" id="opDir">📁 폴더에서 새 결과 올리기</button><button type="button" id="opDirSet" title="결과 폴더 연결·바꾸기">⚙</button></span>
+        <button type="button" id="opExt" hidden title="크롬 확장 '아틀라스 수집 도우미' — 수집 결과 자동 반영 · 수집용 목록 보내기">🔌 수집 도우미</button>
         <button type="button" id="opBoardX" title="호가가 채워진 지금 한판을 엑셀로 받아요 (시트 두 장: 한판 · 목록). 내 컴퓨터에만 저장돼요">📥 한판 엑셀</button>
         <input type="file" id="opFile" accept=".xlsx,.json" multiple hidden>
         <button type="button" id="opFTog" class="opmob" title="평형·세대수·연식 필터 열기/닫기">필터 ▾</button>
@@ -357,6 +359,8 @@ const OnePan = (() => {
     $('opUp').onclick = () => $('opFile').click();
     $('opDir').onclick = () => dirUpload();
     $('opDirSet').onclick = async () => { if (await dirPick()) dirBadge(); };
+    $('opExt').onclick = () => extDlg();
+    extBadge();
     dirKV('readonly', st => st.get('dir')).then(h => { if (h && h.kind === 'directory') DIRH = h; dirBadge(); }).catch(() => dirBadge());
     window.addEventListener('focus', () => { if (root && root.offsetParent) dirBadge(); });   // 다른 창에서 수집하고 돌아오면 개수 다시 셈
     $('opBoardX').onclick = boardXlsDlg;
@@ -1298,7 +1302,8 @@ const OnePan = (() => {
       <div class="oprow"><label><input type="checkbox" id="opXVisOnly" ${xr.vis && visKey.size !== all.length ? 'checked' : ''} ${visKey.size && visKey.size !== all.length ? '' : 'disabled'}> 지금 판에 보이는 카드만 <span class="hint" style="margin:0">(필터·거르기 적용, ${visKey.size}장)</span></label></div>
       ${xModeHtml(xr.mode)}
       <p class="hint" style="margin:4px 0 0">지역마다 따로 받으면 크롬이 처음 한 번 "여러 파일 다운로드 허용?"을 물어요 → <b>허용</b>을 눌러 주세요.</p>
-      <div class="oprow"><button class="primary" id="opXGo">받기</button><button data-close>취소</button></div></div>`;
+      <div class="oprow"><button class="primary" id="opXGo">받기</button><button type="button" id="opXExt" hidden title="파일을 받지 않고 크롬 확장 '아틀라스 수집 도우미'에 바로 넣어요 — 예약 수집이 이 목록으로 돌아요">🔌 수집 도우미로 보내기</button><button data-close>취소</button></div>
+      <p class="hint" id="opXExtH" hidden style="margin:4px 0 0">🔌 수집 도우미로 보내면 고른 <b>지역</b>과 <b>받는 방식</b>을 기억해서, 아틀라스를 열 때마다 그 지역의 <b>모든 카드</b>로 도우미 목록을 저절로 새로 고쳐요 (🔌 수집 도우미 창에서 끌 수 있어요).</p></div>`;
     m.hidden = false;
     const btn = m.querySelector('#opXGo');
     const groupsOf = (codes) => {
@@ -1327,9 +1332,44 @@ const OnePan = (() => {
       await writeMany(groupsOf(codes), mode, btn);
       m.hidden = true;
     };
+    const xb = m.querySelector('#opXExt');
+    if (typeof ExtLink !== 'undefined' && ExtLink.on()) {
+      xb.hidden = false; m.querySelector('#opXExtH').hidden = false;
+      xb.onclick = async () => {
+        const codes = picked(), mode = xModeOf(m);
+        S.opts.xe = { codes, mode }; saveOpts();
+        xb.disabled = true; xb.textContent = '보내는 중…';
+        try { const r = await ExtLink.sendList(false, groupsOf(codes), mode); U.toast(r.msg); if (r.ok) m.hidden = true; }
+        finally { xb.disabled = false; xb.textContent = '🔌 수집 도우미로 보내기'; }
+      };
+    }
+  }
+  /** 수집 도우미에 보낼 수집용 파일 만들기. groups 를 안 주면 기억해 둔 지역(S.opts.xe)의 모든 카드 → { files:[{name,b64}], sig, cards } */
+  async function extFiles(groups, mode) {
+    await extEnsure();
+    if (!groups) {
+      const all = [];
+      for (const it of Object.values(S.items)) for (const g of (it.sel || [])) all.push({ it, g });
+      const cols0 = columns(), ord = (c) => { const i = cols0.indexOf(c); return i < 0 ? 999 : i; };
+      const codesIn = [...new Set(all.map(x => x.it.code))].sort((a, b) => ord(a) - ord(b));
+      const xe = S.opts.xe || {}, want = (xe.codes || []).filter(c => codesIn.includes(c));
+      const codes = want.length ? want : codesIn;
+      mode = xe.mode || 'each';
+      groups = codes.map(code => ({ code, list: all.filter(x => x.it.code === code) }));
+    }
+    groups = groups.filter(g => g.list.length);
+    const files = [];
+    if (mode === 'one' || groups.length === 1) {
+      const names = groups.map(g => regName(g.code));
+      if (groups.length) await writeXls(groups.flatMap(g => g.list), names.length === 1 ? names[0] : `${names[0]}외${names.length - 1}곳`, true, files);
+    } else for (const g of groups) await writeXls(g.list, regName(g.code), true, files);
+    const cards = groups.reduce((a, g) => a + g.list.length, 0);
+    const sig = String(nowStr().slice(0, 10)) + '|' + files.map(f => f.name.replace(/_\d{8}_/, '_') + ':' + f.ids.join(',')).join('|');   // 날짜가 바뀌거나 카드가 바뀌면 다시 보냄
+    let h = 0; for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
+    return { files: files.map(({ name, b64 }) => ({ name, b64 })), sig: String(h >>> 0), cards };
   }
   /** 수집용 엑셀 파일 만들기 (list = [{ it, g }], tag = 파일 이름에 넣을 지역) · 이름: 네이버수집용_한판정리_지역_날짜_장수.xlsx */
-  async function writeXls(list, tag, quiet) {
+  async function writeXls(list, tag, quiet, out) {
     const cols = columns(), ord = (c) => { const i = cols.indexOf(c); return i < 0 ? 999 : i; };
     list = list.slice().sort((a, b) => ord(a.it.code) - ord(b.it.code) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
     const ym = nowYm();
@@ -1339,7 +1379,9 @@ const OnePan = (() => {
     const rows = list.map(({ it, g }) => [regName(it.code), it.nm, it.dn || '', it.yr || '', it.hh || '', KIND[it.kind] || '아파트', ...GROUP.map(() => ''), rowId(it, g), it.n, g, '', '']);
     const d = new Date(), pad = (n) => String(n).padStart(2, '0');
     const safe = (t) => String(t || '').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, '').slice(0, 30);
-    await U.xlsx(`네이버수집용_한판정리_${safe(tag) || '전체'}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${list.length}장.xlsx`, [{ name: '시세트래킹', rows: [top, head, ...rows] }]);
+    const fname = `네이버수집용_한판정리_${safe(tag) || '전체'}_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${list.length}장.xlsx`;
+    if (out) { out.push({ name: fname, b64: await U.xlsx(fname, [{ name: '시세트래킹', rows: [top, head, ...rows] }], { b64: true }), ids: rows.map(r => r[6 + GROUP.length]) }); return; }   // 수집 도우미로 보낼 때: 파일 내용만
+    await U.xlsx(fname, [{ name: '시세트래킹', rows: [top, head, ...rows] }]);
     if (!quiet) U.toast(`${list.length}장짜리 수집용 엑셀을 받았어요. 수집 버튼 [내 단지 호가]에 넣어 주세요.`);
   }
 
@@ -1426,7 +1468,7 @@ const OnePan = (() => {
         rdA = await readMany(files, true); pmA = planMany(rdA);
       }
       applyMany(rdA, pmA);                                                // 달별 기록 · 올린 기록 · 수집 실패 표시 · 변동 기록 (js/onepan-core.js)
-      m.hidden = true; render(); dirBadge();
+      m.hidden = true; render(); dirBadge(); extSyncUpl();
       syncFilters(); U.toast(`${yms.map(ymLabel).join('·') || '이번'} 호가를 올렸어요: 파일 ${okF.length}개 · ${pmA.pl.length}장${nAdd ? ` (새로 넣은 카드 ${nAdd}장 포함)` : ''} (억대 칸 바뀐 카드 ${moves}장)${rd.fail.length ? ` · 수집 실패 ${rd.fail.length}장` : ''} — 🔄 최근 변동에서 다시 볼 수 있어요`);
     };
   }
@@ -2173,6 +2215,104 @@ const OnePan = (() => {
     return { draw, jump, favClick, cntClick, cardDlg, toggleFav, isFav };
   })();
 
+  /* ═════════ 🔌 수집 도우미 (크롬 확장) 연결 — E3 (2026.12) ═════════
+     · 도우미가 모은 결과를 확인 창 없이 바로 판에 넣음 (복구 지점 → 올리기 → 🔄 최근 변동 기록) · 연결·주고받기는 js/extlink.js
+     · 시세트래킹 결과(네이버호가_시세트래킹…)는 자동으로 넣지 않고 이 창에서 직접 올림 · 판에 없는 단지는 넣지 않음(이 창에서 미리보기로 골라 넣기) */
+  let extReady = null;
+  /** 탭을 아직 안 열었어도 계산에 필요한 상태(단지·설정·지역 목록)를 준비 */
+  function extEnsure() {
+    if (inited) return Promise.resolve();
+    if (!extReady) extReady = (async () => { load(); try { S.regMap = await Kit.regions(); } catch (e) { console.warn('[onepan] 지역 목록', e); } })().catch(e => { extReady = null; throw e; });
+    return extReady;
+  }
+  const isTrkFile = (name) => /^네이버호가_/.test(name) && !/한판정리/.test(name);     // 시세트래킹 수집용으로 모은 결과
+  /** 수집 도우미 결과 자동 반영. files = File[] → { applied, text, files, cards, c, miss, add, fail, dup, bad, trk } */
+  async function extApply(files) {
+    await extEnsure(); load(); if (inited) F.fixOpts();             // 다른 탭·동기화로 바뀐 최신 값에서 시작
+    const trk = files.filter(f => isTrkFile(f.name)), mine = files.filter(f => !isTrkFile(f.name));
+    const rd = await readMany(mine, false), pm = planMany(rd);
+    const okF = rd.info.filter(f => f.n != null && !f.dup && !f.err), dup = rd.info.filter(f => f.dup), bad = rd.info.filter(f => f.err);
+    const r = { applied: 0, files: okF.length, cards: 0, c: null, miss: rd.miss.length, add: rd.add.length, fail: rd.fail.length, dup: dup.length, bad: bad.map(f => `${f.name}: ${f.err}`), trk: trk.map(f => f.name) };
+    if (pm.pl.length || rd.fail.length) {
+      if (typeof Safety !== 'undefined' && Safety.point) { try { await Safety.point('한판정리 자동 반영 직전 (수집 도우미)', `${okF.map(f => f.name).join(', ').slice(0, 120)} · ${pm.pl.length}장`); } catch (e) { console.warn('[onepan] 복구 지점', e); } }
+      applyMany(rd, pm);
+      r.applied = 1; r.cards = pm.pl.length; r.c = (S.opts.chg && S.opts.chg[0] && S.opts.chg[0].c) || null;
+      if (inited) { render(); syncFilters(); }
+    } else if (okF.length) {                                          // 바뀐 카드가 없어도 "올린 파일" 로는 남김 (📁 폴더에서 다시 안 고르게)
+      S.opts.upl = [...new Set([...okF.map(f => f.name), ...(S.opts.upl || [])])].slice(0, 800); saveOpts();
+    }
+    if (inited) dirBadge();
+    const c = r.c || {}, bits = [];
+    if (r.applied) bits.push(`카드 ${r.cards}장${c.up || c.dn || c.nw ? ` (오름 ${c.up || 0} · 내림 ${c.dn || 0} · 새 호가 ${c.nw || 0})` : ''}`);
+    if (r.fail) bits.push(`수집 실패 ${r.fail}장`);
+    if (r.miss + r.add) bits.push(`판에 없는 단지 ${r.miss + r.add}줄은 안 넣음`);
+    if (r.dup) bits.push(`이미 올린 파일 ${r.dup}개 건너뜀`);
+    if (r.bad.length) bits.push(`못 읽은 파일 ${r.bad.length}개`);
+    if (r.trk.length) bits.push(`시세트래킹 결과 ${r.trk.length}개는 직접 올리기`);
+    r.text = `${r.files ? `파일 ${r.files}개 · ` : ''}${bits.join(' · ') || '바뀐 호가 없음'}`;
+    return r;
+  }
+  /** 직접 올린 결과(미리보기·📁 폴더)가 도우미에 "대기"로 남아 있으면 넣음으로 표시 */
+  async function extSyncUpl() {
+    if (typeof ExtLink === 'undefined' || !ExtLink.on()) return;
+    const st = ExtLink.info(), upl = new Set(S.opts.upl || []);
+    const names = ((st && st.pending) || []).map(x => x.name).filter(n => upl.has(n));
+    if (names.length) await ExtLink.ack(names, '직접 올림');
+  }
+  /** 🔌 버튼 모양: 연결됨(초록) · 아직 안 넣은 결과가 있으면 노랑 */
+  function extBadge() {
+    const b = document.getElementById('opExt'); if (!b) return;
+    const on = typeof ExtLink !== 'undefined' && ExtLink.on(), st = on ? ExtLink.info() : null;
+    b.hidden = !on;
+    if (!on) return;
+    const n = st && st.pending ? st.pending.length : 0;
+    b.textContent = `🔌 수집 도우미${n ? ` (${n})` : ''}`;
+    b.classList.toggle('hot', n > 0); b.classList.toggle('ok', !n);
+    const la = ExtLink.lastApply();
+    b.title = `크롬 확장 '아틀라스 수집 도우미' v${(st && st.ver) || '?'} 연결됨${la ? ` · 마지막 자동 반영 ${la.at}: ${la.text}` : ''}`;
+  }
+  async function extDlg() {
+    if (typeof ExtLink === 'undefined' || !ExtLink.on()) return U.toast('수집 도우미(크롬 확장)가 이 크롬에 없어요.');
+    const m = modal();
+    const draw = async () => {
+      await ExtLink.hello(); await extSyncUpl();
+      const st = await ExtLink.hello(), rec = await ExtLink.recent(), o = ExtLink.opts(), la = ExtLink.lastApply();
+      const fm = (st && st.files) || {}, cv = (st && st.col) || {};
+      const when = (t) => { if (!t) return ''; const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+      const wr = 'white-space:normal;word-break:break-all';
+      const rows = (rec || []).slice(0, 30).map((x, i) => `<tr><td style="white-space:nowrap">${when(x.at)}</td><td style="${wr}">${esc(x.name.replace(/\.xlsx$/i, ''))}</td><td style="${wr}">${x.done ? `✓ ${esc(x.sum || '넣음')}` : '<b style="color:#eab308">대기</b>'}</td><td style="white-space:nowrap"><button type="button" data-rf="${i}">${isTrkFile(x.name) ? '시세트래킹에 올리기' : '미리보기로 올리기'}</button></td></tr>`).join('');
+      m.innerHTML = `<div class="modalbox" style="width:min(860px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>🔌 수집 도우미 (크롬 확장)</strong><span class="grow"></span><button data-close>닫기</button></div>
+        <p class="hint" style="margin:0">도우미 v${esc((st && st.ver) || '?')} 연결됨${st && st.run ? ' · <b>지금 수집 중</b>' : ''}. 수집이 끝나면 결과가 <b>확인 창 없이 바로</b> 한판에 들어가요 — 넣기 직전 상태는 <b>복구 지점</b>으로, 바뀐 카드는 <b>🔄 최근 변동</b>에 남아요.</p>
+        ${la ? `<p class="hint" style="margin:6px 0 0">마지막 자동 반영: <b>${esc(la.at)}</b> — ${esc(la.text)}</p>` : ''}
+        <div class="oprow" style="margin-top:8px"><label><input type="checkbox" id="exAuto" ${o.auto ? 'checked' : ''}> 수집 결과 자동으로 넣기</label>
+          <label><input type="checkbox" id="exList" ${o.list ? 'checked' : ''}> 아틀라스를 열 때 수집용 목록 보내기</label>
+          <label><input type="checkbox" id="exCol" ${o.col ? 'checked' : ''}> 최신 수집 버튼 보내기</label></div>
+        <p class="hint" style="margin:2px 0 0">수집용 목록: ${fm.n ? `파일 ${fm.n}개 (${fm.src === 'atlas' ? `아틀라스에서 보냄 ${when(fm.at)}` : '도우미에서 <b>직접 고른 파일</b> — 자동으로 덮어쓰지 않아요. 아래 [지금 보내기]는 덮어써요'})` : '없음'}
+          · 보내는 지역: ${(S.opts.xe && (S.opts.xe.codes || []).length) ? `${S.opts.xe.codes.length}곳 (① 수집용 엑셀 받기 창에서 고른 지역)` : '판의 모든 지역'} · 수집 버튼: 도우미에 ${cv.ver ? `v${esc(cv.ver)}` : `기본 v${esc(cv.bundled || '?')}`}</p>
+        <div class="oprow"><button type="button" class="primary" id="exPull" ${st && st.pending && st.pending.length ? '' : 'disabled'}>대기 중인 결과 지금 넣기${st && st.pending && st.pending.length ? ` (${st.pending.length})` : ''}</button><button type="button" id="exSend">수집용 목록 지금 보내기</button><button type="button" id="exPick">보낼 지역 고르기…</button></div>
+        <h4 style="margin:10px 0 4px">도우미가 보관한 결과 (45일)</h4>
+        <div style="max-height:40vh;overflow:auto"><table class="optbl" style="width:100%;table-layout:fixed;font-size:12px"><colgroup><col style="width:78px"><col><col style="width:34%"><col style="width:132px"></colgroup><tr><th>받은 때</th><th>파일</th><th>넣은 결과</th><th></th></tr>${rows || '<tr><td colspan="4">아직 없어요.</td></tr>'}</table></div>
+        <p class="hint" style="margin:6px 0 0">판에 없는 단지가 든 결과나 시세트래킹 결과는 [미리보기로 올리기]·[시세트래킹에 올리기]로 직접 골라 넣어요.</p></div>`;
+      m.hidden = false;
+      const $m = (id) => m.querySelector('#' + id);
+      const setO = () => ExtLink.setOpts({ auto: $m('exAuto').checked, list: $m('exList').checked, col: $m('exCol').checked });
+      ['exAuto', 'exList', 'exCol'].forEach(id => { $m(id).onchange = setO; });
+      $m('exPull').onclick = async () => { $m('exPull').disabled = true; await ExtLink.pull(true); draw(); };
+      $m('exSend').onclick = async () => { $m('exSend').disabled = true; const r = await ExtLink.sendList(false); U.toast(r.msg); draw(); };
+      $m('exPick').onclick = () => { m.hidden = true; exportXls(); };
+      m.querySelectorAll('button[data-rf]').forEach(b => {
+        b.onclick = async () => {
+          const x = rec[+b.dataset.rf], f = await ExtLink.file(x.name);
+          if (!f) return U.toast('파일을 받지 못했어요 (45일이 지나 지웠을 수 있어요).');
+          m.hidden = true;
+          if (isTrkFile(x.name)) { if (typeof NaverQuote !== 'undefined' && NaverQuote.upload) NaverQuote.upload(f, () => { if (inited) render(); }); else U.toast('시세트래킹 올리기 기능을 찾지 못했어요.'); }
+          else { await extEnsure(); uploadMany([f], true); }
+        };
+      });
+    };
+    await draw();
+  }
+
   async function open() {
     css();
     if (!inited) {
@@ -2180,10 +2320,10 @@ const OnePan = (() => {
       try { S.regMap = await Kit.regions(); } catch (e) { console.warn('[onepan] 지역 목록', e); }
       shell();
     }
-    render(); dirBadge();
+    render(); dirBadge(); extBadge();
   }
   /** 다른 기기·백업에서 값이 바뀌었을 때 */
   function reload() { load(); F.fixOpts(); if (inited) { syncFilters(); render(); } }
 
-  return { open, reload, bands, columns, cards, _keys: [KEY, OKEY], _dir: (h) => { DIRH = h; return dirBadge(); } };   // _dir: 시험용
+  return { open, reload, bands, columns, cards, extApply, extFiles, extBadge, _keys: [KEY, OKEY], _dir: (h) => { DIRH = h; return dirBadge(); } };   // _dir: 시험용
 })();

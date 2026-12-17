@@ -224,5 +224,5 @@ const Guide = (() => {
     if (col) collectorPanel();                        // 수집 버튼은 주인 + 명단만
     aliasTable(); logTable();
   }
-  return { init, open, applyFont, goCollector };
+  return { init, open, applyFont, goCollector, collector: loadCollector };   // collector: 수집 도우미(크롬 확장)에 최신 수집 버튼을 넘길 때 (js/extlink.js)
 })();

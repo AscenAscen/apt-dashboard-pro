@@ -225,5 +225,5 @@ const App = (() => {
   if (typeof Access !== 'undefined') Access.onChange(() => {          // 주인이 아니게 되면 알림 탭에서 나감
     const cur = document.querySelector('main.tab:not([hidden])'); if (cur && /^tab-alerts2?$/.test(cur.id) && !Access.isOwner()) showTab('start');
   });
-  return { showMap, showTab };
+  return { showMap, showTab, lazyJs };
 })();
