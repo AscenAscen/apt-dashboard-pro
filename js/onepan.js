@@ -39,7 +39,7 @@ const OnePan = (() => {
   const RGN_RANK = Object.fromEntries(RGN.map(([k], i) => [k, i]));
   const RKEY = 'apt.onepanRgn.v1';
   /** 지역코드 → 권역 키 */
-  const rgOf = (code) => RGN_OF_SIDO[String(code || '').slice(0, 2)] || 'etc';
+  const rgOf = (code) => RGN_OF_SIDO[sidoKey(code)] || 'etc';   // 2026.12 광주 고침: 새 코드(12xxx)도 광주로
   let RSEL = new Set();
   function rgLoad() { const v = Store.get(RKEY, []); RSEL = new Set((Array.isArray(v) ? v : []).filter(k => RGN_NAME[k])); }
   function rgSave() { Store.set(RKEY, [...RSEL]); }

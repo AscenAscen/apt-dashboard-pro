@@ -363,8 +363,16 @@ const OnePanCore = (() => {
   /* ── 지역 이름 (2026.12 광역시 구분): 지역코드 앞 두 자리 = 시·도. 전국에 같은 이름이 있는 구(중구·남구·강서구 …)는 "부산 남구"처럼 시·도를 붙임 ── */
   const SIDO = { 11: '서울', 26: '부산', 27: '대구', 28: '인천', 29: '광주', 30: '대전', 31: '울산', 36: '세종', 41: '경기', 42: '강원', 51: '강원', 43: '충북', 44: '충남', 45: '전북', 52: '전북', 46: '전남', 47: '경북', 48: '경남', 50: '제주' };
   const SIDO_ORDER = ['11', '41', '28', '26', '27', '29', '30', '31', '36', '42', '51', '43', '44', '45', '52', '46', '47', '48', '50'];
-  const sidoKey = (code) => { const k = String(code || '').slice(0, 2); return k === '51' ? '42' : k === '52' ? '45' : k; };   // 강원·전북 새 코드는 예전 코드와 한 묶음
-  const sidoOf = (code) => SIDO[String(code || '').slice(0, 2)] || '';
+  /* 2026.12 광주 고침: 2026년 7월 광주·전남이 "전남광주통합특별시"로 합쳐지면서 지역코드 앞자리가 12 로 바뀜
+     (광주 5개 구 = 12210~12330, 전남 시·군 = 12110~12190 · 12710~12870). 앞 두 자리만 보면 광주가 "기타"로 빠져서,
+     12xxx 는 뒤 세 자리로 광주(예전 29)·전남(예전 46)을 나눠 예전 시·도 칸에 넣음 */
+  const sidoCode = (code) => {
+    const c = String(code || ''), k = c.slice(0, 2);
+    if (k === '12') { const n = +c.slice(2, 5); return n >= 200 && n < 400 ? '29' : '46'; }
+    return k;
+  };
+  const sidoKey = (code) => { const k = sidoCode(code); return k === '51' ? '42' : k === '52' ? '45' : k; };   // 강원·전북 새 코드는 예전 코드와 한 묶음
+  const sidoOf = (code) => SIDO[sidoCode(code)] || '';
   let dupSet = new Set(), dupFrom = null;
   function dups() {
     if (dupFrom !== S.regMap) {
@@ -561,5 +569,5 @@ const OnePanCore = (() => {
   }
 
   return { Real, srcOf, dShort, dFull, saveFill, FILL_PER, RFB_PER, DEF_FILL, FKEY, S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
-    SIDO, SIDO_ORDER, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr, readRegion };
+    SIDO, SIDO_ORDER, sidoCode, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr, readRegion };
 })();
