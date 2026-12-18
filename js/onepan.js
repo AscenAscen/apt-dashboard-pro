@@ -81,6 +81,124 @@ const OnePan = (() => {
     extra.sort((a, b) => RGN_RANK[rgOf(a)] - RGN_RANK[rgOf(b)] || String(a).localeCompare(String(b)));
     return keep.concat(extra);
   }
+
+  /* ── 가로 지역 순서 바꾸기 (2026.12) — 머리글 ⠿ 끌기 · 자동 정렬 · 되돌리기
+     · 순서는 S.opts.order 한 줄에 다 들어 있고, 권역마다 지역 코드가 달라서 대구를 옮겨도 부산·서울 순서는 그대로예요.
+     · 정렬·되돌리기는 지금 판에 보이는 지역(VIEW_COLS)만 그 자리들 안에서 바꿔요. 설정은 apt.onepanOpts.v1 → 휴대폰과 자동 동기화 */
+  let VIEW_COLS = [], LAST_LIST = [], ORD_UNDO = null;
+  /** 판 열 순서 전체 = 설정 순서 + 아직 순서에 없는 지역(끝에) */
+  function fullOrder() {
+    const o = (S.opts.order || []).slice(), set = new Set(o);
+    columns().forEach(c => { if (!set.has(c)) { o.push(c); set.add(c); } });
+    return o;
+  }
+  function setOrder(next, msg) {
+    ORD_UNDO = (S.opts.order || []).slice();
+    S.opts.order = next; saveOpts(); render();
+    const u = document.getElementById('opCsUndo'); if (u) u.disabled = false;
+    if (msg) U.toast(msg);
+  }
+  function undoOrder() {
+    if (!ORD_UNDO) return U.toast('되돌릴 순서 바꾸기가 없어요.');
+    S.opts.order = ORD_UNDO; ORD_UNDO = null; saveOpts(); render();
+    const u = document.getElementById('opCsUndo'); if (u) u.disabled = true;
+    U.toast('가로 지역 순서를 바꾸기 전으로 되돌렸어요.');
+  }
+  const shortReg = (c) => String(regName(c));
+  /** 한 열을 다른 열 앞(after=false)·뒤(after=true)로 */
+  function moveCol(code, to, after) {
+    if (!to || to === code) return;
+    const o = fullOrder().filter(c => c !== code), i = o.indexOf(to); if (i < 0) return;
+    o.splice(after ? i + 1 : i, 0, code);
+    setOrder(o, `${shortReg(code)} 열을 ${shortReg(to)} ${after ? '뒤' : '앞'}로 옮겼어요.`);
+  }
+  /** 보이는 열 안에서 한 칸 옆으로 (d = -1 왼쪽 · 1 오른쪽 · -99 맨 앞) */
+  function stepCol(code, d) {
+    const v = VIEW_COLS, i = v.indexOf(code); if (i < 0) return;
+    if (d === -99) { if (i > 0) moveCol(code, v[0], false); return; }
+    const j = i + d; if (j < 0 || j >= v.length) return;
+    moveCol(code, v[j], d > 0);
+  }
+  /** 머리글 ⠿ 를 잡고 옆으로 끌어 열 옮기기 (마우스·손가락 모두) — 놓은 머리글의 왼쪽 반이면 그 앞, 오른쪽 반이면 그 뒤 */
+  let MV = null, MVJ = false;
+  function colMoveWire() {
+    const wrap = document.getElementById('opWrap'); if (!wrap || wrap.dataset.mv) return; wrap.dataset.mv = '1';
+    const clear = () => wrap.querySelectorAll('.opmvL,.opmvR,.opmving').forEach(x => x.classList.remove('opmvL', 'opmvR', 'opmving'));
+    const ghost = () => { let g = document.getElementById('opMvGhost'); if (!g) { g = document.createElement('div'); g.id = 'opMvGhost'; document.body.appendChild(g); } return g; };
+    const stop = () => { clear(); document.body.classList.remove('opmvgo'); const g = document.getElementById('opMvGhost'); if (g) g.hidden = true; clearInterval(MV && MV.t); };
+    wrap.addEventListener('pointerdown', (e) => {
+      const g = e.target.closest('.opgrip'); if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault();
+      MV = { code: g.dataset.grip, id: e.pointerId, x0: e.clientX, x: e.clientX, moved: false, to: null, after: false, t: 0 };
+      try { g.setPointerCapture(e.pointerId); } catch (_) { /* 없어도 됨 */ }
+    });
+    const mark = () => {
+      const m = MV; if (!m) return; clear();
+      wrap.querySelector(`thead th[data-code="${m.code}"]`)?.classList.add('opmving');
+      m.to = null;
+      for (const th of wrap.querySelectorAll('thead th[data-code]')) {        // 손가락이 아래 칸에 있어도 가로 위치로 그 열을 찾음
+        const r = th.getBoundingClientRect(); if (m.x < r.left || m.x >= r.right) continue;
+        if (th.dataset.code !== m.code) { m.to = th.dataset.code; m.after = m.x > r.left + r.width / 2; th.classList.add(m.after ? 'opmvR' : 'opmvL'); }
+        break;
+      }
+    };
+    document.addEventListener('pointermove', (e) => {
+      const m = MV; if (!m || e.pointerId !== m.id) return;
+      m.x = e.clientX;
+      if (!m.moved) {
+        if (Math.abs(e.clientX - m.x0) < 6) return;
+        m.moved = true; document.body.classList.add('opmvgo');
+        const g = ghost(); g.textContent = `⇆ ${shortReg(m.code)}`; g.hidden = false;
+        m.t = setInterval(() => {                                               // 판 가장자리에 가면 옆으로 저절로 넘어감
+          if (!MV) return; const r = wrap.getBoundingClientRect(), d = MV.x < r.left + 60 ? -24 : MV.x > r.right - 60 ? 24 : 0;
+          if (d) { wrap.scrollLeft += d; mark(); }
+        }, 40);
+      }
+      e.preventDefault();
+      const g = ghost(); g.style.left = `${e.clientX + 12}px`; g.style.top = `${e.clientY + 12}px`;
+      mark();
+    }, { passive: false });
+    const end = (e) => {
+      const m = MV; if (!m || e.pointerId !== m.id) return;
+      stop(); MV = null;
+      MVJ = true; setTimeout(() => { MVJ = false; }, 0);                       // 놓을 때 생기는 click 무시
+      if (e.type === 'pointerup' && m.moved && m.to) moveCol(m.code, m.to, m.after);
+    };
+    document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && MV) { stop(); MV = null; } });
+  }
+  /** 기본 순서 비교: 서울·경기는 내 급지순(기본 순서) → 그 밖은 권역 → 지역 코드(행정 순서) */
+  let DEF_I = null;
+  function defCmp(a, b) {
+    DEF_I = DEF_I || new Map(DEF_ORDER.map((c, i) => [c, i]));
+    const x = DEF_I.has(a), y = DEF_I.has(b);
+    if (x && y) return DEF_I.get(a) - DEF_I.get(b);
+    if (x !== y) return x ? -1 : 1;
+    return RGN_RANK[rgOf(a)] - RGN_RANK[rgOf(b)] || String(a).localeCompare(String(b));
+  }
+  const CS_RO = { def: '기본 순서로', price: '비싼 순으로', count: '카드 많은 순으로' }, CS_IS = { def: '기본 순서예요', price: '비싼 순이에요', count: '카드 많은 순이에요' };
+  /** 자동 정렬 — 지금 판에 보이는 지역만, 그 지역들이 있던 자리 안에서 */
+  function sortCols(kind) {
+    const v = VIEW_COLS.filter(c => c !== 'ALL');
+    if (v.length < 2) return U.toast('정렬할 지역이 2곳 이상 보여야 해요.');
+    const st = new Map(v.map(c => [c, []]));
+    LAST_LIST.forEach(c => { const a = st.get(c.it.code); if (a && c.v != null && isFinite(c.v)) a.push(c.v); });
+    const cnt = new Map(), med = new Map();
+    LAST_LIST.forEach(c => { if (st.has(c.it.code)) cnt.set(c.it.code, (cnt.get(c.it.code) || 0) + 1); });
+    st.forEach((a, c) => { if (!a.length) return; a.sort((x, y) => x - y); const m = a.length >> 1; med.set(c, a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2); });
+    const by = {
+      def: defCmp,
+      price: (a, b) => (med.has(b) - med.has(a)) || ((med.get(b) || 0) - (med.get(a) || 0)) || defCmp(a, b),   // 값 없는 지역은 맨 뒤
+      count: (a, b) => ((cnt.get(b) || 0) - (cnt.get(a) || 0)) || defCmp(a, b),
+    }[kind];
+    if (!by) return;
+    const sorted = v.slice().sort(by);
+    if (sorted.every((c, i) => c === v[i])) return U.toast(`이미 ${CS_IS[kind]}.`);
+    const o = fullOrder(), slots = v.map(c => o.indexOf(c)).sort((a, b) => a - b);
+    slots.forEach((p, i) => { o[p] = sorted[i]; });
+    const scope = rgOn() ? (rgLabel() || '고른 권역') : '보이는 지역';
+    setOrder(o, `${scope} ${v.length}곳을 ${CS_RO[kind]} 바꿨어요. (다른 권역 순서는 그대로 · ↶ 되돌리기 가능)`);
+  }
   /** 권역 칩 그리기 — cnt = { 권역 키: 카드 수 } (다른 필터는 적용한 뒤, 권역은 적용하기 전) */
   function rgDraw(cnt, total) {
     const el = document.getElementById('opRgn'); if (!el) return;
@@ -298,6 +416,14 @@ const OnePan = (() => {
 #tab-onepan .opremind[hidden]{display:none}
 #tab-onepan .opremind button{padding:3px 9px;font-size:12px}
 #tab-onepan .opboard thead th[data-code]{cursor:pointer}
+#tab-onepan .opgrip{display:inline-block;cursor:grab;color:var(--sub,#8b949e);opacity:.5;padding:0 4px 0 0;font-size:12px;line-height:1;user-select:none;-webkit-user-select:none;touch-action:none;vertical-align:1px}
+#tab-onepan .opboard thead th:hover .opgrip{opacity:1;color:var(--accent,#58a6ff)}
+#tab-onepan .opboard thead th.opmving{opacity:.35}
+#tab-onepan .opboard thead th.opmvL{box-shadow:inset 4px 0 0 var(--accent,#58a6ff)}
+#tab-onepan .opboard thead th.opmvR{box-shadow:inset -4px 0 0 var(--accent,#58a6ff)}
+body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
+#opMvGhost{position:fixed;z-index:9000;pointer-events:none;padding:4px 10px;border-radius:8px;background:var(--accent,#58a6ff);color:var(--on-accent,#fff);font-size:12.5px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+#tab-onepan #opCsUndo{padding:4px 9px}
 #tab-onepan .opboard th.fold{min-width:34px!important;max-width:40px;writing-mode:vertical-rl;padding:6px 2px;font-size:11px}
 #tab-onepan .opboard td.fold{min-width:34px;max-width:40px;text-align:center;color:var(--sub);font-size:11px;cursor:pointer}
 #tab-onepan .opcapbar,#tab-onepan .opcaptitle{display:none}
@@ -432,6 +558,7 @@ const OnePan = (() => {
         <div class="oppane opbar" data-pane="view" hidden>
           <span class="opseg" id="opLay" title="판 모양 — 지역별: 지역마다 열 · 한 줄: 모든 지역을 억대 줄 하나에 비싼 순 · 가격순 표: 순위 표">판 모양 <button type="button" data-lay="reg">지역별</button><button type="button" data-lay="one">한 줄</button><button type="button" data-lay="tbl">가격순 표</button></span>
           <span class="opseg" id="opAxis" title="세로 칸을 매매 호가 억대 또는 투자금(매매−전세) 억대로">세로 기준 <button type="button" data-ax="sale">매매 호가</button><button type="button" data-ax="inv">투자금</button></span>
+          <span class="opseg" id="opColSort" title="가로 지역(열) 순서 — 지금 판에 보이는 지역만 바꿔요 (권역마다 따로 기억 · 휴대폰과 같이). 하나씩은 머리글의 ⠿ 를 잡고 옆으로 끌어요">가로 지역 순서 <button type="button" data-cs="def" title="서울·경기는 내 급지순, 그 밖은 행정 순서">기본</button><button type="button" data-cs="price" title="그 지역 카드 값(지금 세로 기준)의 가운데 값이 높은 지역부터">비싼 순</button><button type="button" data-cs="count" title="카드가 많은 지역부터">카드 많은 순</button><button type="button" data-cs="undo" id="opCsUndo" disabled title="방금 바꾼 순서를 되돌려요">↶</button></span>
           <label>칸 안 정렬 <select id="opSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
           <span class="opdd" id="opShowDD"><button type="button" id="opShowB" title="카드에 보일 항목을 켜고 꺼요 (기록은 그대로)">🏷 카드 표시 ▾</button>
             <span class="opddm" id="opShowM" hidden>
@@ -517,6 +644,8 @@ const OnePan = (() => {
     $('opLay').onclick = (e) => { const b = e.target.closest('button[data-lay]'); if (!b) return; S.opts.lay = b.dataset.lay; saveOpts(); $('opLay').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); renderSoon(); };
     $('opAxis').onclick = (e) => { const b = e.target.closest('button[data-ax]'); if (!b) return; S.opts.axis = b.dataset.ax; saveOpts(); syncFilters(); renderSoon(); };
     $('opSort').onchange = () => { S.opts.sort = $('opSort').value; saveOpts(); renderSoon(); };
+    $('opColSort').onclick = (e) => { const b = e.target.closest('button[data-cs]'); if (!b) return; if (b.dataset.cs === 'undo') undoOrder(); else sortCols(b.dataset.cs); };
+    colMoveWire();
     // 🏷 카드 표시
     $('opShowB').onclick = (e) => { e.stopPropagation(); $('opShowM').hidden = !$('opShowM').hidden; };
     document.addEventListener('click', (e) => { const mm = document.getElementById('opShowM'); if (mm && !mm.hidden && !e.target.closest('#opShowDD')) mm.hidden = true; });
@@ -592,7 +721,7 @@ const OnePan = (() => {
     $('opWrap').onchange = (e) => { if (e.target.id === 'opPgSel') { mPage = +e.target.value; render(); } };
     $('opWrap').onclick = (e) => {
       const pg = e.target.closest('button[data-pg]'); if (pg) { mPage += +pg.dataset.pg; render(); return; }
-      if (F.dragJust) return;                                                    // 방금 끌어서 고른 경우
+      if (F.dragJust || MVJ || e.target.closest('.opgrip')) return;           // 방금 끌어서 고르거나 옮긴 경우 · ⠿ 는 누르기만 하면 아무 일 없음
       const ext = e.target.closest('tr.opext'); if (ext) { F.extend(ext.dataset.ext); return; }
       const gp = e.target.closest('tr.opgap'); if (gp) { F.gapOpen.add(gp.dataset.gap); render(); return; }
       const bt = e.target.closest('tbody th[data-bi]'); if (bt) { F.bandClick(+bt.dataset.bi, e, bt); return; }
@@ -874,6 +1003,7 @@ const OnePan = (() => {
       const wrap = document.getElementById('opWrap');
       wrap.addEventListener('pointerdown', (e) => {
         if (e.pointerType !== 'mouse' || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
+        if (e.target.closest('.opgrip')) return;        // ⠿ 는 열 옮기기 (colMove)
         const bt = e.target.closest('tbody th[data-bi]'), ht = e.target.closest('thead th[data-code]');
         if (bt) drag = { k: 'b', a: +bt.dataset.bi, b: +bt.dataset.bi };
         else if (ht && st.curCols.includes(ht.dataset.code)) drag = { k: 'c', a: ht.dataset.code, b: ht.dataset.code };
@@ -1041,6 +1171,7 @@ const OnePan = (() => {
     let cols = only.length ? all.filter(c => only.includes(c))                 // 고른 지역은 카드가 없어도 보여 줌
       : S.opts.empty || !used.size ? all : all.filter(c => used.has(c));
     cols = cols.filter(c => !(S.opts.colHide || []).includes(c));
+    VIEW_COLS = cols.slice(); LAST_LIST = list;                                // 열 자동 정렬·한 칸 옮기기가 쓰는 '지금 보이는 지역'
     const nRegs = cols.length;
     if (ONE) cols = ['ALL'];
     // 휴대폰: 지역 2곳씩 넘겨 보기
@@ -1057,7 +1188,7 @@ const OnePan = (() => {
     const folded = new Set(S.opts.colFold || []);
     const td = (code, k) => { const arr = cell.get(`${code}|${k}`) || []; if (code === 'ALL') return `<td><div class="opflow">${arr.map(cardHtml).join('')}</div></td>`; return folded.has(code) ? `<td class="fold" data-code="${code}" title="접힌 지역 — 눌러서 펴기">${arr.length ? arr.length + '장' : ''}</td>` : `<td>${arr.map(cardHtml).join('')}</td>`; };
     const inv = S.opts.axis === 'inv';
-    const head = ONE ? `<tr><th class="band">${inv ? '투자금' : '억대'}</th><th class="opall">전체 <small>지역 ${used.size}곳 · 억대 칸 안은 비싼 순</small></th></tr>` : `<tr><th class="band">${inv ? '투자금' : '억대'}</th>${cols.map(c => `<th data-code="${c}" class="${folded.has(c) ? 'fold' : ''}" title="눌러서 이 지역 열 접기 · 숨기기">${folded.has(c) ? esc(regName(c).replace(/^\S+시\s+/, '')) : colName(c)}</th>`).join('')}</tr>`;
+    const head = ONE ? `<tr><th class="band">${inv ? '투자금' : '억대'}</th><th class="opall">전체 <small>지역 ${used.size}곳 · 억대 칸 안은 비싼 순</small></th></tr>` : `<tr><th class="band">${inv ? '투자금' : '억대'}</th>${cols.map(c => `<th data-code="${c}" class="${folded.has(c) ? 'fold' : ''}" title="눌러서 이 지역 열 접기 · 숨기기 · 옮기기"><span class="opgrip" data-grip="${c}" title="잡고 옆으로 끌면 이 열을 옮겨요">⠿</span>${folded.has(c) ? esc(regName(c).replace(/^\S+시\s+/, '')) : colName(c)}</th>`).join('')}</tr>`;
     // 보여 줄 억대 줄: 가격대를 골랐으면 그 칸들 · 아니면 카드가 있는 맨 위~맨 아래 (단지가 있을 때만)
     let top = 0, bot = bs.length - 1;
     const selI = pOn ? bs.map((b, i) => (F.bandIn(b) ? i : -1)).filter(i => i >= 0) : [];
@@ -2170,14 +2301,18 @@ const OnePan = (() => {
   }
   /** 지역 열 메뉴: 접기 · 숨기기 */
   function colMenu(code) {
-    const m = modal(), fold = (S.opts.colFold || []).includes(code);
+    const m = modal(), fold = (S.opts.colFold || []).includes(code), vi = VIEW_COLS.indexOf(code);
     m.innerHTML = `<div class="modalbox small"><div class="bar"><strong>${esc(regName(code))} 열</strong><span class="grow"></span><button data-close>닫기</button></div>
       <p class="hint" style="margin:0">이 지역만 보거나 숨기면 판 제목 옆 🔎 표시로 바꾸거나 되돌려요. 접으면 좁은 열에 카드 수만 보여요. (단지·기록은 그대로)</p>
       <div class="oprow"><button class="primary" id="opCO">👁 이 지역만 보기</button>${(S.opts.colOnly || []).length > 1 && S.opts.colOnly.includes(code) ? '<button id="opCOx">보는 지역에서 빼기</button>' : ''}<button id="opCM">🔎 여러 지역 고르기·검색</button></div>
+      <div class="oprow"><b style="font-size:13px">열 옮기기</b><button id="opMvF" ${vi > 0 ? '' : 'disabled'}>⇤ 맨 앞</button><button id="opMvL" ${vi > 0 ? '' : 'disabled'}>◀ 왼쪽</button><button id="opMvR" ${vi >= 0 && vi < VIEW_COLS.length - 1 ? '' : 'disabled'}>오른쪽 ▶</button></div>
       <div class="oprow"><button id="opCF">${fold ? '펴기' : '이 열 접기'}</button><button id="opCH">이 열 숨기기</button>
       <button id="opCFA">${(S.opts.colFold || []).length ? '모든 열 펴기' : '이 열만 빼고 모두 접기'}</button></div>
-      <p class="hint" style="margin:8px 0 0">PC: 머리글을 Ctrl을 누른 채 여러 개 누르고 Ctrl을 떼면 그 지역들만 · 머리글을 옆으로 끌면 이어진 지역만</p></div>`;
+      <p class="hint" style="margin:8px 0 0">열 순서: 머리글의 <b>⠿</b> 를 잡고 옆으로 끌면 옮겨져요 · 한꺼번에는 <b>보기 ▾ → 가로 지역 순서</b> (권역마다 따로 기억)<br>PC: 머리글을 Ctrl을 누른 채 여러 개 누르고 Ctrl을 떼면 그 지역들만 · 머리글(⠿ 말고)을 옆으로 끌면 이어진 지역만</p></div>`;
     m.hidden = false;
+    document.getElementById('opMvF').onclick = () => { m.hidden = true; stepCol(code, -99); };
+    document.getElementById('opMvL').onclick = () => { m.hidden = true; stepCol(code, -1); };
+    document.getElementById('opMvR').onclick = () => { m.hidden = true; stepCol(code, 1); };
     document.getElementById('opCO').onclick = () => { m.hidden = true; F.setOnly([code]); };
     const cox = document.getElementById('opCOx'); if (cox) cox.onclick = () => { m.hidden = true; F.setOnly(S.opts.colOnly.filter(c => c !== code)); };
     document.getElementById('opCM').onclick = () => { m.hidden = true; F.openPane(); };
