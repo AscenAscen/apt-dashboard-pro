@@ -3,31 +3,36 @@
    · ① 1등 뽑기  : 평형 그룹(59·74·84…)을 고르면 내가 적은 매매 호가로 가격대 칸(기본 1억)을 나누고, 칸마다 🥇 1등을 지정 (달별 저장)
    · ② 조사 기록 : 조사한 날짜(회차)마다 매매·전세 호가와 매물 수를 적음 → 과거 가격 추적, 두 조사 비교
    · ③ 1등 기록  : 달별로 가격대마다 누가 1등이었는지
+   · ④ 5분위     : (2026.12 · 한판 앱 5분위) 가격대 줄마다 1~5위를 끌어서 정함 — ① 매매 → ② 투자(투자금 기준) → ③ 최종
+                   갈아타기(매매 줄) · 비교투자(투자금 줄)용. 지난달 순위를 이어받고 NEW/▲▼/↕/이탈·⚠ 구간 밖을 표시
+                   "① 매매 1위" = ① 1등 뽑기의 🥇 (apt.yardPicks.v1 그대로) → 1등 기록·휴대폰 화면과 늘 같음
    · 시세트래킹·랜드마크·시세그룹핑과 따로 저장합니다. 시세트래킹으로는 [트래킹 담기]로 보낼 때만 넘어갑니다.
    · 가격대 기준 = 기준 조사 날짜까지 내가 적은 가장 최근 매매 호가 (그 조사에 안 적은 단지는 바로 앞 조사 값을 이어 씀)
    · 탭을 처음 열 때만 화면을 만듭니다. app.js 를 고치지 않으려고 탭이 보이는 것을 직접 지켜봅니다. (단지 수 탭과 같은 방식)
-   저장 위치: apt.yard.v1 단지 · apt.yardSurveys.v1 조사 기록 · apt.yardPicks.v1 1등 기록 · apt.yardOpts.v1 평형 그룹·가격대 폭 · apt.yardUi.v1 화면 상태
+   저장 위치: apt.yard.v1 단지 · apt.yardSurveys.v1 조사 기록 · apt.yardPicks.v1 1등 기록 · apt.yardRank.v1 5분위 순위(매매 2~5위·투자·최종) · apt.yardOpts.v1 평형 그룹·가격대 폭·지역 묶음·내 집 · apt.yardUi.v1 화면 상태
    금액은 모두 만원 단위로 저장하고, 화면에는 억으로 보여 줍니다.
    ───────────────────────────────────────────────────────── */
 const Yard = (() => {
   const root = document.getElementById('tab-yard');
   if (!root) return {};
   const $ = (id) => document.getElementById(id);
-  const KEY = 'apt.yard.v1', SKEY = 'apt.yardSurveys.v1', PKEY = 'apt.yardPicks.v1', OKEY = 'apt.yardOpts.v1', UKEY = 'apt.yardUi.v1';
+  const KEY = 'apt.yard.v1', SKEY = 'apt.yardSurveys.v1', PKEY = 'apt.yardPicks.v1', OKEY = 'apt.yardOpts.v1', UKEY = 'apt.yardUi.v1', RKEY = 'apt.yardRank.v1';
   const DEF_GROUPS = [{ k: '59', min: 55, max: 65 }, { k: '74', min: 66, max: 79 }, { k: '84', min: 80, max: 89 }];
   const THIS_Y = new Date().getFullYear();
   const esc = (s) => U.esc(s);
 
-  let cx = {}, sv = {}, picks = {}, opts = {}, ui = {};
+  let cx = {}, sv = {}, picks = {}, opts = {}, ui = {}, rank = {};
   let inited = false, regions = null, checked = new Set(), closed = new Set(), echecked = new Set(), hist = null, seq = 0;
 
   /* ═════════ 저장 ═════════ */
   function loadState() {
-    cx = Store.get(KEY, {}); sv = Store.get(SKEY, {}); picks = Store.get(PKEY, {});
+    cx = Store.get(KEY, {}); sv = Store.get(SKEY, {}); picks = Store.get(PKEY, {}); rank = Store.get(RKEY, {}) || {};
     const o = Store.get(OKEY, {});
-    opts = { groups: Array.isArray(o.groups) && o.groups.length ? o.groups : DEF_GROUPS.map(g => ({ ...g })), step: +o.step > 0 ? +o.step : 1 };
+    opts = { ...o, groups: Array.isArray(o.groups) && o.groups.length ? o.groups : DEF_GROUPS.map(g => ({ ...g })), step: +o.step > 0 ? +o.step : 1,
+      istep: +o.istep > 0 ? +o.istep : 1, bundles: Array.isArray(o.bundles) ? o.bundles : [], my: o.my && typeof o.my === 'object' ? o.my : {} };
     const u = Store.get(UKEY, {});
-    ui = Object.assign({ sub: 'pick', grp: '84', ym: thisYm(), step: null, sort: 's', onlyPick: false, esid: '', egrp: '', esgg: '', onlyEmpty: false, ca: '', cb: '', csort: 'up', rgrp: '84', rfrom: '', rto: '' }, u);
+    ui = Object.assign({ sub: 'pick', grp: '84', ym: thisYm(), step: null, sort: 's', onlyPick: false, esid: '', egrp: '', esgg: '', onlyEmpty: false, ca: '', cb: '', csort: 'up', rgrp: '84', rfrom: '', rto: '',
+      kstg: 's', istep: null, kbid: '', konly: false }, u);
     if (!opts.groups.some(g => g.k === ui.grp)) ui.grp = opts.groups[opts.groups.length - 1].k;
     if (!opts.groups.some(g => g.k === ui.rgrp)) ui.rgrp = ui.grp;
   }
@@ -42,6 +47,7 @@ const Yard = (() => {
   const saveCx = () => put(KEY, cx);
   const saveSv = () => put(SKEY, sv);
   const savePk = () => put(PKEY, picks);
+  const saveRk = () => put(RKEY, rank);
   const saveOpts = () => put(OKEY, opts);
   const saveUi = () => Store.set(UKEY, ui);
   const locked = () => { if (typeof Vault !== 'undefined' && Vault.isLocked()) { U.toast('잠금 상태입니다. 오른쪽 위 [잠금]을 풀면 고칠 수 있습니다.'); return true; } return false; };
@@ -116,11 +122,13 @@ const Yard = (() => {
       </div>
       <div class="yd-found" id="ydFound" hidden></div>
     </section>
-    <div class="presets yd-subs" id="ydSubs"><button data-s="pick">① 1등 뽑기</button><button data-s="survey">② 조사 기록</button><button data-s="record">③ 1등 기록</button></div>
+    <div class="presets yd-subs" id="ydSubs"><button data-s="pick">① 1등 뽑기</button><button data-s="survey">② 조사 기록</button><button data-s="record">③ 1등 기록</button><button data-s="rank">④ 5분위</button></div>
     <div id="ydEmpty" class="panel empty" hidden></div>
     <section class="panel" id="ydPick" hidden></section>
     <section class="panel" id="ydSurvey" hidden></section>
     <section class="panel" id="ydRecord" hidden></section>
+    <section class="panel" id="ydRank" hidden></section>
+    <div id="yd5Trash" hidden>여기에 놓으면 이 줄에서 빼기</div>
     <div id="ydMenu" class="yd-menu" hidden></div>
     <div class="modal" id="ydModal" hidden><div class="modalbox" id="ydModalBox"></div></div>`;
   }
@@ -137,9 +145,9 @@ const Yard = (() => {
     const empty = !Object.keys(cx).length;
     $('ydEmpty').hidden = !empty;
     if (empty) $('ydEmpty').innerHTML = '아직 1등뽑기 단지가 없습니다.<br>위에서 단지를 검색해 고르거나, 지역을 골라 <b>[📍 지역 단지 한꺼번에 추가]</b>를 누르세요.';
-    ['pick', 'survey', 'record'].forEach(s => { $('yd' + s[0].toUpperCase() + s.slice(1)).hidden = empty || ui.sub !== s; });
+    ['pick', 'survey', 'record', 'rank'].forEach(s => { $('yd' + s[0].toUpperCase() + s.slice(1)).hidden = empty || ui.sub !== s; });
     hideMenu();
-    if (!empty) { if (ui.sub === 'pick') renderPick(); else if (ui.sub === 'survey') renderSurvey(); else renderRecord(); }
+    if (!empty) { if (ui.sub === 'pick') renderPick(); else if (ui.sub === 'survey') renderSurvey(); else if (ui.sub === 'rank') renderRank(); else renderRecord(); }
     status();
     remind();
   }
@@ -901,6 +909,296 @@ const Yard = (() => {
     const t = $('ydRTable'); if (t) t.onclick = (e) => { const td = e.target.closest('td[data-id]'); if (td) { e.preventDefault(); openHist(td.dataset.id); } };
   }
 
+  /* ═════════ ④ 5분위 (2026.12 · 한판 앱 5분위 시세표) ═════════
+     rank[ym][단계][평형그룹][가격대 아래값] = { hi, ids: [단지#평형, …] }   단계 s=① 매매 · i=② 투자 · f=③ 최종(평형 섞음, 그룹 '*')
+     · ① 매매의 1위는 picks(🥇 1등)에서 읽고 씀 → ids 에는 2~5위만 저장 (① 1등 뽑기·휴대폰에서 🥇 를 바꿔도 순위표가 같이 바뀜)
+     · ② 투자·③ 최종은 투자금(매매 − 전세) 가격대, 폭은 따로 (기본 1억 · 0.5억으로 쪼갤 수 있음)
+     · ③ 최종 후보 = 그달 ② 투자에서 뽑은 단지, ★ = ① 매매에서도 뽑힌 단지
+     · rank[ym].c = 1 : 그달에 지난 순위를 한 번 이어받았다는 표시 (다 지운 뒤 다시 덮어쓰지 않으려고) */
+  const STG = [['s', '① 매매'], ['i', '② 투자'], ['f', '③ 최종']];
+  const MAX5 = 5;
+  const istepMan = () => Math.round((ui.istep || opts.istep || 1) * 10000);
+  const kStep = (stg) => (stg === 's' ? stepMan() : istepMan());
+  const kGk = (stg) => (stg === 'f' ? '*' : ui.grp);
+  const ymAdd = (ym, d) => { const t = new Date(Math.floor(ym / 100), ym % 100 - 1 + d, 1); return t.getFullYear() * 100 + t.getMonth() + 1; };
+  const nameOfId = (id) => cx[id.split('#')[0]]?.name || '';
+  /** 저장된 가격대 → Map(lo → hi) */
+  function rkBands(ym, stg, gk) {
+    const m = new Map();
+    Object.entries(rank[ym]?.[stg]?.[gk] || {}).forEach(([lo, b]) => { if (b && (b.ids || []).length) m.set(+lo, b.hi); });
+    if (stg === 's') Object.entries(picks[ym]?.[gk] || {}).forEach(([lo, p]) => { if (p && p.id && !m.has(+lo)) m.set(+lo, p.hi); });
+    return m;
+  }
+  /** 그 칸의 순위 (1위부터) */
+  function rkList(ym, stg, gk, lo) {
+    const rest = (rank[ym]?.[stg]?.[gk]?.[lo]?.ids || []);
+    if (stg !== 's') return rest.slice(0, MAX5);
+    const first = picks[ym]?.[gk]?.[lo]?.id;
+    return [first, ...rest.filter(x => x !== first)].filter(Boolean).slice(0, MAX5);
+  }
+  /** 칸 순위 저장 (① 매매는 1위를 🥇 로) */
+  function rkPut(ym, stg, gk, lo, hi, ids) {
+    ids = [...new Set(ids)].slice(0, MAX5);
+    const store = (list) => {
+      const m = (rank[ym] = rank[ym] || {}), st = (m[stg] = m[stg] || {}), g = (st[gk] = st[gk] || {});
+      if (list.length) g[lo] = { hi, ids: list }; else delete g[lo];
+      if (!Object.keys(g).length) delete st[gk];
+      if (!Object.keys(st).length) delete m[stg];
+      if (!Object.keys(m).filter(k => k !== 'c').length && !m.c) delete rank[ym];
+    };
+    if (stg === 's') {
+      const g = ((picks[ym] = picks[ym] || {})[gk] = picks[ym][gk] || {});
+      if (ids[0]) { g[lo] = { id: ids[0], hi, name: nameOfId(ids[0]) }; if (!picked(ids[0])) setPick([ids[0]], true); } else delete g[lo];
+      if (!Object.keys(g).length) delete picks[ym][gk];
+      if (!Object.keys(picks[ym]).length) delete picks[ym];
+      store(ids.slice(1)); savePk();
+    } else store(ids);
+    saveRk();
+  }
+  /** 그달 그 단계·그룹에서 단지가 있는 자리 → { lo, n } */
+  function rkWhere(ym, stg, gk, id) {
+    for (const [lo] of rkBands(ym, stg, gk)) { const i = rkList(ym, stg, gk, lo).indexOf(id); if (i >= 0) return { lo, n: i + 1 }; }
+    return null;
+  }
+  const rkHas = (ym, stg) => STG.some(([k]) => k === stg) && [...Object.keys(rank[ym]?.[stg] || {}), ...(stg === 's' ? Object.keys(picks[ym] || {}) : [])].some(gk => rkBands(ym, stg, gk).size);
+  /** 비교할 지난달 = 이 달보다 앞에서 그 단계 기록이 있는 가장 가까운 달 */
+  function rkPrevYm(ym, stg) {
+    const ms = new Set([...Object.keys(rank), ...(stg === 's' ? Object.keys(picks) : [])].map(Number).filter(m => m < ym));
+    return [...ms].sort((a, b) => b - a).find(m => rkHas(m, stg)) || 0;
+  }
+  /** 이번 달을 처음 열면 지난 순위를 이어받음 (바뀐 것만 고치면 됨) → 이어받은 칸 수 */
+  function rkCarry(ym) {
+    if (ym !== thisYm() || rank[ym]?.c) return 0;
+    if (STG.some(([k]) => rkHas(ym, k))) { (rank[ym] = rank[ym] || {}).c = 1; saveRk(); return 0; }
+    let n = 0;
+    STG.forEach(([stg]) => {
+      const pm = rkPrevYm(ym, stg); if (!pm) return;
+      const gks = new Set([...Object.keys(rank[pm]?.[stg] || {}), ...(stg === 's' ? Object.keys(picks[pm] || {}) : [])]);
+      gks.forEach(gk => rkBands(pm, stg, gk).forEach((hi, lo) => { const ids = rkList(pm, stg, gk, lo).filter(id => cx[id.split('#')[0]]); if (ids.length) { rkPut(ym, stg, gk, lo, hi, ids); n++; } }));
+    });
+    (rank[ym] = rank[ym] || {}).c = 1; saveRk();
+    return n;
+  }
+  /** 금액 표시 */
+  const bl5 = (lo, hi) => bandLabel(lo, hi);
+  const blS = (lo, hi) => (hi - lo === 10000 ? `${lo / 10000}억대` : `${+(lo / 10000).toFixed(1)}~${+(hi / 10000).toFixed(1)}억`);
+
+  let rkDrag = null;
+  async function renderRank() {
+    const my = ++seq, el = $('ydRank');
+    const stg = STG.some(([k]) => k === ui.kstg) ? ui.kstg : 's', gk = kGk(stg), st = kStep(stg), ym = ui.ym;
+    if (!el.innerHTML) el.innerHTML = '<p class="hint">불러오는 중…</p>';
+    const carried = rkCarry(ym);
+    if (carried) U.toast(`지난 순위 ${carried}칸을 ${ymLabel(ym)}로 이어받았어요. 바뀐 것만 고치면 돼요.`);
+    const bundle = opts.bundles.find(b => b.id === ui.kbid) || null;
+    const inB = (r) => !bundle || (bundle.codes || []).includes(r.code);
+    /* 단지 값: 가장 최근에 적은 매매·전세 (① 1등 뽑기와 같은 값) */
+    const all = allRows();
+    const rowOf = new Map(all.map(r => [r.id, r]));
+    const val = (id) => { const v = valueAt(id, ''); const s = v?.s ?? null, r = v?.r ?? null; return { s, r, i: s != null && r != null ? Math.max(0, s - r) : null }; };
+    const metric = (id) => { const v = val(id); return stg === 's' ? v.s : v.i; };
+    const bandOf = (v) => (v == null ? null : Math.floor(v / st) * st);
+    /* 칸: 저장된 순위 칸 + 후보가 있는 칸 */
+    const stored = rkBands(ym, stg, gk);
+    const pool = stg === 'f' ? [] : all.filter(r => r.grp === gk && inB(r) && !r.manual);
+    const cand = new Map();                  // lo → [id]
+    if (stg === 'f') {
+      Object.keys(rank[ym]?.i || {}).forEach(g2 => rkBands(ym, 'i', g2).forEach((hi, lo) => rkList(ym, 'i', g2, lo).forEach((id, k) => {
+        if (!rowOf.has(id) || !inB(rowOf.get(id))) return; const b = bandOf(metric(id)); const key = b == null ? lo : b;
+        if (!cand.has(key)) cand.set(key, []); cand.get(key).push({ id, ir: k + 1, ig: g2 });
+      })));
+    } else pool.forEach(r => { const b = bandOf(metric(r.id)); if (b == null) return; if (!cand.has(b)) cand.set(b, []); cand.get(b).push({ id: r.id }); });
+    const los = [...new Set([...stored.keys(), ...cand.keys()])].sort((a, b) => b - a);   // 높은 금액부터
+    const hiOf = (lo) => stored.get(lo) ?? lo + st;
+    /* ① 매매에서 뽑힌 단지 (③ 최종의 ★) */
+    const sMark = new Map();
+    if (stg === 'f') Object.keys(picks[ym] || {}).concat(Object.keys(rank[ym]?.s || {})).forEach(g2 => rkBands(ym, 's', g2).forEach((hi, lo) => rkList(ym, 's', g2, lo).forEach((id, k) => { if (!sMark.has(id)) sMark.set(id, `${blS(lo, hi)} ${k + 1}위`); })));
+    /* 지난달과 비교 */
+    const pm = rkPrevYm(ym, stg), prevAt = new Map();
+    if (pm) { const gks = stg === 'f' ? ['*'] : [gk]; gks.forEach(g2 => rkBands(pm, stg, g2).forEach((hi, lo) => rkList(pm, stg, g2, lo).forEach((id, k) => prevAt.set(id, { lo, hi, n: k + 1 })))); }
+    const nowAll = new Set(); los.forEach(lo => rkList(ym, stg, gk, lo).forEach(id => nowAll.add(id)));
+    /* 갈아타기 기준선 */
+    const home = +opts.my?.home || 0, cash = +opts.my?.cash || 0;
+    const reachTop = stg === 's' ? (home || cash ? home + cash : 0) : cash;
+    const bandCls = (lo) => { const hi = hiOf(lo); const c = [];
+      if (stg === 's' && home && home >= lo && home < hi) c.push('home');
+      if (reachTop) c.push(lo < reachTop ? 'reach' : 'over');
+      return c.join(' '); };
+    const price = (id) => { const v = val(id); return `매 ${eok(v.s)} · 전 ${eok(v.r)} · 투 ${eok(v.i)}`; };
+    const marks = (id, lo, n) => {
+      const m = [], b = bandOf(metric(id));
+      if (b == null) m.push(`<span class="yd5-w">⚠ ${stg === 's' ? '호가 없음' : '전세 없음'}</span>`);
+      else if (b !== lo) m.push(`<span class="yd5-w" title="지금 값으로는 다른 가격대예요">⚠ 지금 ${blS(b, b + st)}</span>`);
+      if (stg === 'f' && sMark.has(id)) m.push(`<span class="yd5-st" title="① 매매에서도 뽑힌 단지">★ 매 ${esc(sMark.get(id))}</span>`);
+      if (pm) { const p = prevAt.get(id);
+        if (!p) m.push('<span class="yd5-new">NEW</span>');
+        else if (p.lo !== lo) m.push(`<span class="yd5-mv" title="${ymLabel(pm)} 자리">↕ ${blS(p.lo, p.hi)} ${p.n}위</span>`);
+        else if (p.n > n) m.push(`<span class="up">▲${p.n - n}</span>`);
+        else if (p.n < n) m.push(`<span class="down">▼${n - p.n}</span>`); }
+      return m.join(' ');
+    };
+    const g0 = (id) => id.split('#')[1];
+    const card = (id, lo, k) => { const r = rowOf.get(id), nm = r ? r.name : (nameOfId(id) || '(지운 단지)');
+      return `<li class="yd5-card${r ? '' : ' gone'}" draggable="true" data-id="${esc(id)}" data-lo="${lo}"><span class="yd5-rk">${k + 1}</span>
+        <span class="yd5-nm"><b>${esc(nm)}</b> <small>${g0(id)}㎡${r ? ` · ${esc(r.dong || r.sgg || '')}` : ''}</small><span class="yd5-pr">${price(id)} ${marks(id, lo, k + 1)}</span></span>
+        <button class="yd5-x" data-x title="이 줄에서 빼기">✕</button><span class="yd5-grip" title="끌어서 순서 바꾸기">⋮⋮</span></li>`; };
+    const chip = (c, lo) => { const r = rowOf.get(c.id); if (!r) return '';
+      const v = metric(c.id), star = stg === 'f' && sMark.has(c.id);
+      return `<button class="yd5-chip" draggable="true" data-id="${esc(c.id)}" data-lo="${lo}" title="눌러서 다음 순위로 넣기 · 끌어서 원하는 자리에">${star ? '★ ' : ''}${esc(r.name)} <small>${g0(c.id)}</small> <b>${stg === 'f' ? `투${c.ir}` : eok(v)}</b></button>`; };
+    let body = '';
+    let nShown = 0;
+    los.forEach(lo => {
+      const hi = hiOf(lo), ids = rkList(ym, stg, gk, lo), set = new Set(ids);
+      let cs = (cand.get(lo) || []).filter(c => !set.has(c.id) && !nowAll.has(c.id));
+      cs = stg === 'f' ? cs.sort((a, b) => (sMark.has(b.id) - sMark.has(a.id)) || a.ir - b.ir) : cs.sort((a, b) => (metric(b.id) ?? 0) - (metric(a.id) ?? 0));
+      if (ui.konly && !ids.length) return;
+      if (!ids.length && !cs.length) return;
+      nShown++;
+      const left = pm ? [...prevAt.entries()].filter(([id, p]) => p.lo === lo && !nowAll.has(id)).map(([id, p]) => `${esc(nameOfId(id) || '?')}(${p.n}위)`) : [];
+      const opn = rkOpen.has(`${stg}|${gk}|${lo}`), lim = opn ? 99 : 10;
+      const tag = bandCls(lo);
+      body += `<section class="yd5-band ${tag}" data-lo="${lo}"><div class="yd5-h"><b>${bl5(lo, hi)}</b><small>${bandRange(lo, hi)}</small><span class="yd5-n">${ids.length}/${MAX5}</span>` +
+        (tag.includes('home') ? '<span class="yd5-home">🏠 내 집</span>' : '') + (hi - lo !== st ? '<span class="yd5-w" title="지금 가격대 폭과 다른 폭으로 저장된 칸이에요">폭 다름</span>' : '') + '</div>' +
+        `<ol class="yd5-list" data-lo="${lo}" data-hi="${hi}">${ids.map((id, k) => card(id, lo, k)).join('')}${ids.length < MAX5 ? `<li class="yd5-ph">${ids.length ? '' : '후보를 누르거나 끌어 넣으면 1위부터 채워져요'}</li>` : ''}</ol>` +
+        (left.length ? `<div class="yd5-left">이탈 ${left.join(', ')}</div>` : '') +
+        (cs.length ? `<div class="yd5-cands" data-lo="${lo}" data-hi="${hi}"><span class="hint" style="margin:0">후보 ${cs.length}</span>${cs.slice(0, lim).map(c => chip(c, lo)).join('')}${cs.length > lim ? `<button class="mini" data-more="${lo}">+${cs.length - lim} 더보기</button>` : opn && cs.length > 10 ? `<button class="mini" data-more="${lo}">접기</button>` : ''}</div>` : '') +
+        '</section>';
+    });
+    const stepNow = stg === 's' ? (ui.step || opts.step) : (ui.istep || opts.istep || 1);
+    const bOpt = `<option value="">전체 (1등뽑기 단지 모두)</option>${opts.bundles.map(b => `<option value="${esc(b.id)}" ${b.id === ui.kbid ? 'selected' : ''}>${esc(b.name)} (${(b.codes || []).length}곳)</option>`).join('')}`;
+    const cntStg = (k) => { let n = 0; const gks = new Set([...Object.keys(rank[ym]?.[k] || {}), ...(k === 's' ? Object.keys(picks[ym] || {}) : [])]); gks.forEach(g2 => rkBands(ym, k, g2).forEach((hi, lo) => { n += rkList(ym, k, g2, lo).length; })); return n; };
+    if (my !== seq) return;
+    el.innerHTML = `<div class="filters yd-ctl">
+        <div><span class="hint" style="margin:0">단계</span><div class="presets" id="ydKStg">${STG.map(([k, t]) => `<button data-k="${k}" class="${k === stg ? 'on' : ''}">${t} <small>${cntStg(k)}</small></button>`).join('')}</div></div>
+        <div><span class="hint" style="margin:0">평형</span><div class="presets" id="ydKGrp">${stg === 'f' ? '<span class="hint" style="margin:6px 4px">평형 섞음</span>' : opts.groups.map(g => `<button data-g="${esc(g.k)}" class="${g.k === ui.grp ? 'on' : ''}">${esc(g.k)}</button>`).join('')}</div></div>
+        <div><span class="hint" style="margin:0">${stg === 's' ? '매매' : '투자금'} 가격대 폭</span><div class="presets" id="ydKStep">${[0.5, 1, 2].map(v => `<button data-v="${v}" class="${v === stepNow ? 'on' : ''}">${v}억</button>`).join('')}<input id="ydKStepIn" class="num" inputmode="decimal" style="width:56px" placeholder="직접" value="${[0.5, 1, 2].includes(stepNow) ? '' : stepNow}"></div></div>
+        <div><span class="hint" style="margin:0">달</span><div class="row" style="gap:4px"><button class="mini" id="ydKPrev" title="지난달">‹</button><input type="month" id="ydKYm" value="${ymShort(ym)}"><button class="mini" id="ydKNext" title="다음 달">›</button></div></div>
+        <label>지역 묶음 <span class="row" style="gap:4px"><select id="ydKB">${bOpt}</select><button class="mini" id="ydKBEdit">묶음 관리</button></span></label>
+        <label class="row" style="flex-direction:row;align-items:center;padding-bottom:7px;gap:6px"><input type="checkbox" id="ydKOnly" ${ui.konly ? 'checked' : ''}> 고른 줄만</label>
+        <div title="갈아타기: 내 집 매매가 + 가용자금으로 갈 수 있는 줄 / 비교투자: 가용자금 안의 투자금 줄을 표시"><span class="hint" style="margin:0">갈아타기 기준선 (억)</span><div class="row" style="gap:4px">
+          <input id="ydKHome" class="num" inputmode="decimal" style="width:64px" placeholder="내 집" value="${home ? eokIn(home) : ''}"><input id="ydKCash" class="num" inputmode="decimal" style="width:64px" placeholder="가용자금" value="${cash ? eokIn(cash) : ''}"></div></div>
+        <span class="grow"></span><button id="ydKXl">📥 5분위 엑셀</button></div>
+      <p class="hint" style="margin:4px 0 10px">${ymLabel(ym)} · ${stg === 'f' ? '투자금 기준 · ② 투자에서 뽑은 단지가 후보 · ★ = ① 매매에서도 뽑힘' : `${esc(gk)}㎡ · ${stg === 's' ? '매매 호가' : '투자금(매매 − 전세)'} 기준`}${bundle ? ` · 묶음 <b>${esc(bundle.name)}</b>` : ''}${pm ? ` · 비교: ${ymLabel(pm)}` : ' · 지난 기록 없음'}${stg === 's' ? ' · 1위 = ① 1등 뽑기의 🥇' : ''}${reachTop ? ` · <span class="yd5-reachtx">초록 줄 = ${stg === 's' ? `내 집 ${eok(home)} + 가용 ${eok(cash)} = ${eok(reachTop)}억 안` : `가용자금 ${eok(cash)}억 안`}</span>` : ''}</p>
+      <div class="yd5" id="yd5">${body || `<p class="empty">${stg === 'f' ? `${ymLabel(ym)} ② 투자에서 뽑은 단지가 없어요. ② 투자 순위를 먼저 정해 주세요.` : ui.konly ? '고른 줄이 없어요. "고른 줄만"을 끄면 후보가 보여요.' : `${esc(gk)}㎡ 그룹에 ${stg === 's' ? '매매 호가' : '매매·전세 호가'}를 적은 단지가 없어요. ① 1등 뽑기에서 호가를 적어 주세요.`}</p>`}</div>
+      <p class="hint">끌어서 순서·줄을 바꾸고, 후보를 누르면 다음 순위로 들어가요. 한 줄에 ${MAX5}개까지예요. 카드를 아래쪽 빨간 칸에 놓거나 ✕ 를 누르면 빠져요.<br>
+      ⚠ 지금 ○억대 = 순위를 정한 뒤 값이 바뀌어 다른 가격대가 된 단지 · NEW / ▲▼ / ↕ / 이탈 = ${pm ? ymLabel(pm) : '지난달'}과 비교 · 이번 달을 처음 열면 지난 순위를 이어받아요.</p>`;
+    rankEvents({ stg, gk, ym, st, rowOf });
+    status();
+  }
+  const rkOpen = new Set();
+  function rankEvents(C) {
+    const { stg, gk, ym } = C;
+    const set = (fn) => { fn(); saveUi(); renderRank(); };
+    $('ydKStg').onclick = (e) => { const k = e.target.closest('button')?.dataset.k; if (k) set(() => { ui.kstg = k; }); };
+    $('ydKGrp').onclick = (e) => { const g = e.target.closest('button')?.dataset.g; if (g) set(() => { ui.grp = g; }); };
+    $('ydKStep').onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) set(() => { if (stg === 's') ui.step = +v; else ui.istep = +v; }); };
+    $('ydKStepIn').onchange = (e) => { const v = Number(e.target.value); if (!(v > 0 && v <= 20)) return U.toast('0.1~20 사이 억 단위로 적어 주세요. (예: 0.5)'); set(() => { const x = Math.round(v * 100) / 100; if (stg === 's') ui.step = x; else ui.istep = x; }); };
+    $('ydKYm').onchange = (e) => { const v = +String(e.target.value).replace('-', ''); if (v) set(() => { ui.ym = v; }); };
+    $('ydKPrev').onclick = () => set(() => { ui.ym = ymAdd(ui.ym, -1); });
+    $('ydKNext').onclick = () => set(() => { ui.ym = ymAdd(ui.ym, 1); });
+    $('ydKB').onchange = (e) => set(() => { ui.kbid = e.target.value; });
+    $('ydKBEdit').onclick = bundleDlg;
+    $('ydKOnly').onchange = (e) => set(() => { ui.konly = e.target.checked; });
+    const myIn = (k) => (e) => { if (locked()) return; const v = toMan(e.target.value); if (Number.isNaN(v)) return U.toast('억 단위 숫자로 적어 주세요. (예: 7.5)'); opts.my = { ...(opts.my || {}), [k]: v || 0 }; saveOpts(); renderRank(); };
+    $('ydKHome').onchange = myIn('home'); $('ydKCash').onchange = myIn('cash');
+    $('ydKXl').onclick = rankExcel;
+    const box = $('yd5'); if (!box) return;
+    const listOf = (lo) => rkList(ym, stg, gk, lo);
+    const hiOfEl = (lo) => +(box.querySelector(`.yd5-list[data-lo="${lo}"]`)?.dataset.hi) || lo + C.st;
+    /** 옮기기: id 를 (from 줄에서 빼고) to 줄의 at 자리에 넣음. to = null 이면 빼기만 */
+    const move = (id, from, to, at) => {
+      if (locked()) return;
+      if (to != null) {
+        const tl = listOf(to).filter(x => x !== id);
+        if (tl.length >= MAX5 && from !== to) return U.toast(`한 줄에 ${MAX5}개까지예요. 먼저 하나를 빼 주세요.`);
+        if (from != null && from !== to) rkPut(ym, stg, gk, from, hiOfEl(from), listOf(from).filter(x => x !== id));
+        tl.splice(Math.max(0, Math.min(at ?? tl.length, tl.length)), 0, id);
+        rkPut(ym, stg, gk, to, hiOfEl(to), tl);
+      } else if (from != null) rkPut(ym, stg, gk, from, hiOfEl(from), listOf(from).filter(x => x !== id));
+      renderRank();
+    };
+    box.onclick = (e) => {
+      const mo = e.target.closest('[data-more]'); if (mo) { const k = `${stg}|${gk}|${mo.dataset.more}`; if (rkOpen.has(k)) rkOpen.delete(k); else rkOpen.add(k); return renderRank(); }
+      const x = e.target.closest('[data-x]'); if (x) { const c = x.closest('.yd5-card'); return move(c.dataset.id, +c.dataset.lo, null); }
+      const ch = e.target.closest('.yd5-chip'); if (ch) return move(ch.dataset.id, null, +ch.dataset.lo);
+      const cd = e.target.closest('.yd5-nm'); if (cd) { const c = cd.closest('.yd5-card'); if (C.rowOf.has(c.dataset.id)) openHist(c.dataset.id); }
+    };
+    /* 끌기 (PC 마우스) */
+    const trash = $('yd5Trash');
+    const clearOver = () => box.querySelectorAll('.over, .yd5-ins').forEach(x => { x.classList.remove('over'); if (x.classList.contains('yd5-ins')) x.remove(); });
+    box.addEventListener('dragstart', (e) => {
+      const it = e.target.closest('.yd5-card, .yd5-chip'); if (!it) return;
+      rkDrag = { id: it.dataset.id, from: it.classList.contains('yd5-card') ? +it.dataset.lo : null };
+      e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', it.dataset.id); } catch (err) { /* 무시 */ }
+      it.classList.add('dragging'); if (rkDrag.from != null) trash.hidden = false;
+    });
+    box.addEventListener('dragend', (e) => { const it = e.target.closest('.dragging'); if (it) it.classList.remove('dragging'); clearOver(); trash.hidden = true; trash.classList.remove('over'); rkDrag = null; });
+    const slotAt = (ol, y) => { const cs = [...ol.querySelectorAll('.yd5-card:not(.dragging)')]; let i = cs.findIndex(c => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; }); return i < 0 ? cs.length : i; };
+    box.addEventListener('dragover', (e) => {
+      if (!rkDrag) return;
+      const ol = e.target.closest('.yd5-list'), cands = e.target.closest('.yd5-cands');
+      if (ol) {
+        e.preventDefault(); clearOver(); ol.classList.add('over');
+        const i = slotAt(ol, e.clientY), cs = [...ol.querySelectorAll('.yd5-card:not(.dragging)')], ins = document.createElement('li'); ins.className = 'yd5-ins';
+        if (cs[i]) ol.insertBefore(ins, cs[i]); else ol.insertBefore(ins, ol.querySelector('.yd5-ph') || null);
+      } else if (cands && rkDrag.from != null) { e.preventDefault(); clearOver(); cands.classList.add('over'); }
+    });
+    box.addEventListener('drop', (e) => {
+      if (!rkDrag) return; e.preventDefault();
+      const ol = e.target.closest('.yd5-list'), cands = e.target.closest('.yd5-cands'), d = rkDrag;
+      if (ol) { const to = +ol.dataset.lo; let at = slotAt(ol, e.clientY); clearOver(); move(d.id, d.from, to, at); }
+      else if (cands && d.from != null) { clearOver(); move(d.id, d.from, null); }
+    });
+    trash.ondragover = (e) => { if (rkDrag && rkDrag.from != null) { e.preventDefault(); trash.classList.add('over'); } };
+    trash.ondragleave = () => trash.classList.remove('over');
+    trash.ondrop = (e) => { e.preventDefault(); trash.classList.remove('over'); trash.hidden = true; if (rkDrag && rkDrag.from != null) move(rkDrag.id, rkDrag.from, null); };
+  }
+  /** 지역 묶음 관리 (어느 지역들 안에서 1~5위를 뽑을지) */
+  function bundleDlg() {
+    const codes = [...new Map(Object.values(cx).map(c => [c.code, `${c.sido || ''} ${c.sgg || ''}`.trim()])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'ko'));
+    let cur = opts.bundles.find(b => b.id === ui.kbid) || null;
+    const box = modal('<div id="ydKBBody"></div>');
+    const draw = () => {
+      const on = new Set(cur ? cur.codes : []);
+      box.querySelector('#ydKBBody').innerHTML = `<div class="bar"><strong>지역 묶음</strong><span class="grow"></span><button data-close>✕</button></div>
+        <p class="hint" style="margin-top:0">어느 지역들 안에서 1~5위를 뽑을지 묶어 둬요. (예: 송파 임장지 · 비교투자 후보 A) 묶음은 기기 간에 같이 맞춰져요.</p>
+        <div class="presets" style="flex-wrap:wrap">${opts.bundles.map(b => `<button data-b="${esc(b.id)}" class="${cur && cur.id === b.id ? 'on' : ''}">${esc(b.name)}</button>`).join('')}<button data-b="">＋ 새 묶음</button></div>
+        <label class="yd-field">묶음 이름 <input id="ydKBName" value="${esc(cur ? cur.name : '')}" placeholder="예: 송파 임장지"></label>
+        <div class="yd-field">지역 (1등뽑기에 단지가 있는 시군구) <span class="row" style="gap:6px"><button class="mini" data-all>모두</button><button class="mini" data-none>해제</button></span>
+          <div class="yd5-bgrid">${codes.map(([c, n]) => `<label class="row" style="gap:4px"><input type="checkbox" value="${esc(c)}" ${on.has(c) ? 'checked' : ''}> ${esc(n || c)}</label>`).join('') || '<span class="hint">1등뽑기 단지가 없어요</span>'}</div></div>
+        <div class="bar">${cur ? '<button class="danger" id="ydKBDel">이 묶음 지우기</button>' : ''}<span class="grow"></span><button data-close>닫기</button><button class="primary" id="ydKBOk">${cur ? '저장' : '만들기'}</button></div>`;
+    };
+    draw();
+    box.onclick = (e) => {
+      const b = e.target.closest('[data-b]'); if (b) { cur = opts.bundles.find(x => x.id === b.dataset.b) || null; return draw(); }
+      if (e.target.closest('[data-all]')) return box.querySelectorAll('.yd5-bgrid input').forEach(i => { i.checked = true; });
+      if (e.target.closest('[data-none]')) return box.querySelectorAll('.yd5-bgrid input').forEach(i => { i.checked = false; });
+      if (e.target.id === 'ydKBDel') { if (locked() || !confirm(`"${cur.name}" 묶음을 지울까요? (순위 기록은 그대로 남아요)`)) return; opts.bundles = opts.bundles.filter(x => x !== cur); if (ui.kbid === cur.id) ui.kbid = ''; saveOpts(); saveUi(); closeModal(); return renderRank(); }
+      if (e.target.id === 'ydKBOk') {
+        if (locked()) return;
+        const name = box.querySelector('#ydKBName').value.trim(), sel = [...box.querySelectorAll('.yd5-bgrid input:checked')].map(i => i.value);
+        if (!name) return U.toast('묶음 이름을 적어 주세요.');
+        if (!sel.length) return U.toast('지역을 하나 이상 골라 주세요.');
+        if (cur) { cur.name = name; cur.codes = sel; } else { cur = { id: 'b' + Date.now().toString(36), name, codes: sel }; opts.bundles.push(cur); }
+        ui.kbid = cur.id; saveOpts(); saveUi(); closeModal(); renderRank(); U.toast(`"${name}" 묶음 (${sel.length}곳)으로 봐요.`);
+      }
+    };
+  }
+  function rankExcel() {
+    const ym = ui.ym, out = [['달', '단계', '평형 그룹', '가격대', '순위', '단지', '전용㎡', '시군구', '동', '매매 호가(만원)', '전세 호가(만원)', '투자금(만원)', '지난 기록 대비']];
+    STG.forEach(([stg, sn]) => {
+      const pm = rkPrevYm(ym, stg);
+      const gks = [...new Set([...Object.keys(rank[ym]?.[stg] || {}), ...(stg === 's' ? Object.keys(picks[ym] || {}) : [])])];
+      gks.forEach(gk => [...rkBands(ym, stg, gk).entries()].sort((a, b) => b[0] - a[0]).forEach(([lo, hi]) => rkList(ym, stg, gk, lo).forEach((id, k) => {
+        const c = cx[id.split('#')[0]] || {}, v = valueAt(id, ''), p = pm ? rkWhere(pm, stg, gk, id) : null;
+        const chg = !pm ? '' : !p ? 'NEW' : p.lo !== lo ? `${blS(p.lo, p.lo + (hi - lo))}에서` : p.n === k + 1 ? '' : p.n > k + 1 ? `▲${p.n - k - 1}` : `▼${k + 1 - p.n}`;
+        out.push([ymShort(ym), sn, gk === '*' ? '섞음' : gk, bandLabel(lo, hi), k + 1, c.name || '', +id.split('#')[1], c.sgg || '', c.dong || '', v?.s ?? '', v?.r ?? '', v?.s != null && v?.r != null ? v.s - v.r : '', chg]);
+      })));
+    });
+    if (out.length < 2) return U.toast(`${ymLabel(ym)}에 정한 순위가 없어요.`);
+    U.download(`1등뽑기_5분위_${ymShort(ym)}_${U.stamp()}`, [{ name: `${ymShort(ym)} 5분위`, rows: out }]);
+  }
+
   /* ═════════ 단지 가격 이력 창 ═════════ */
   async function openHist(rowId) {
     const p = Kit.parseId(rowId), cid = `${p.code}|${p.key}`, c = cx[cid] || { code: p.code, key: p.key, name: p.name, dong: p.dong, jibun: p.jibun, sgg: '', sido: '', gs: [p.g] };
@@ -985,7 +1283,7 @@ const Yard = (() => {
         }
         const step = Number(box.querySelector('#ydOStep').value);
         if (!(step > 0 && step <= 20)) return U.toast('가격대 폭은 0.1~20 억 사이로 적어 주세요.');
-        opts = { groups: groups.map(g => ({ k: g.k, min: +g.min, max: +g.max })), step: Math.round(step * 100) / 100 };
+        opts = { ...opts, groups: groups.map(g => ({ k: g.k, min: +g.min, max: +g.max })), step: Math.round(step * 100) / 100 };   // 5분위 설정(투자금 폭·묶음·내 집)은 그대로
         saveOpts(); ui.step = null;
         if (!opts.groups.some(g => g.k === ui.grp)) ui.grp = opts.groups[opts.groups.length - 1].k;
         if (!opts.groups.some(g => g.k === ui.rgrp)) ui.rgrp = ui.grp;
@@ -1056,7 +1354,7 @@ const Yard = (() => {
   /* ═════════ 저장 · 1등뽑기 파일 ═════════ */
   const FKEY = 'apt.yardFile.v1', REMIND_DAYS = 14;
   function saveAll() {
-    const ok = [Store.set(KEY, cx), Store.set(SKEY, sv), Store.set(PKEY, picks), Store.set(OKEY, opts), Store.set(UKEY, ui)].every(v => v !== false);
+    const ok = [Store.set(KEY, cx), Store.set(SKEY, sv), Store.set(PKEY, picks), Store.set(RKEY, rank), Store.set(OKEY, opts), Store.set(UKEY, ui)].every(v => v !== false);
     mark(ok);
     U.toast(ok ? '1등뽑기를 저장했습니다. (입력할 때마다 자동으로도 저장됩니다)' : '브라우저 저장에 실패했습니다. [📤 1등뽑기 파일 저장]으로 파일을 받아 두세요.');
   }
@@ -1069,7 +1367,7 @@ const Yard = (() => {
     el.title = days == null ? '1등뽑기 파일을 아직 저장한 적이 없습니다. 브라우저 기록을 지우면 사라질 수 있으니 [📤 1등뽑기 파일 저장]으로 받아 두세요.' : `1등뽑기 파일을 저장한 지 ${days}일 지났습니다. [📤 1등뽑기 파일 저장]을 권장합니다.`;
   }
   function exportFile() {
-    const data = { type: 'apt-yard', v: 1, savedAt: new Date().toISOString(), cx, sv, picks, opts };
+    const data = { type: 'apt-yard', v: 1, savedAt: new Date().toISOString(), cx, sv, picks, rank, opts };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `1등뽑기_${U.stamp()}.json`;
@@ -1090,8 +1388,9 @@ const Yard = (() => {
         if (!Object.keys(cx[k].pick).length) delete cx[k].pick; if (!Object.keys(cx[k].sent).length) delete cx[k].sent; }
       for (const [k, v] of Object.entries(d.sv || {})) { const o = sv[k]; sv[k] = o ? { ...o, ...v, q: { ...(o.q || {}), ...(v.q || {}) } } : v; }
       for (const [ym, g] of Object.entries(d.picks || {})) { picks[ym] = picks[ym] || {}; for (const [gk, bands] of Object.entries(g)) picks[ym][gk] = { ...(picks[ym][gk] || {}), ...bands }; }
+      for (const [ym, m] of Object.entries(d.rank || {})) { rank[ym] = rank[ym] || {}; for (const [stg, gs] of Object.entries(m || {})) { if (typeof gs !== 'object') { rank[ym][stg] = gs; continue; } rank[ym][stg] = rank[ym][stg] || {}; for (const [gk, bands] of Object.entries(gs)) rank[ym][stg][gk] = { ...(rank[ym][stg][gk] || {}), ...bands }; } }
     } else {
-      cx = d.cx || {}; sv = d.sv || {}; picks = d.picks || {};
+      cx = d.cx || {}; sv = d.sv || {}; picks = d.picks || {}; rank = d.rank || {};
       if (d.opts && Array.isArray(d.opts.groups) && d.opts.groups.length) opts = d.opts;
     }
     saveAll(); loadState(); checked.clear(); show(); foundBox();

@@ -8,6 +8,7 @@
    · 1등뽑기: 평형 그룹(59·74·84…)을 고르면 가격대 칸(설정 폭)별로 단지가 나뉨
        - 칸마다 🥇 1등 지정·해제 (이번 달), ✔ 픽 켜고 끄기
        - 단지를 누르면 오늘 조사로 매매·전세·매물 수 적기 (PC 와 똑같이 '오늘 날짜 조사'에 들어감)
+       - (2026.12) [🏅 5분위 보기]: PC [1등뽑기 › ④ 5분위]에서 정한 ① 매매 · ② 투자 · ③ 최종 1~5위를 보기만 함
    · 랜드마크: 등급(S·A·B)별 목록, 이번 달 매매·전세 호가 적기
    · 단지 추가·빼기, 평형 그룹·등급 바꾸기 같은 정리 작업은 PC 화면에서 (아래 [PC 화면에서 열기])
    금액은 모두 만원으로 저장하고 화면에는 억으로 보여 줌. 휴대폰 화면 상태: apt.m.rec (이 기기)
@@ -17,7 +18,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const toast = (t) => U.toast(t);
   const UK = 'apt.m.rec';
-  const YK = 'apt.yard.v1', YSK = 'apt.yardSurveys.v1', YPK = 'apt.yardPicks.v1', YOK = 'apt.yardOpts.v1';
+  const YK = 'apt.yard.v1', YSK = 'apt.yardSurveys.v1', YPK = 'apt.yardPicks.v1', YOK = 'apt.yardOpts.v1', YRK = 'apt.yardRank.v1';
   const LK = 'apt.land.v1', LMK = 'apt.landMonths.v1';
   const DEF_GROUPS = [{ k: '59', min: 55, max: 65 }, { k: '74', min: 66, max: 79 }, { k: '84', min: 80, max: 89 }];
   const PAGE = 30;
@@ -34,7 +35,7 @@
   const diff = (v) => (v == null ? '-' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(+(v / 10000).toFixed(2))}억`);
   const dcls = (v) => (v > 0 ? 'up' : v < 0 ? 'dn' : '');
   const nvUrl = (nv) => (nv ? `https://new.land.naver.com/complexes/${encodeURIComponent(nv)}` : '');
-  const loadUi = () => { ui = Object.assign({ tab: 'trk', ym: 0, folder: '', empty: 0, grp: '84', lgr: '' }, Store.get(UK, null) || {}); };
+  const loadUi = () => { ui = Object.assign({ tab: 'trk', ym: 0, folder: '', empty: 0, grp: '84', lgr: '', ymode: 'pick', kstg: 's' }, Store.get(UK, null) || {}); };
   const saveUi = () => Store.set(UK, ui);
   const warnUnit = (v) => { if (v != null && v > 0 && v < 1000) toast('억 단위로 적었는지 확인하세요. (예: 6억 3천 → 6.3)'); };
 
@@ -173,8 +174,40 @@
     }
     return out;
   }
+  /* ── 5분위 보기 (2026.12 · 보기 전용 — 순위 정하기는 PC [1등뽑기 › ④ 5분위]) ──
+     ① 매매 1위 = 🥇 1등(apt.yardPicks.v1), 2~5위와 ② 투자 · ③ 최종 = apt.yardRank.v1 */
+  const STG5 = [['s', '① 매매'], ['i', '② 투자'], ['f', '③ 최종']];
+  const modeSeg = () => `<div class="seg" style="margin:0 0 10px">${[['pick', '🥇 1등 고르기'], ['rank', '🏅 5분위 보기']].map(([k, t]) => `<button data-ymode="${k}" class="${(ui.ymode || 'pick') === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  function drawRank(box, D) {
+    const rank = Store.get(YRK, {}) || {}, stg = STG5.some(([k]) => k === ui.kstg) ? ui.kstg : 's', gk = stg === 'f' ? '*' : ui.grp;
+    const bandsOf = (ym) => { const m = new Map();
+      Object.entries((rank[ym] && rank[ym][stg] && rank[ym][stg][gk]) || {}).forEach(([lo, b]) => { if (b && (b.ids || []).length) m.set(+lo, b.hi); });
+      if (stg === 's') Object.entries((D.picks[ym] || {})[gk] || {}).forEach(([lo, p]) => { if (p && p.id && !m.has(+lo)) m.set(+lo, p.hi); });
+      return m; };
+    const listOf = (ym, lo) => { const rest = ((((rank[ym] || {})[stg] || {})[gk] || {})[lo] || {}).ids || [];
+      if (stg !== 's') return rest.slice(0, 5); const f = (((D.picks[ym] || {})[gk] || {})[lo] || {}).id; return [f, ...rest.filter(x => x !== f)].filter(Boolean).slice(0, 5); };
+    const months = [...new Set([...Object.keys(rank), ...(stg === 's' ? Object.keys(D.picks) : [])].map(Number))].filter(m => m <= thisYm() && bandsOf(m).size).sort((a, b) => b - a);
+    const ym = months[0] || thisYm(), bands = [...bandsOf(ym).entries()].sort((a, b) => b[0] - a[0]);
+    const list = svAsc(D.sv), val = (id) => valueAt(list, id, list.length - 1) || {};
+    const bl = (lo, hi) => (hi - lo === 10000 ? `${lo / 10000}억대` : `${+(lo / 10000).toFixed(2)}~${+(hi / 10000).toFixed(2)}억`);
+    box.innerHTML = modeSeg() + `
+      <div class="m-chips rc-chips">${STG5.map(([k, t]) => `<button class="m-chip${k === stg ? ' on' : ''}" data-kstg="${k}">${t}</button>`).join('')}</div>
+      ${stg === 'f' ? '' : `<div class="m-chips rc-chips">${D.groups.map(g => `<button class="m-chip${g.k === ui.grp ? ' on' : ''}" data-grp="${esc(g.k)}">${esc(g.k)}㎡</button>`).join('')}</div>`}
+      <p class="m-note rc-tip">${bands.length ? `${ymLL(ym)} 순위 · ${stg === 's' ? '매매 호가' : '투자금(매매 − 전세)'} 가격대` : ''} · 순위 정하기는 PC [1등뽑기 › ④ 5분위]</p>
+      ${bands.map(([lo, hi]) => `<section class="yd-band"><div class="yd-bh"><b>${bl(lo, hi)}</b><span></span><small>${listOf(ym, lo).length}/5</small></div>${listOf(ym, lo).map((id, k) => {
+        const c = D.cx[id.split('#')[0]] || {}, v = val(id), inv = v.s != null && v.r != null ? v.s - v.r : null;
+        return `<div class="yd-r${k === 0 ? ' first' : ''}"><span class="yd-tk on" style="pointer-events:none;display:flex;align-items:center;justify-content:center;font-weight:700;padding:0">${k + 1}</span><span class="yd-main"><b>${esc(c.name || '(지운 단지)')}</b> <small>${id.split('#')[1]}㎡</small><span class="m-sub">${esc(c.dong || c.sgg || '')}</span></span>
+          <span class="yd-pr"><b>${eok(stg === 's' ? v.s : inv)}</b><small>${stg === 's' ? (v.r != null ? `전 ${eok(v.r)}` : '') : `매 ${eok(v.s)} · 전 ${eok(v.r)}`}</small></span></div>`; }).join('')}</section>`).join('')}
+      ${!bands.length ? `<p class="m-empty">아직 정한 ${STG5.find(x => x[0] === stg)[1]} 순위가 없어요.<br>PC [1등뽑기 › ④ 5분위]에서 정하면 동기화돼서 여기에 나와요.</p>` : ''}`;
+    box.onclick = (e) => {
+      const t = e.target, m = t.closest('[data-ymode]'); if (m) { ui.ymode = m.dataset.ymode; saveUi(); return draw(); }
+      const k = t.closest('[data-kstg]'); if (k) { ui.kstg = k.dataset.kstg; saveUi(); return draw(); }
+      const g = t.closest('[data-grp]'); if (g) { ui.grp = g.dataset.grp; saveUi(); return draw(); }
+    };
+  }
   function drawYard(box) {
     const D = yd(), ym = thisYm();
+    if (ui.ymode === 'rank' && Object.keys(D.cx).length) { if (!D.groups.some(g => g.k === ui.grp)) ui.grp = D.groups[D.groups.length - 1].k; return drawRank(box, D); }
     if (!Object.keys(D.cx).length) {
       box.innerHTML = `<div class="m-card m-soon"><b>1등뽑기 단지가 없어요</b><p class="m-note">단지 추가와 평형 그룹 설정은 PC [1등뽑기] 탭에서 해 주세요. 추가한 단지는 동기화되면 여기에 나와요.</p><button class="m-btn" data-pc="yard">${I.pc} PC 화면에서 열기</button></div>`;
       return;
@@ -195,7 +228,7 @@
         <span class="yd-pr"><b>${eok(r.s)}</b><small>${r.r != null ? `전 ${eok(r.r)}` : ''}${chg ? ` <i class="${dcls(chg)}">${diff(chg)}</i>` : ''}</small></span>
         ${r.s != null ? `<button class="yd-1${first ? ' on' : ''}" data-first aria-label="이 가격대 1등으로">🥇</button>` : ''}</div>`;
     };
-    box.innerHTML = `
+    box.innerHTML = modeSeg() + `
       <div class="m-chips rc-chips">${D.groups.map(g => `<button class="m-chip${g.k === ui.grp ? ' on' : ''}" data-grp="${esc(g.k)}">${esc(g.k)}㎡</button>`).join('')}</div>
       <p class="m-note rc-tip">${ymL(ym)} 1등을 칸마다 🥇 로 골라요 · ○ 를 누르면 후보(픽) · 단지 이름을 누르면 오늘 호가 적기<br>최근 조사 ${lastSv ? esc(lastSv.date) : '없음'} · 가격대 폭 ${D.step}억</p>
       ${los.map(k => { const p = pk[k], pn = p ? (D.cx[p.id.split('#')[0]] || {}).name || p.name || '' : '';
@@ -204,6 +237,7 @@
       ${!rows.length ? `<p class="m-empty">${esc(ui.grp)}㎡ 그룹에 단지가 없어요.</p>` : ''}`;
     box.onclick = (e) => {
       const t = e.target, gb = t.closest('[data-grp]');
+      const ymd = t.closest('[data-ymode]'); if (ymd) { ui.ymode = ymd.dataset.ymode; saveUi(); return draw(); }
       if (gb) { ui.grp = gb.dataset.grp; saveUi(); return draw(); }
       const rEl = t.closest('.yd-r'); if (!rEl) return;
       const r = rows.find(x => x.id === rEl.dataset.id); if (!r) return;
