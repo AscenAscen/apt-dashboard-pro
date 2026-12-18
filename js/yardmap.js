@@ -89,7 +89,7 @@ const YardMap = (() => {
   /** 코드가 pre 로 시작하는 지역이 모두 인구 자료에 있을 때만 합계 (모자라면 null → 처음 넣어 둔 값 사용) */
   function popSum(pre) {
     if (!pre || !popData || !popData.byCode) return null;
-    const rs = regsAll.filter(r => String(r[0]).startsWith(pre));
+    const rs = regsAll.filter(r => (typeof RegFix !== 'undefined' && RegFix.sido2 ? RegFix.sido2(r[0]) : String(r[0]).slice(0, 2)) === pre);   // 2026.12 광주 새 코드(12xxx)도
     if (!rs.length || !rs.every(r => popData.byCode[r[0]] && popData.byCode[r[0]].pop)) return null;
     return Math.round(rs.reduce((s, r) => s + popData.byCode[r[0]].pop, 0) / 10000);
   }

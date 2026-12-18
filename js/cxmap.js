@@ -340,10 +340,11 @@ const CxMap = (() => {
         if (s !== kakao.maps.services.Status.OK) return res(null);
         const b = rs.find(x => x.region_type === 'B') || rs[0]; if (!b) return res(null);
         let code = String(b.code || '').slice(0, 5);
+        if (!regs.has(code) && typeof RegFix !== 'undefined' && regs.has(RegFix.newCode(code))) code = RegFix.newCode(code);   // 2026.12 예전 광주·전남 코드 → 새 코드
         if (!regs.has(code)) {                                  // 코드가 다르면 이름으로 (예: 시도 이름이 바뀐 곳)
           const n2 = String(b.region_2depth_name || '').replace(/\s/g, '');
           const hit = regList.filter(r => r[2].replace(/\s/g, '') === n2 || r[2].replace(/\s/g, '').endsWith(n2));
-          code = hit.length === 1 ? hit[0][0] : (hit.find(r => String(b.region_1depth_name || '').slice(0, 2) === r[1].slice(0, 2)) || [])[0] || null;
+          code = hit.length === 1 ? hit[0][0] : (hit.find(r => (typeof RegFix !== 'undefined' ? RegFix.sameSido(b.region_1depth_name, r[1], r[2]) : String(b.region_1depth_name || '').slice(0, 2) === r[1].slice(0, 2))) || [])[0] || null;
         }
         res(code ? { code, dong: b.region_3depth_name || '' } : null);
       });

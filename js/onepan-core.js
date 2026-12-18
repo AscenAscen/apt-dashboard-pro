@@ -367,6 +367,7 @@ const OnePanCore = (() => {
      (광주 5개 구 = 12210~12330, 전남 시·군 = 12110~12190 · 12710~12870). 앞 두 자리만 보면 광주가 "기타"로 빠져서,
      12xxx 는 뒤 세 자리로 광주(예전 29)·전남(예전 46)을 나눠 예전 시·도 칸에 넣음 */
   const sidoCode = (code) => {
+    if (typeof RegFix !== 'undefined' && RegFix.sido2) return RegFix.sido2(code);
     const c = String(code || ''), k = c.slice(0, 2);
     if (k === '12') { const n = +c.slice(2, 5); return n >= 200 && n < 400 ? '29' : '46'; }
     return k;

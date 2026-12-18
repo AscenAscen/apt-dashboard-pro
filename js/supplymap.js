@@ -96,7 +96,7 @@ const SupplyMap = (() => {
         sido = sido || p[0];
         if (!sgg) { if (/시$/.test(p[1] || '') && /구$/.test(p[2] || '')) { sgg = `${p[1]} ${p[2]}`; dong = dong || p[3] || ''; } else { sgg = p[1] || ''; dong = dong || p[2] || ''; } }
       }
-      sido = sidoShort(sido);
+      sido = (typeof RegFix !== 'undefined' && RegFix.sidoName(sido, sgg)) || sidoShort(sido);   // 2026.12 전남광주통합특별시 → 광주/전남
       const ym = toYm(g('ym'));
       out.push({ id: `${sido}|${nosp(addr)}|${nosp(name)}`, sido, sgg, dong, type: clean(g('type')) || '아파트', name, addr: addr || `${sido} ${sgg} ${dong}`, ym, hh: Math.round(num(g('hh'))), price: Math.round(num(g('price'))), builder: clean(g('builder')).replace(/^없음$/, '') });
     }

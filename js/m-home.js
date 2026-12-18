@@ -345,7 +345,8 @@
      · 실거래는 보이는 줄만 읽고 6시간 동안 이 기기에 기억(apt.m.landTr) → 휴대폰이 느려지지 않게 */
   const LTKEY = 'apt.m.landTr', LT_TTL = 6 * 3600e3;
   const LREG = [['all', '전체'], ['seoul', '서울'], ['gg', '경기'], ['ic', '인천'], ['metro', '광역시'], ['etc', '기타']];
-  const regOfCode = (c) => { const p = String(c || '').slice(0, 2); return p === '11' ? 'seoul' : p === '41' ? 'gg' : p === '28' ? 'ic' : ['26', '27', '29', '30', '31'].includes(p) ? 'metro' : 'etc'; };
+  const regOfCode = (c) => { const p = typeof RegFix !== 'undefined' && RegFix.sido2 ? RegFix.sido2(c) : String(c || '').slice(0, 2);   // 2026.12 광주 새 코드(12xxx)도 광역시로
+    return p === '11' ? 'seoul' : p === '41' ? 'gg' : p === '28' ? 'ic' : ['26', '27', '29', '30', '31'].includes(p) ? 'metro' : 'etc'; };
   let hLand = [], landN = 6, lBusy = false; const lTried = new Set(), lNone = new Set();      // lNone: 거래가 없던 단지 (인터넷이 끊겨 비었을 수도 있어 저장하지 않고, 앱을 다시 열면 또 읽음)
   async function landLoad(list) {
     if (lBusy || !list.length) return; lBusy = true; draw();

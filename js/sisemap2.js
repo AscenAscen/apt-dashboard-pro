@@ -549,8 +549,9 @@ const SiseMap2 = (() => {
           const b = rs.find(x => x.region_type === 'B') || rs[0];
           if (b) {
             code = String(b.code || '').slice(0, 5);
+            if (!nvIdx[code] && typeof RegFix !== 'undefined' && nvIdx[RegFix.newCode(code)]) code = RegFix.newCode(code);   // 2026.12 예전 광주·전남 코드 → 새 코드
             if (!nvIdx[code]) {                              // 코드가 다르면 (예: 새로 바뀐 구) 이름으로 맞춤
-              const want = (String(b.region_1depth_name || '').slice(0, 2) + ' ' + String(b.region_2depth_name || '')).replace(/\s+/g, '');
+              const want = (((typeof RegFix !== 'undefined' && RegFix.sidoName(b.region_1depth_name, b.region_2depth_name)) || String(b.region_1depth_name || '').slice(0, 2)) + ' ' + String(b.region_2depth_name || '')).replace(/\s+/g, '');
               const hit = Object.entries(nvIdx).find(([, v]) => { const l = String(v.label || ''); return (l.slice(0, 2) + ' ' + l.replace(/^\S+\s/, '')).replace(/\s+/g, '') === want; });
               code = hit ? hit[0] : null;
             }

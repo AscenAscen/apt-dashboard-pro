@@ -118,5 +118,26 @@ const RegFix = (() => {
     if (changed) setTimeout(() => U.toast(`행정구역 개편(광주·전남·인천·화성)으로 바뀐 지역 코드를 내 기록 ${changed}곳에 반영했습니다.`), 1500);
     return { changed, pending };
   }
-  return { run, _walk: walk, _resolve: resolve };
+  /* ── 2026.12 시·도 나누기 도우미 (여러 탭이 같이 씀) ──
+     광주·전남이 합쳐져 지역코드 앞자리가 둘 다 12 가 됨 → 앞 두 자리만 보면 광주가 "기타"·중소도시로 빠짐.
+     · sido2(코드)  : 예전 시·도 두 자리로 (12200~12399 → '29' 광주, 나머지 12xxx → '46' 전남, 그 밖은 그대로)
+     · newCode(코드): 예전 광주·전남·인천 동구 코드 → 새 코드 (모르면 null)
+     · sidoName(시도 이름, 시군구): "전남광주통합특별시"처럼 합쳐진 이름이면 구 이름으로 '광주'/'전남', 아니면 null
+     · sameSido(이름 A, 이름 B, 시군구): 두 시·도 이름이 같은 곳인지 (합쳐진 이름도 맞춰 봄) */
+  const GJ_GU = ['동구', '서구', '남구', '북구', '광산구'];
+  function sido2(code) {
+    const c = String(code || ''), k = c.slice(0, 2);
+    if (k === '12') { const n = +c.slice(2, 5); return n >= 200 && n < 400 ? '29' : '46'; }
+    return k;
+  }
+  const newCode = (code) => ONE[String(code || '').slice(0, 5)] || null;
+  function sidoName(name, sgg) {
+    const t = String(name || '').replace(/\s/g, '');
+    if (!/^(전남광주|광주전남)/.test(t)) return null;
+    const g = String(sgg || '').trim().split(/\s+/)[0];
+    return GJ_GU.includes(g) ? '광주' : '전남';
+  }
+  const short2 = (name, sgg) => { const t = String(name || '').replace(/\s/g, ''); const m = t.match(/^(충청|전라|경상)(남|북)/); return sidoName(t, sgg) || (m ? m[1][0] + m[2] : t.slice(0, 2)); };
+  const sameSido = (a, b, sgg) => short2(a, sgg) === short2(b, sgg);
+  return { run, _walk: walk, _resolve: resolve, sido2, newCode, sidoName, sameSido, short2 };
 })();

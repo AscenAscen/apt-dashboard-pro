@@ -458,7 +458,7 @@ const Cmp2 = (() => {
     const city = String(c.sgg || '').split(/\s+/)[0], sido2 = String(c.sido || '').slice(0, 2), now = new Date(), a = now.getFullYear() * 12 + now.getMonth(), b = a + 12;
     let hh = 0, n = 0;
     for (const r of rows) {
-      if (!r.ym || !r.hh || !String(r.sgg || '').startsWith(city) || (r.sido && sido2 && !String(r.sido).startsWith(sido2))) continue;
+      if (!r.ym || !r.hh || !String(r.sgg || '').startsWith(city) || (r.sido && sido2 && !String(r.sido).startsWith(sido2) && !(typeof RegFix !== 'undefined' && RegFix.sameSido(r.sido, c.sido, r.sgg)))) continue;
       const [y, m] = String(r.ym).split('-').map(Number), t = y * 12 + (m || 1) - 1;
       if (t < a || t > b) continue;
       hh += +r.hh; n++;
