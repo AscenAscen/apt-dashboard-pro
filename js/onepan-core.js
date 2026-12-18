@@ -170,7 +170,7 @@ const OnePanCore = (() => {
   const binOf = (a) => { a = +a; return a >= 58 && a < 61 ? 59 : a >= 72 && a < 77 ? 74 : a >= 83 && a < 86 ? 84 : Math.floor(a); };
   const eok = (man) => (man == null ? '' : (man / 10000).toFixed(man >= 100000 ? 1 : 2).replace(/\.0+$|(\.\d*?)0+$/, '$1') + '억');
   const KIND = { A04: '재건축', B01: '분양권' };
-  const nvLink = (n) => `https://fin.land.naver.com/complexes/${n}`;
+  const nvLink = (n, g, t) => (typeof NvUrl !== 'undefined' ? NvUrl.url(n, { t: t || 's' }) : `https://fin.land.naver.com/complexes/${n}`);   // 2026.12 매매만 · 낮은 가격순 (평형은 NvChip 이 붙임)
 
   /** 네이버 단지 정보 → 평형 목록 { g: { exc, sup, hh, types } } (g = 전용㎡ 내림) */
   function pyeongsOf(it) {

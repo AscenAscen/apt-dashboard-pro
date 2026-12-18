@@ -614,7 +614,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
         <div class="oppnlx"><span class="hint" id="opPnlT" style="margin:0"></span><span class="grow"></span><button type="button" id="opPnlX">닫기</button></div>
       </div>
       <div class="opchips" id="opChips"><span class="fcs" id="opFcs"></span><span class="opst"><span id="opState"></span> · <span id="opUpd"></span></span></div>
-      <p class="opnote" id="opNote" hidden>가로는 서울 → 경기 → 인천 → 광역시 → 중소도시 순으로 지역, 세로는 <b>네이버 매매 호가</b>(또는 <b>투자금</b>) 억대 칸이에요. 맨 위 <b>권역</b> 칩으로 보고 싶은 권역만 고를 수 있어요(여러 개 가능). 호가는 올린 <b>달별로 기록</b>돼서 <b>기록·비교 ▾ → 🗓 기준 달</b>로 지난 판을 볼 수 있어요. 호가가 없는 카드는 맨 아래 <b>가격 없음</b> 줄에 모여요. 카드를 누르면 평형 넣기/빼기·네이버 페이지·빼기를 할 수 있어요.
+      <p class="opnote" id="opNote" hidden>가로는 서울 → 경기 → 인천 → 광역시 → 중소도시 순으로 지역, 세로는 <b>네이버 매매 호가</b>(또는 <b>투자금</b>) 억대 칸이에요. 맨 위 <b>권역</b> 칩으로 보고 싶은 권역만 고를 수 있어요(여러 개 가능). 호가는 올린 <b>달별로 기록</b>돼서 <b>기록·비교 ▾ → 🗓 기준 달</b>로 지난 판을 볼 수 있어요. 호가가 없는 카드는 맨 아래 <b>가격 없음</b> 줄에 모여요. 카드를 누르면 <b>[네이버 매매 ↗] [전세 ↗] [⋯ 메뉴]</b> 칩이 떠요. 평형 넣기/빼기·그래프·빼기는 <b>⋯ 메뉴</b>(또는 Shift + 클릭)에서 해요.
       <br><span class="col-only">호가 넣기: <b>가져오기 ▾</b> → 🔌 수집 도우미(크롬 확장)가 있으면 수집 결과가 저절로 들어오고, 없으면 <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 <a href="#atlas-collector">아틀라스 수집 버튼</a> <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. </span><span class="col-no">호가 보기: <b>필터 ▾ → 📈 시세트래킹 단지로 보기</b>를 켜면 시세트래킹에 직접 적은 호가로 한판을 정리해 볼 수 있어요. </span>이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요. <button type="button" id="opNoteX" class="ghost">닫기</button></p>
       <div class="opwrap" id="opWrap"></div>
       <section class="oppanel" id="opFavP"></section>
@@ -730,7 +730,10 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
       const ts = e.target.closest('th[data-ts]');
       if (ts && !ts.classList.contains('ns')) { const k = ts.dataset.ts, o = S.opts.tsort || { k: 'v', d: -1 }; S.opts.tsort = { k, d: o.k === k ? -o.d : (['nm', 'reg', 'at'].includes(k) ? 1 : -1) }; saveOpts(); render(); return; }
       if (e.target.closest('[data-act="tblx"]')) { tblXls(); return; }
-      const c = e.target.closest('.opcard, .optr'); if (!c) return; if (S.opts.trk) trkMenu(c.dataset.n, +c.dataset.g); else cardMenu(c.dataset.n, +c.dataset.g); };
+      const c = e.target.closest('.opcard, .optr'); if (!c) return;
+      const n = c.dataset.n, g = +c.dataset.g, menu = () => (S.opts.trk ? trkMenu(n, g) : cardMenu(n, g));
+      if (e.shiftKey || typeof NvChip === 'undefined') return menu();                  // Shift + 클릭 = 바로 메뉴
+      chipFor(c, n, g, menu); };
     F.wire();
     syncFilters();
   }
@@ -1323,6 +1326,20 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
     document.getElementById('opTGo').onclick = () => { m.hidden = true; const b = document.querySelector('#tabs button[data-tab="tracking"]'); if (b) b.click(); };
   }
   /** 카드를 눌렀을 때 */
+  /** 2026.12 링크 칩: 카드를 누르면 [네이버 매매 ↗] [전세 ↗] [⋯ 메뉴] 칩이 먼저 뜸 (한판 앱 방식) */
+  function nvOfCard(n) {
+    if (String(n).startsWith('trk:')) {
+      const t = typeof Tracking !== 'undefined' ? Tracking.all().find(x => 'trk:' + x.id === n) : null; if (!t) return null;
+      const reg = S.regMap.get(t.code) || [];
+      return { nv: t.nv || (typeof Finder !== 'undefined' && Finder.nvNo(t.code, t.key)) || null, code: t.code, name: t.name, sgg: reg[2], dong: t.dong };
+    }
+    const it = S.items[n]; if (!it) return null;
+    return { nv: it.n, code: it.code, name: it.nm, sgg: (S.regMap.get(it.code) || [])[2], dong: it.dn };
+  }
+  function chipFor(el, n, g, menu) {
+    const x = nvOfCard(n); if (!x) return menu();
+    NvChip.show(el, Object.assign({ id: n + '#' + g, g, ignore: '#tab-onepan .opcard, #tab-onepan .optr', onMenu: menu }, x));
+  }
   function cardMenu(n, g) {
     const it = S.items[n]; if (!it) return;
     const m = modal(), q = (it.q || {})[g] || {}, H = hist(it, g), hy = ymsOf(H).slice(0, 6);
@@ -1334,7 +1351,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
       <button id="opMGr" class="primary">📈 호가 그래프</button>
       <button id="opMFav">${G.isFav(n, g) ? '➖ 관심 그래프에서 빼기' : '➕ 관심 그래프에 담기'}</button>
       <button id="opMPs">평형 넣기/빼기</button>
-      <button id="opMNv">네이버 단지 페이지 열기</button>
+      <button id="opMNv">네이버 매물 열기 (매매 · 낮은 가격순)</button>
       <button id="opMDelG">이 평형(${g}㎡)만 빼기</button>
       <button id="opMDel">단지 통째로 빼기</button></div>`;
     m.hidden = false;
@@ -1342,7 +1359,8 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
     document.getElementById('opMGr').onclick = () => G.cardDlg(n, g);
     noteBind(m, n);
     document.getElementById('opMFav').onclick = () => { m.hidden = true; G.toggleFav(n, g); };
-    document.getElementById('opMNv').onclick = () => { window.open(nvLink(it.n), '_blank', 'noopener'); };
+    let nvPt = ''; NvUrl.pt(it.n, it.code, g).then(pt => { nvPt = pt; });                       // 평형 번호 (보통 바로 찾음)
+    document.getElementById('opMNv').onclick = () => { window.open(NvUrl.url(it.n, { t: 's', pt: nvPt }), '_blank', 'noopener'); };
     document.getElementById('opMDelG').onclick = () => {
       it.sel = (it.sel || []).filter(x => x !== g);
       if (!it.sel.length) delete S.items[n];

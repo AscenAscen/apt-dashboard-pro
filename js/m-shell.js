@@ -120,7 +120,9 @@ const M = (() => {
     nav.querySelectorAll('button').forEach(b => b.classList.toggle('on', !!cur && b.dataset.go === cur));
     if (cur && cur !== 'more' && !nav.querySelector('.on')) { const mb = nav.querySelector('[data-go="more"]'); if (mb) mb.classList.add('on'); }
   }
-  function go(id) { if (location.hash !== '#/' + id) location.hash = '#/' + id; else show(id); }
+  /** 화면 바꾸기 — 2026.12 뒤로 가기 정리: 화면을 바꿔도 방문 기록을 쌓지 않음 (주소만 바꿈)
+      → 휴대폰 [뒤로]는 ① 열린 창 닫기 ② 홈으로 ③ "한 번 더 누르면 나가요" 순서로만 동작 */
+  function go(id) { try { history.replaceState(history.state, '', '#/' + id); } catch (e) { location.hash = '#/' + id; return; } show(id); }
   function show(id, keepScroll) {
     const s = SCREENS.find(x => x.id === id) || SCREENS[0];
     const v = $('#mView'), top = keepScroll ? v.scrollTop : 0;
@@ -133,7 +135,7 @@ const M = (() => {
     v.scrollTop = top;
     markNav();
   }
-  const route = () => { const m = location.hash.match(/^#\/(\w+)/); show(m ? m[1] : 'home'); };
+  const route = () => { const m = location.hash.match(/^#\/(\w+)/), id = m ? m[1] : 'home'; if (cur && id === cur) return; show(id); };   // 같은 화면이면 다시 그리지 않음 (뒤로 가기로 창을 닫을 때)
   /** 다른 곳에서 기록이 바뀌었을 때 지금 화면을 다시 그림 (입력 중이거나 창이 열려 있으면 미룸) */
   function refresh() { if (!cur || typing() || stack.length) return; const s = screens[cur]; if (s && s.refresh) { try { s.refresh(); } catch (e) { console.error(e); } return; } show(cur, true); }      // 지도처럼 다시 만들기 무거운 화면은 제 refresh 로 내용만 바꿈
   function toPc(tab, stay) {
@@ -161,17 +163,37 @@ const M = (() => {
     const body = el.querySelector('.m-sheet-body'); body.innerHTML = html;
     el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-x]')) close(); });
     if (opt.replace && stack.length) { const old = stack.pop(); old.el.remove(); }        // 같은 자리 바꾸기 (뒤로 가기 한 번으로 닫힘)
-    else history.pushState({ mSheet: stack.length + 1 }, '');
+    else { if (!stack.length && unarmed()) arm(); history.pushState({ mSheet: stack.length + 1 }, ''); }
     document.body.appendChild(el);
     const rec = { el, body, onClose: opt.onClose };
     stack.push(rec);
     return body;
   }
   function close() { if (stack.length) history.back(); }
-  function onPop() {
-    const rec = stack.pop(); if (!rec) return;
-    rec.el.remove();
-    if (rec.onClose) { try { rec.onClose(); } catch (e) { console.error(e); } }
+  /* ── 휴대폰 [뒤로] (2026.12 · 한판 앱 방식) ──
+     방문 기록: [바탕(mBase)] [지킴이(mTop)] [창1(mSheet:1)] [창2] …
+     · 창이 열려 있으면 → 창 닫기
+     · 지킴이에서 [뒤로] → 바탕에 닿음 → 홈이 아니면 홈으로 / 홈이면 "한 번 더 누르면 나가요" (2초 안에 또 누르면 나감) */
+  let exitArmed = false;
+  const unarmed = () => !!(history.state && history.state.mBase);
+  function arm() { try { history.pushState({ mTop: 1 }, '', '#/' + (cur || 'home')); } catch (e) { /* 무시 */ } }
+  function fixHash() { if (cur && location.hash !== '#/' + cur) { try { history.replaceState(history.state, '', '#/' + cur); } catch (e) { /* 무시 */ } } }
+  function onPop(e) {
+    const st = (e && e.state) || {}, depth = st.mSheet || 0;
+    if (stack.length > depth) {                                 // 열린 창 닫기
+      while (stack.length > depth) {
+        const rec = stack.pop(); rec.el.remove();
+        if (rec.onClose) { try { rec.onClose(); } catch (err) { console.error(err); } }
+      }
+      fixHash(); return;
+    }
+    if (st.mSheet || st.mTop || st.mlcap) return;              // 창 사이 이동 · 지도 라벨 옮기기 등은 그대로
+    if (typeof NvChip !== 'undefined' && NvChip.isOn()) { NvChip.off(); arm(); return; }
+    if (cur && cur !== 'home') { arm(); show('home'); fixHash(); return; }
+    if (!exitArmed) {                                           // 지금은 바탕에 있음 → 2초 안에 또 누르면 휴대폰이 앱을 닫음
+      exitArmed = true; toast('뒤로 한 번 더 누르면 나가요');
+      setTimeout(() => { exitArmed = false; if (unarmed()) arm(); }, 2000);
+    }
   }
 
   /* ── 단지 검색 ── */
@@ -251,6 +273,8 @@ const M = (() => {
       const tr = g ? await Data.complexTrades(x.code, x.key, g, y - 10, y) : { sale: [], rent: [] };
       if (tok !== st.tok || !body.isConnected) return;
       const s = Data.stats(tr.sale, tr.rent, true);
+      st.pt = NvUrl.types(Finder.naver(x.code, x.key), g);         // 네이버 평형 번호 (이 평형이 골라진 채로 열림)
+      if (!st.pt && info.nv) NvUrl.pt(info.nv, x.code, g).then(pt => { if (!pt || tok !== st.tok) return; st.pt = pt; body.querySelectorAll('a[data-nvt]').forEach(a => { a.href = NvUrl.url(info.nv, { t: a.dataset.nvt, pt }); }); });
       const id = `${x.code}|${x.key}#${g}`, it = Tracking.all().find(i => i.id === id);
       const q = it && it.quotes ? (it.quotes[ym] || {}) : {};
       const prevYm = it ? Object.keys(it.quotes || {}).map(Number).filter(m => m < ym).sort((a, b) => b - a)[0] : null;
@@ -281,7 +305,8 @@ const M = (() => {
           : `<p class="m-sub" style="margin:0">시세트래킹에 담으면 이 평형의 호가를 여기서 바로 적을 수 있어요.</p>`}
         <div class="cx-acts">
           ${it ? `<span class="m-btn" style="cursor:default;color:var(--ok)">✓ 트래킹에 있어요</span>` : `<button class="m-btn pri" data-add>트래킹 담기</button>`}
-          <a class="m-btn" href="${esc(U.landLink(x.sgg, x.dong, name, info.nv))}" target="_blank" rel="noopener">네이버 부동산 ${I.ext}</a>
+          ${info.nv ? `<a class="m-btn" data-nvt="s" href="${esc(NvUrl.url(info.nv, { t: 's', pt: st.pt }))}" target="_blank" rel="noopener">네이버 매매 ${I.ext}</a><a class="m-btn" data-nvt="r" href="${esc(NvUrl.url(info.nv, { t: 'r', pt: st.pt }))}" target="_blank" rel="noopener">전세 ${I.ext}</a>`
+            : `<a class="m-btn" href="${esc(U.landLink(x.sgg, x.dong, name, info.nv))}" target="_blank" rel="noopener">네이버 부동산 ${I.ext}</a>`}
         </div></div>`;
     }
     body.addEventListener('click', async (e) => {
@@ -445,7 +470,9 @@ const M = (() => {
     try { if (typeof AutoSync !== 'undefined') AutoSync.init(); } catch (e) { console.error('자동 동기화 시작 실패', e); }
     window.addEventListener('hashchange', route);
     window.addEventListener('popstate', onPop);
+    try { history.replaceState({ mBase: 1 }, '', location.href); } catch (e) { /* 무시 */ }
     route();
+    arm();                                                       // 뒤로 가기 지킴이 (바로 나가지 않게)
     paintPills();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     setTimeout(() => { if (typeof Finder !== 'undefined') Finder.load().catch(() => {}); }, 4000);   // 검색이 바로 되게 미리 받아 둠

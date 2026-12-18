@@ -171,6 +171,19 @@
     });
   }
 
+  /* ── 2026.12 링크 칩: 카드를 누르면 [네이버 매매 ↗] [전세 ↗] [⋯ 메뉴] 칩이 먼저 뜸 (한판 앱 방식) ── */
+  function chipFor(el, n, g) {
+    const menu = () => openCard(n, g);
+    if (typeof NvChip === 'undefined') return menu();
+    let x = null;
+    if (String(n).startsWith('trk:')) {
+      const t = Tracking.all().find(v => 'trk:' + v.id === n);
+      if (t) x = { nv: t.nv || (typeof Finder !== 'undefined' && Finder.nvNo(t.code, t.key)) || null, code: t.code, name: t.name, sgg: (S.regMap.get(t.code) || [])[2], dong: t.dong };
+    } else { const it = S.items[n]; if (it) x = { nv: it.n, code: it.code, name: it.nm, sgg: (S.regMap.get(it.code) || [])[2], dong: it.dn }; }
+    if (!x) return menu();
+    NvChip.show(el, Object.assign({ id: n + '#' + g, g, ignore: '.op-card', onMenu: menu, bottom: 100 }, x));
+  }
+
   /* ── 카드 메뉴: 단지 상세 · 별표 · 태그 · 메모 · 평형 넣고 빼기 · 단지 빼기 ── */
   function openCard(n, g) {
     const trk = String(n).startsWith('trk:');
@@ -327,7 +340,7 @@
         if ((b = t.closest('[data-ps]'))) { const n = +b.dataset.ps, s = new Set(S.opts.f.ps || []); if (s.has(n)) s.delete(n); else s.add(n); S.opts.f.ps = [...s]; C.saveOpts(); return draw(); }
         if (t.closest('[data-trk]')) { S.opts.trk = !S.opts.trk; C.saveOpts(); return draw(); }
         if (t.closest('[data-cmp]')) { S.opts.cmp = !S.opts.cmp; C.saveOpts(); return draw(); }
-        if ((b = t.closest('.op-card'))) return openCard(b.dataset.n, +b.dataset.g);
+        if ((b = t.closest('.op-card'))) return chipFor(b, b.dataset.n, +b.dataset.g);
       });
       el.addEventListener('change', (e) => { if (e.target.id === 'mOpFile') { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) upload(fs); } });
       // 옆으로 밀어 다음 지역

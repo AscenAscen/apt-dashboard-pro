@@ -214,6 +214,20 @@
     });
   }
 
+  /* ═════════ 앱으로 설치 (2026.12) ═════════
+     안드로이드 크롬·삼성 인터넷: 브라우저가 준 설치 창을 바로 띄움 / 그 밖(아이폰 사파리 등): 메뉴에서 하는 법 안내 */
+  const standalone = () => (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches)) || navigator.standalone === true;
+  function install() {
+    const ev = window.__atlasInstall;
+    if (ev) { ev.prompt(); ev.userChoice.then((r) => { window.__atlasInstall = null; if (r && r.outcome === 'accepted') toast('설치했어요. 홈 화면의 아틀라스 아이콘으로 열어 주세요.'); }).catch(() => {}); return; }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    M.sheet(`<div class="cx-head"><div class="cx-name">앱으로 설치</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+      <div class="m-card" style="margin-top:10px"><p class="m-note" style="margin:0;line-height:1.8">${ios
+        ? '① 사파리 아래쪽 <b>공유 버튼</b>(네모에 위 화살표)을 눌러요<br>② <b>홈 화면에 추가</b>를 눌러요<br>③ 오른쪽 위 <b>추가</b>를 누르면 끝이에요'
+        : '① 브라우저 오른쪽 위(삼성 인터넷은 아래) <b>⋮ 메뉴</b>를 눌러요<br>② <b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 눌러요<br>③ <b>설치</b>를 누르면 끝이에요'}
+        <br><br>설치하면 홈 화면의 <b>아틀라스</b> 아이콘으로 주소창 없이 바로 열려요. 기록·동기화는 지금과 똑같아요.</p></div>`);
+  }
+
   /* ═════════ 더보기 화면 ═════════ */
   const item = (act, ic, name, sub, right = '›') => `<button class="mo-it" data-act="${act}"><span class="mo-ic">${ic}</span><span class="m-grow">${name}${sub ? ` <span class="m-sub">${sub}</span>` : ''}</span><span class="m-sub">${right}</span></button>`;
   M.register('more', {
@@ -230,7 +244,8 @@
             <div class="seg mo-seg">${[['green', '그린'], ['blue', '블루']].map(([k, n]) => `<button data-acc="${k}" class="${a === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
           ${item('nav', I.menu, '하단 메뉴', '가운데 3칸 고르기')}
           ${item('home', I.home, '홈 카드', '켜고 끄기 · 순서')}
-          <button class="mo-it" data-act="sync"><span class="mo-ic">${I.cloud}</span><span class="m-grow">동기화 · 백업</span><span data-syncpill="in"></span></button></div>
+          <button class="mo-it" data-act="sync"><span class="mo-ic">${I.cloud}</span><span class="m-grow">동기화 · 백업</span><span data-syncpill="in"></span></button>
+          ${standalone() ? '' : item('install', I.home, '앱으로 설치', '홈 화면 아이콘 · 주소창 없이')}</div>
         <div class="mo-gt">PC에서만 쓰는 기능</div><div class="mo-grp" style="padding:12px 14px">
           <p class="m-note" style="margin:0">단지 추가·정리 · 원페이지 · 비교 · 시세그룹핑 · 단지 수 · 위성지도 · 내분석 · 공급지도 엑셀 올리기${(typeof Access === 'undefined' || Access.canCollect()) ? ' · 수집용 엑셀 받기' : ''}</p>
           <button class="m-btn block" style="margin-top:10px" data-topc>${I.pc} PC 화면으로 보기</button>
@@ -252,6 +267,7 @@
         if (act === 'nav') return openNav();
         if (act === 'home') return M.homeManage ? M.homeManage() : M.go('home');
         if (act === 'sync') return M.openSync();
+        if (act === 'install') return install();
       });
     },
   });

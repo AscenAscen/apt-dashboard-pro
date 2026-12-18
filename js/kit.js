@@ -333,3 +333,113 @@ const Finder = (() => {
   const nvNo = (code, key) => { const it = nvMap.get(code + '|' + key); return it ? it.n : null; };
   return { attach, areas, find, load, naver, nvNo, nvReady: () => nvMap.size > 0, all: () => list || [] };   // all: 휴대폰 지도(js/m-map.js)가 네이버 좌표로 단지를 찍을 때 씀
 })();
+
+/* ─────────────────────────────────────────────────────────
+   NvUrl — 네이버페이 부동산 "매물 목록" 바로 가기 주소 (2026.12 · 한판 앱에서 가져옴)
+   · 매매만(A1) 또는 전세만(B1) · 낮은 가격순 · 평형 번호(articlePyeongTypeNumbers)를 붙여서 엶
+   · 평형 번호는 네이버 단지 목록(data/naver/<지역코드>.json)의 p[0] 을 씀 → 수집 버튼을 고칠 필요 없음
+     (같은 전용면적의 A·B·C 타입이 여러 개면 "5-6-7" 처럼 모두 골라진 채로 열림)
+   · NvUrl.url(네이버번호, { t: 's'|'r', pt: '5-6' })  /  await NvUrl.pt(네이버번호, 지역코드, 전용면적)
+   ───────────────────────────────────────────────────────── */
+const NvUrl = (() => {
+  const TT = { s: 'A1', r: 'B1' };
+  const files = new Map();                          // 지역코드 → Promise<Map(네이버번호 → 단지)>
+  function region(code) {
+    code = String(code || '').slice(0, 5); if (!code) return Promise.resolve(new Map());
+    if (!files.has(code)) {
+      const t = Math.floor(Date.now() / 600000);    // 단지 검색(Finder)과 같은 주소 → 브라우저가 한 번 받은 걸 같이 씀
+      files.set(code, fetch(`${CONFIG.DATA_URL}/naver/${code}.json?t=${t}`).then(r => (r.ok ? r.json() : null)).catch(() => null)
+        .then(f => { const m = new Map(); ((f && f.items) || []).forEach(it => m.set(String(it.n), it)); return m; }));
+    }
+    return files.get(code);
+  }
+  /** 네이버 단지(목록 한 줄)에서 이 전용면적(정수 ㎡)의 평형 번호들 → "5-6-7" (없으면 '') */
+  function types(it, g) {
+    if (!it || !g) return '';
+    const ns = (it.p || []).filter(p => Math.floor(+p[1]) === Math.floor(+g)).map(p => p[0]).filter(x => x != null && x !== '');
+    return [...new Set(ns.map(String))].join('-');
+  }
+  function url(nv, o = {}) {
+    if (!nv) return '';
+    const q = ['tab=article', 'articleTradeTypes=' + (TT[o.t] || 'A1')];
+    if (o.pt && /\d/.test(o.pt)) q.push('articlePyeongTypeNumbers=' + o.pt);
+    q.push('articleSortingType=PRICE_ASC');
+    return `https://fin.land.naver.com/complexes/${encodeURIComponent(nv)}?${q.join('&')}`;
+  }
+  /** 평형 번호 찾기: 단지 검색 목록에 이미 있으면 그걸, 없으면 그 지역 파일 하나만 받아서 */
+  async function pt(nv, code, g) {
+    if (!nv || !g) return '';
+    try {
+      if (code) { const m = await region(code); const it = m.get(String(nv)); if (it) return types(it, g); }
+    } catch (e) { /* 평형 없이 엶 */ }
+    return '';
+  }
+  return { url, pt, types, region };
+})();
+
+/* ─────────────────────────────────────────────────────────
+   NvChip — 단지를 한 번 누르면 바로 넘어가지 않고 작은 칩이 뜸 (2026.12 · 한판 앱에서 가져옴)
+     [네이버 매매 ↗] [전세 ↗] [⋯ 메뉴] [✕]   → 잘못 눌러 화면이 넘어가는 일이 없어짐
+   · 같은 단지를 다시 누르거나, 바깥을 누르거나, 화면을 밀면 닫힘
+   · NvChip.show(누른 칸, { id, nv, code, g, name, sgg, dong, ignore: '눌러도 닫지 않을 칸(카드) 선택자', onMenu, bottom: 아래 가림 높이 })
+   ───────────────────────────────────────────────────────── */
+const NvChip = (() => {
+  let el = null, cur = null, ignore = '', anc = null, bot = 0;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function make() {
+    if (el) return el;
+    const st = document.createElement('style');
+    st.textContent = `#nvChip{position:fixed;z-index:9000;display:none;align-items:center;gap:4px;padding:5px;border-radius:12px;background:#151b24;border:1px solid #2c3644;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:calc(100vw - 16px);font-family:inherit}
+#nvChip.on{display:flex}
+#nvChip a,#nvChip button{display:flex;align-items:center;gap:4px;height:36px;padding:0 11px;border-radius:9px;border:0;font:inherit;font-size:13.5px;font-weight:700;white-space:nowrap;text-decoration:none;cursor:pointer}
+#nvChip a{background:#03c75a;color:#fff}
+#nvChip a.r{background:#24303f;color:#cfe3ff}
+#nvChip button{background:transparent;color:#b9c3cf}
+#nvChip button:hover,#nvChip a:hover{filter:brightness(1.12)}
+#nvChip .pt{font-size:11px;font-weight:600;opacity:.8}`;
+    document.head.appendChild(st);
+    el = document.createElement('div'); el.id = 'nvChip'; el.setAttribute('role', 'menu');
+    document.body.appendChild(el);
+    document.addEventListener('pointerdown', (e) => { if (cur == null) return; if (e.target.closest('#nvChip')) return; if (ignore && e.target.closest(ignore)) return; off(); }, true);
+    const follow = () => {                                                       // 화면을 밀면 칩이 단지를 따라가고, 단지가 화면 밖으로 나가면 닫힘
+      if (cur == null) return;
+      const r = anc && anc.isConnected ? anc.getBoundingClientRect() : null;
+      if (!r || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) off(); else place(anc, bot);
+    };
+    document.addEventListener('scroll', follow, { capture: true, passive: true });
+    window.addEventListener('resize', follow);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cur != null) off(); });
+    return el;
+  }
+  function off() { if (el) el.classList.remove('on'); cur = null; anc = null; }
+  function place(anchor, bottom) {
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    const x = Math.min(Math.max(8, r.left), innerWidth - w - 8);
+    let y = r.bottom + 6;
+    if (y + h > innerHeight - (bottom || 8)) y = Math.max(8, r.top - h - 6);       // 아래가 가리면 위로
+    el.style.left = x + 'px'; el.style.top = y + 'px';
+  }
+  function show(anchor, o) {
+    make();
+    if (cur === o.id && el.classList.contains('on')) { off(); return; }          // 같은 단지를 다시 누르면 닫기
+    cur = o.id; ignore = o.ignore || ''; anc = anchor; bot = o.bottom || 0;
+    const links = o.nv
+      ? `<a href="${esc(NvUrl.url(o.nv, { t: 's' }))}" target="_blank" rel="noopener" data-t="s">네이버 매매<span class="pt" data-pt></span> ↗</a><a class="r" href="${esc(NvUrl.url(o.nv, { t: 'r' }))}" target="_blank" rel="noopener" data-t="r">전세 ↗</a>`
+      : `<a href="${esc(CONFIG.landLink(o.sgg, o.dong, o.name, null))}" target="_blank" rel="noopener">네이버에서 찾기 ↗</a>`;
+    el.innerHTML = links + (o.onMenu ? '<button type="button" data-m>⋯ 메뉴</button>' : '') + '<button type="button" data-x aria-label="닫기">✕</button>';
+    el.classList.add('on'); place(anchor, o.bottom);
+    el.querySelectorAll('a').forEach(a => { a.onclick = () => setTimeout(off, 60); });
+    const m = el.querySelector('[data-m]'); if (m) m.onclick = () => { off(); o.onMenu(); };
+    el.querySelector('[data-x]').onclick = off;
+    if (o.nv && o.g) {                                                            // 평형 번호를 찾으면 주소에 붙임 (보통 바로 찾음)
+      const id = o.id;
+      NvUrl.pt(o.nv, o.code, o.g).then(pt => {
+        if (!pt || cur !== id) return;
+        el.querySelectorAll('a[data-t]').forEach(a => { a.href = NvUrl.url(o.nv, { t: a.dataset.t, pt }); });
+        const s = el.querySelector('[data-pt]'); if (s) s.textContent = ' ' + Math.floor(+o.g) + '㎡';
+        place(anchor, o.bottom);
+      });
+    }
+  }
+  return { show, off, isOn: () => cur != null };
+})();

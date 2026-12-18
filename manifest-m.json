@@ -1,0 +1,18 @@
+{
+  "id": "./m.html",
+  "name": "단지 아틀라스",
+  "short_name": "아틀라스",
+  "description": "아파트 실거래가·시세 기록·단지 지도 (휴대폰 화면)",
+  "lang": "ko",
+  "start_url": "m.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A0F0C",
+  "theme_color": "#0A0F0C",
+  "icons": [
+    { "src": "icons/atlas-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/atlas-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/atlas-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
