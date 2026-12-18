@@ -69,6 +69,9 @@
   /* 지역 이름 (시군구) */
   let regP = null; const regBy = new Map();
   const regs = () => regP || (regP = Data.regions().then(l => { (l || []).forEach(r => regBy.set(r[0], r)); return l || []; }));
+  /** 지역 목록을 한 번만 받고 다시 그림 (2026.12 고침: 목록이 비어 오면 그리기 → 받기 → 그리기가 끝없이 되풀이되던 것) */
+  let regAsked = false;
+  const regsOnce = () => { if (regBy.size || regAsked) return; regAsked = true; regs().then(() => { if (regBy.size) draw(); }).catch(() => {}); };
   const regName = (code) => { const r = regBy.get(code); if (!r) return code; const [si, gu] = U.siGu(r[1], r[2]); return [si, gu].filter(Boolean).join(' '); };
   const cxOf = (code, key) => { const p = Data.parseKey(key), r = regBy.get(code); return { code, key, name: p.name, sido: r ? r[1] : '', sgg: r ? r[2] : '', dong: p.dong, jibun: p.jibun }; };
 
@@ -329,7 +332,7 @@
       }
     }
     const L = [...bands.entries()].sort((a, b) => b[0] - a[0]), mx = Math.max(0, ...L.map(x => x[1]));
-    if (!regBy.size) regs().then(() => draw()).catch(() => {});
+    regsOnce();
     return {
       right: `<span class="m-sub">${items.length}곳 · ${byCode.size}개 지역</span>`,
       body: `${codes.length > 1 ? `<div class="m-chips" style="margin:6px 0">${codes.slice(0, 8).map(c => `<button class="m-chip${c === code ? ' on' : ''}" data-opreg="${c}">${esc(regName(c))} ${byCode.get(c).length}</button>`).join('')}</div>` : `<p class="m-sub" style="margin:4px 0">${esc(regName(code))}</p>`}
@@ -477,7 +480,7 @@
   }
   const bars = (rows, attr) => { const mx = Math.max(1, ...rows.map(r => r[1])); return rows.map(([lb, n, k]) => `<${attr ? `button type="button" ${attr}="${k}"` : 'div'} class="m-row" style="width:100%;gap:8px;padding:4px 0;background:none;border:0;color:inherit;font-size:12px;text-align:left${attr ? ';cursor:pointer' : ''}"><span style="width:118px;flex:none">${esc(lb)}</span><span class="m-grow" style="height:10px;border-radius:5px;background:var(--line2);overflow:hidden"><span style="display:block;height:100%;width:${Math.max(2, Math.round(n / mx * 100))}%;background:var(--acc)"></span></span><b style="width:52px;text-align:right">${n.toLocaleString()}</b></${attr ? 'button' : 'div'}>`).join(''); };
   function cQry() {
-    const q = Q(); if (!regBy.size) regs().then(() => draw()).catch(() => {});
+    const q = Q(); regsOnce();
     if (!q.regs.length) return { right: mini('data-qedit', '조건'), body: `<p class="m-sub">지역·기간·평형을 정하면 그 기간 거래가 억대별로 몇 건인지 보여 드려요.</p><div class="m-chips" style="margin-top:8px">${mini('data-qedit', '조건 정하기', true)}</div>` };
     const sum = `${q.regs.map(regName).join('·')} · ${ymTxt(q.from)}~${ymTxt(q.to)} · ${q.g === 'all' ? '평형 전체' : q.g + '㎡'} · ${q.kind === 'rent' ? '전세' : '매매'}`;
     const c = lsGet(QKEY, null), ok = c && c.v === 4 && c.sig === qSig(q) ? c : null, last = ymAdd(thisYm(), -1);
@@ -562,7 +565,7 @@
     rgBusy = false; draw();
   }
   function rgCard(intro, render) {
-    const r = RG(); if (!regBy.size) regs().then(() => draw()).catch(() => {});
+    const r = RG(); regsOnce();
     if (!r.code) return { right: mini('data-rgedit', '지역'), body: `<p class="m-sub">${intro}</p><div class="m-chips" style="margin-top:8px">${mini('data-rgedit', '지역 정하기', true)}</div>` };
     const sub = `<p class="m-sub" style="margin:2px 0 0">${esc(regName(r.code))} · ${r.g === 'all' ? '평형 전체' : r.g + '㎡'}</p>`, c = lsGet(RKEY, null), ok = c && c.sig === rgSig() ? c : null;
     if (rgBusy) return { right: mini('data-rgedit', '지역'), body: `${sub}<p class="m-sub">실거래 파일을 읽는 중이에요…</p>` };

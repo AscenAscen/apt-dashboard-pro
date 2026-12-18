@@ -27,7 +27,9 @@ const OnePanCore = (() => {
     vm: 0, cm: 'auto', axis: 'sale', ib: { w: 1, lo: 1, hi: 10, cuts: null }, sort: 'sd', invMax: 0, invNa: false, rfb: 'm3', keep: 24,
     fav: [], notes: {}, tagList: ['관심', '학군', '역세권', '임장완료', '보류'], show: { star: true, tag: true, memo: true, surge: false, real: false, rateBar: false, chg: true, jit: true },
     f2: { star: false, tag: '', surge: false }, colFold: [], colHide: [], remindOff: '',
-    gv: { show: true, open: true, m: 's', rg: 12 }, rc: { show: true, open: true, k: 'sn', rg: 6, codes: null, fair: true } };
+    gv: { show: true, open: true, m: 's', rg: 12 }, rc: { show: true, open: true, k: 'sn', rg: 6, codes: null, fair: true },
+    rper: 3,                                                                       // 2026.12 세로 기준 '실거래': 최근 몇 개월 안의 마지막 매매 실거래
+    tr: { show: true, open: true, m: 't', u: 'cx', p: 3, lk: 1 } };               // 2026.12 🏁 거래·매물 순위 (m: t 회전율·l 매물 증감·d 거래 증감 / u: cx 단지·rg 지역 / p: 거래 비교 개월 / lk: 매물 비교 개월)
 
   const S = { items: {},                 // { 네이버번호: 단지 }
     opts: { ...DEF_OPTS },
@@ -103,6 +105,20 @@ const OnePanCore = (() => {
   }
   /** 카드 값 채우기: 매매(실거래로 채우기) · 전세(지난 호가 → 실거래) · 투자금 · 전세가율 · 세로 칸 값(v)
       c.sR / c.rR = 채운 실거래 { d, price, floor } · c.sNo = 실거래 채우기를 켰는데 기간 안 거래가 없음 */
+  /* ── 2026.12 세로 기준 '실거래' (한판 앱 실거래 한판): 최근 rper 개월 안의 마지막 매매 실거래로 칸을 정함 ──
+     c.rl = 그 거래 · c.rlD = 직전 거래 대비 · c.rlN = 그 거래까지 3달 건수 · c.rlHi/rlLo = 3달 안 최고(신고가)·최저(신저가) */
+  const dBack = (d, days) => { const t = new Date(Math.floor(d / 10000), Math.floor(d / 100) % 100 - 1, d % 100); t.setDate(t.getDate() - days); return t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate(); };
+  function realOf(c) {
+    const t = Real.latest(c.it, c.g, 'sale', S.opts.vm || nowYm(), +S.opts.rper || 3);
+    c.rl = t || null; c.v = t ? t.price : null; c.rlD = null; c.rlN = 0; c.rlHi = false; c.rlLo = false;
+    c.rlNo = !t && Real.ready(c.it.code);
+    if (!t) return;
+    const a = Real.list(c.it, c.g) || [], from = dBack(t.d, 92), i = a.indexOf(t);
+    const H = a.filter(x => x.d >= from && x.d <= t.d), ps = H.map(x => x.price), hi = Math.max(...ps), lo = Math.min(...ps);
+    const prev = a.slice(i + 1).find(x => x.d < t.d || x.price !== t.price);
+    c.rlN = H.length; c.rlD = prev ? t.price - prev.price : null;
+    c.rlHi = H.length > 1 && t.price >= hi; c.rlLo = H.length > 1 && !c.rlHi && t.price <= lo;
+  }
   function enrich(c) {
     const q = c.q || {}, fl = S.fill || DEF_FILL, base = q.ym || S.opts.vm || nowYm();
     c.sR = null; c.rR = null; c.sNo = false;
@@ -116,6 +132,7 @@ const OnePanCore = (() => {
     c.inv = c.s != null && r != null ? c.s - r : null;
     c.rate = c.s && r != null ? Math.round(r / c.s * 1000) / 10 : null;
     c.v = S.opts.axis === 'inv' ? c.inv : c.s;
+    if (S.opts.axis === 'real') realOf(c);
     const p = q.prev, a = q.sn, b = p && p.sn;                        // 매물 급증·급감: 비교 달보다 ±30% 이상 (둘 다 3건 이상일 때)
     c.surge = a != null && b != null && Math.max(a, b) >= 3 && b > 0 && Math.abs(a - b) / b >= 0.3 ? Math.round((a - b) / b * 100) : null;
     c.note = noteOf(c.it.n);
@@ -258,6 +275,7 @@ const OnePanCore = (() => {
   const cmpName = () => { const c = String(S.opts.cm || 'auto'); return c === 'auto' ? '바로 전 기록' : /^m\d+$/.test(c) ? (c === 'm12' ? '1년 전' : `${c.slice(1)}개월 전`) : ymLabel(+c); };
   /** 비교 달과 비교: { d(만원), kind: up|dn|same|new|gone|none, prev, moved } — 투자금 기준이면 투자금 변동 */
   function cmpOf(c, bs) {
+    if (S.opts.axis === 'real') return { kind: 'none' };                       // 실거래 판은 호가 비교 대신 직전 거래 대비(c.rlD)
     const p = c.q && c.q.prev, inv = S.opts.axis === 'inv';
     const pv = !p ? null : inv ? (p.s != null && p.r != null ? p.s - p.r : null) : p.s;
     const cv = c.sR || (inv && c.rR) ? null : inv ? c.inv : c.s;          // 실거래로 채운 값은 호가 비교에서 뺌
@@ -270,6 +288,7 @@ const OnePanCore = (() => {
   const SORTS = { sd: ['매매 높은 순', c => c.s, -1], sa: ['매매 낮은 순', c => c.s, 1], inv: ['투자금 적은 순', c => c.inv, 1], rate: ['전세가율 높은 순', c => c.rate, -1],
     hh: ['세대수 많은 순', c => +c.it.hh || null, -1], yr: ['신축 순', c => +c.it.yr || null, -1] };
   function sortCards(arr) {
+    if (S.opts.axis === 'real') return arr.sort((a, b) => ((b.v ?? -Infinity) - (a.v ?? -Infinity)) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);   // 실거래 판: 칸 안은 최근 거래가 높은 순
     const [, f, dir] = SORTS[S.opts.sort] || SORTS.sd;
     const k = (a, b) => { const x = f(a), y = f(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); };
     return arr.sort((a, b) => k(a, b) || (b.s || 0) - (a.s || 0) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
@@ -288,6 +307,7 @@ const OnePanCore = (() => {
     function needFrom() {
       const fl = S.fill || DEF_FILL, base = S.opts.vm || nowYm();
       let back = S.opts.show && S.opts.show.real ? 12 : 0;
+      if (S.opts.axis === 'real') back = Math.max(back, (+S.opts.rper || 3) + 4);   // 실거래 판: 기간 + 신고가를 볼 3달 앞
       if (fl.sr.on) back = Math.max(back, +fl.sr.per || 12);
       if (fl.rr.on) back = Math.max(back, +fl.rr.per || 12);
       return back ? Math.floor(ymAdd(base, -back) / 100) : 0;
@@ -295,8 +315,8 @@ const OnePanCore = (() => {
     const on = () => needFrom() > 0;
     const fresh = (c, from) => byCode.has(c) && byCode.get(c).from <= from;
     /** 아직 안 불러온 지역을 4곳씩 동시에 받고, 다 받으면 cb() 한 번 (오래 걸리면 1초에 한 번까지만 중간 그리기) */
-    async function load(codes, cb) {
-      const from = needFrom(); if (!from || typeof Data === 'undefined' || !Data.loadYears) return;
+    async function load(codes, cb, minFrom) {
+      const nf = needFrom(), from = minFrom ? (nf ? Math.min(nf, minFrom) : minFrom) : nf; if (!from || typeof Data === 'undefined' || !Data.loadYears) return;   // minFrom: 🏁 순위 칸처럼 더 오래 필요한 때
       const y = new Date().getFullYear();
       const todo = [...new Set(codes)].filter(c => c && !busy.has(c) && !fresh(c, from));
       if (!todo.length) return;
@@ -344,7 +364,26 @@ const OnePanCore = (() => {
     }
     /** 가장 최근 매매 실거래 (실거래 대비 호가 % 용) */
     function of(it, g) { const a = listOf(it, g, 'sale'); return a && a[0] ? a[0] : null; }
-    return { load, ready, latest, of, on };
+    /** 2026.12 🏁 순위: 지역의 단지별 달별 매매 건수 (모든 평형 · 직거래 빼고) → Map(단지키 → { YYYYMM: 건수 }) */
+    function monthly(code) {
+      const box = byCode.get(code); if (!box) return null;
+      if (box.memo.has('#mon')) return box.memo.get('#mon');
+      const out = new Map(), sale = box.data.sale || {};
+      for (const y in sale) {
+        const yd = sale[y] || {};
+        for (const key in yd) {
+          const ar = yd[key]; let m = out.get(key);
+          for (const ak in ar) {
+            if (ak.endsWith('d')) continue;
+            const f = ar[ak];
+            for (let i = 0; i < f.length; i += 3) { if (!m) { m = {}; out.set(key, m); } const ym = +y * 100 + Math.floor(f[i] / 100); m[ym] = (m[ym] || 0) + 1; }
+          }
+        }
+      }
+      box.memo.set('#mon', out); return out;
+    }
+    const loadedFrom = (code) => (byCode.has(code) ? byCode.get(code).from : 0);
+    return { load, ready, latest, of, on, list: (it, g) => listOf(it, g, 'sale'), monthly, loadedFrom };
   })();
   /** 실거래 날짜 25.10 */
   const dShort = (d) => `${String(d).slice(2, 4)}.${String(d).slice(4, 6)}`;

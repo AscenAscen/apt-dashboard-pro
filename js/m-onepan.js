@@ -43,7 +43,18 @@
   }
 
   /* ── 카드 한 장 ── */
+  /** 2026.12 실거래 판 카드 (PC 한판정리 세로 기준 '실거래'와 같음) */
+  function realCard(c) {
+    const it = c.it, t = c.rl, yy = it.yr ? `'${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}` : '', d = c.rlD;
+    const bg = c.rlHi ? 'background:rgba(245,165,36,.16)' : c.rlLo ? 'background:rgba(62,139,255,.14)' : '';
+    const tag = c.rlHi ? '<span style="color:#f5a524;font-weight:700"> 3달 신고가</span>' : c.rlLo ? '<span style="color:#3e8bff;font-weight:700"> 3달 신저가</span>' : '';
+    return `<button type="button" class="op-card${t ? '' : ' noq'}" data-n="${esc(String(it.n))}" data-g="${c.g}" style="${bg}">
+      <span class="m-grow" style="min-width:0"><span class="op-nm">${esc(it.nm)} <span class="m-sub">${[yy, hh].filter(Boolean).join(' · ')}</span></span>
+        <span class="m-sub" style="display:block">${SHOWREG ? `<span style="color:var(--nav-on)">${esc(regLabel(it.code))}</span> · ` : ''}${c.g}㎡${t ? ` · ${C.dFull(t.d).slice(2).replace(/-/g, '.')} · ${t.floor}층 · 3달 ${c.rlN}건` : ''}${c.s != null && !c.sR ? ` · 호가 ${eok(c.s)}` : ''}${tag}</span></span>
+      <span style="text-align:right;flex:none"><b style="font-size:16px">${t ? eok(t.price) : `<span class="m-sub">${c.rlNo ? '거래 없음' : '불러오는 중'}</span>`}</b><span style="display:block;font-size:11px">${d == null || !t ? '' : d > 0 ? `<span class="m-up">▲${eok(d).replace('억', '')}</span>` : d < 0 ? `<span class="m-down">▼${eok(-d).replace('억', '')}</span>` : '<span class="m-sub">같음</span>'}</span></span></button>`;
+  }
   function cardHtml(c) {
+    if (S.opts.axis === 'real') return realCard(c);
     const it = c.it, q = c.q || {}, nt = c.note || {}, inv = S.opts.axis === 'inv';
     const yy = it.yr ? `'${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}` : '';
     const RED = 'color:#ef4444', ORA = 'color:#f59e0b', red = !!c.sR;
@@ -90,13 +101,13 @@
       const ids = B.bs.map((b, i) => i).filter(i => rows.get(i));
       const jump = `<div class="m-chips op-jump" style="margin:6px 0 4px;flex-wrap:nowrap;overflow-x:auto">${ids.map(i => `<button class="m-chip" data-jb="${i}">${esc(B.bs[i].label.replace(/\s*이상$/, '↑'))} <span class="m-sub">${rows.get(i).length}</span></button>`).join('')}${rows.get('none') ? '<button class="m-chip" data-jb="none">가격 없음</button>' : ''}</div>`;
       body = (cs.length ? jump : '<p class="m-empty">이 시·도에는 카드가 없어요.</p>') + ids.map(i => sec(i, B.bs[i].label, rows.get(i))).join('') +
-        (rows.get('nor') ? sec('nor', '전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec('none', '가격 없음', rows.get('none'), ' none') : '');
+        (rows.get('nor') ? sec('nor', '전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec('none', S.opts.axis === 'real' ? '최근 거래 없음' : '가격 없음', rows.get('none'), ' none') : '');
     } else {
       const cs = C.sortCards(B.byCode.get(code).slice());
       const rows = new Map(); cs.forEach(c => { const k = C.rowOf(B.bs, c); const a = rows.get(k) || []; a.push(c); rows.set(k, a); });
       const sec = (label, arr, extra) => `<div class="op-band${extra || ''}"><span>${esc(label)}</span><span class="m-sub">${arr.length}</span></div>${arr.map(cardHtml).join('')}`;
       body = B.bs.map((b, i) => (rows.get(i) ? sec(b.label, rows.get(i)) : '')).join('') +
-        (rows.get('nor') ? sec('전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec('가격 없음', rows.get('none'), ' none') : '');
+        (rows.get('nor') ? sec('전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec(S.opts.axis === 'real' ? '최근 거래 없음' : '가격 없음', rows.get('none'), ' none') : '');
     }
     const nCards = N ? B.byCode.get(code).length : 0;
     const layBar = N ? `<div class="m-pad"><div class="m-chips" style="margin:8px 0 0"><button class="m-chip${lay === 'reg' ? ' on' : ''}" data-lay="reg">지역별</button><button class="m-chip${lay === 'band' ? ' on' : ''}" data-lay="band">억대별 (모든 지역)</button></div></div>` : '';
@@ -104,11 +115,11 @@
     root.innerHTML = `<div class="m-top"><h1>한판정리</h1><span class="m-row" style="gap:6px"><button class="m-chip${fN ? ' on' : ''}" data-filter>필터${fN ? ' ' + fN : ''}</button><button class="m-chip" data-more aria-label="더 보기">···</button></span></div>
       ${layBar}${N && lay === 'band' ? sgBar : ''}
       ${N && lay === 'reg' ? `<div class="m-pad"><div class="op-pager"><button class="m-icon" data-pg="-1" aria-label="이전 지역">${I.back}</button>
-        <button class="m-grow op-reg" data-regs><b>${esc(regLabel(code))}</b><span class="m-sub">${idx + 1} / ${N} · 카드 ${nCards}장</span></button>
+        <button class="m-grow op-reg" data-regs><b>${esc(regLabel(code))}</b><span class="m-sub">${idx + 1} / ${N} · 카드 ${nCards}장${(() => { if (!N) return ''; const cs = B.byCode.get(code), real = o.axis === 'real'; const u = cs.filter(c => (real ? c.rlHi : c.cmp && c.cmp.kind === 'up')).length, d = cs.filter(c => (real ? c.rlLo : c.cmp && c.cmp.kind === 'dn')).length; return (u ? ` · <span class="m-up">${real ? '신고' : '▲'}${u}</span>` : '') + (d ? ` · <span class="m-down">${real ? '신저' : '▼'}${d}</span>` : ''); })()}</span></button>
         <button class="m-icon" data-pg="1" aria-label="다음 지역" style="transform:scaleX(-1)">${I.back}</button></div></div>` : ''}
       <div class="m-pad"><div class="m-chips" style="margin:10px 0 4px">${[59, 74, 84].map(b => `<button class="m-chip${ps.includes(b) ? ' on' : ''}" data-ps="${b}">${b}</button>`).join('')}
         <button class="m-chip${o.trk ? ' on' : ''}" data-trk>트래킹 단지</button><button class="m-chip${o.cmp ? ' on' : ''}" data-cmp>지난 호가와 비교</button></div>
-        <p class="m-sub" style="margin:0 0 4px">${o.trk ? '시세트래킹 단지로 보는 중 · ' : ''}${o.vm ? `${C.ymLabel(o.vm)} 기록 · ` : ''}${o.axis === 'inv' ? '투자금 기준' : '매매 호가 기준'} (억)${last && !o.trk ? ` · 최근 올림 ${esc(String(last.at).slice(0, 10))}` : ''}${B.hid ? ` · 숨김 ${B.hid}` : ''}</p></div>
+        <p class="m-sub" style="margin:0 0 4px">${o.trk ? '시세트래킹 단지로 보는 중 · ' : ''}${o.vm ? `${C.ymLabel(o.vm)} 기록 · ` : ''}${o.axis === 'inv' ? '투자금 기준' : o.axis === 'real' ? `매매 실거래 기준 (최근 ${o.rper || 3}개월 · 노랑 3달 신고가 · 파랑 신저가)` : '매매 호가 기준'} (억)${last && !o.trk ? ` · 최근 올림 ${esc(String(last.at).slice(0, 10))}` : ''}${B.hid ? ` · 숨김 ${B.hid}` : ''}</p></div>
       <div class="m-pad" id="opBody" style="padding-bottom:80px">${body}</div>
       ${o.trk || !(typeof Access === 'undefined' || Access.canCollect()) ? '' : `<button class="m-btn pri op-fab" data-up>⬆ 수집 결과 올리기</button>`}
       <input type="file" id="mOpFile" accept=".xlsx,.json" multiple hidden>`;
@@ -139,7 +150,7 @@
           <label class="m-grow"><span class="m-label">연식 (년 이후)</span><input class="m-input num" type="number" inputmode="numeric" min="1970" max="2035" data-ff="yr" value="${f.yr || ''}" placeholder="전체"></label></div>
         <label class="m-row" style="margin-top:8px"><input type="checkbox" data-fna${f.hhNa ? ' checked' : ''}> 세대수 모르는 단지도 보기</label>
         <p class="m-label" style="margin-top:12px">기준 달</p><select class="m-input" data-fvm><option value="0">최신 (카드마다 가장 최근)</option>${months().map(y => `<option value="${y}"${y === o.vm ? ' selected' : ''}>${C.ymLabel(y)}</option>`).join('')}</select>
-        <p class="m-label" style="margin-top:12px">세로 칸 기준</p>${`<div class="seg">${[['sale', '매매 호가'], ['inv', '투자금']].map(([v, t]) => `<button data-fax="${v}" class="${o.axis === v ? 'on' : ''}">${t}</button>`).join('')}</div>`}
+        <p class="m-label" style="margin-top:12px">세로 칸 기준</p>${`<div class="seg">${[['sale', '매매 호가'], ['inv', '투자금'], ['real', '실거래']].map(([v, t]) => `<button data-fax="${v}" class="${o.axis === v ? 'on' : ''}">${t}</button>`).join('')}</div>`}${o.axis === 'real' ? `<div class="seg" style="margin-top:6px">${[3, 6, 12].map(n => `<button data-frp="${n}" class="${(+o.rper || 3) === n ? 'on' : ''}">최근 ${n}개월</button>`).join('')}</div>` : ''}
         <p class="m-label" style="margin-top:12px">칸 안 정렬</p><select class="m-input" data-fsort>${Object.entries(C.SORTS).map(([k, v]) => `<option value="${k}"${k === o.sort ? ' selected' : ''}>${v[0]}</option>`).join('')}</select>
         <p class="m-label" style="margin-top:12px">표시만 골라 보기</p><div class="m-chips" style="flex-wrap:wrap"><button class="m-chip${f2.star ? ' on' : ''}" data-fstar>★ 별표만</button>${tags.map(t => `<button class="m-chip${f2.tag === t ? ' on' : ''}" data-ftag="${esc(t)}">#${esc(t)}</button>`).join('')}</div>
         <p class="m-label" style="margin-top:12px">빈 값 채우기 <span class="m-sub">(이 기기만)</span></p>
@@ -155,6 +166,7 @@
       const o = S.opts, t = e.target; let b;
       if ((b = t.closest('[data-fps]'))) { const v = b.dataset.fps; if (v === 'all') o.f.ps = []; else { const n = +v, s = new Set(o.f.ps || []); if (s.has(n)) s.delete(n); else s.add(n); o.f.ps = [...s]; } return save(); }
       if ((b = t.closest('[data-fax]'))) { o.axis = b.dataset.fax; return save(); }
+      if ((b = t.closest('[data-frp]'))) { o.rper = +b.dataset.frp; return save(); }
       if (t.closest('[data-fstar]')) { o.f2 = Object.assign({}, o.f2, { star: !(o.f2 || {}).star }); return save(); }
       if ((b = t.closest('[data-ftag]'))) { const v = b.dataset.ftag; o.f2 = Object.assign({}, o.f2, { tag: (o.f2 || {}).tag === v ? '' : v }); return save(); }
       if (t.closest('[data-freset]')) { o.f = Object.assign({}, o.f, { hh: 0, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }); o.f2 = { star: false, tag: '', surge: false }; o.vm = 0; o.invMax = 0; return save(); }

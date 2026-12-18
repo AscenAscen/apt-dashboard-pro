@@ -287,7 +287,7 @@ const OnePan = (() => {
     if (bdH) { bdH.textContent = hT; bdH.classList.toggle('on', !!hT); }
     impBadge();
     const lay = { reg: '지역별', one: '한 줄', tbl: '가격순 표' }[S.opts.lay || 'reg'] || '지역별';
-    document.getElementById('opState').textContent = `판 모양 ${lay} · 세로 기준 ${S.opts.axis === 'inv' ? '투자금' : '매매 호가'} · 기준 달 ${S.opts.vm ? ymLabel(S.opts.vm) : '최신'}${rgOn() ? ` · ${YON ? '' : '권역 '}${rgLabel()}` : ''}`;
+    document.getElementById('opState').textContent = `판 모양 ${lay} · 세로 기준 ${S.opts.axis === 'inv' ? '투자금' : S.opts.axis === 'real' ? `실거래(최근 ${S.opts.rper || 3}개월)` : '매매 호가'} · 기준 달 ${S.opts.vm ? ymLabel(S.opts.vm) : '최신'}${rgOn() ? ` · ${YON ? '' : '권역 '}${rgLabel()}` : ''}`;
     const rl = rgLabel();
     document.getElementById('opExpH').textContent = `한판 엑셀·이미지는 지금 화면(필터·가격대·지역 거르기)을 따라요.${rl ? ` 고른 ${YON ? '지역' : '권역'}(${rl})만 담기고, 파일 이름에 ${YON ? '그' : '권역'} 이름이 붙어요.` : ''}`;
     document.getElementById('opImpH').textContent = rl ? `① 수집용 엑셀 받기 창에는 고른 ${YON ? '지역' : '권역'}(${rl})의 지역이 미리 골라져 있어요.` : '';
@@ -521,7 +521,18 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
 #tab-onepan .opboard tr.opgap td,#tab-onepan .opboard tr.opext td{height:auto;padding:3px 8px;font-size:11.5px;color:var(--sub,#8b949e);background:rgba(139,148,158,.07);cursor:pointer;white-space:nowrap;text-align:left}
 #tab-onepan .opboard tr.opext td{color:var(--accent,#58a6ff)}
 #tab-onepan .opboard tr.opgap td span,#tab-onepan .opboard tr.opext td span{position:sticky;left:8px}
-#tab-onepan.capmode .opflt,#tab-onepan.capmode .opfltp,#tab-onepan.capmode tr.opext{display:none!important}`;
+#tab-onepan.capmode .opflt,#tab-onepan.capmode .opfltp,#tab-onepan.capmode tr.opext{display:none!important}
+/* 2026.12 실거래 판 · 열 요약 · 🏁 거래·매물 순위 */
+#tab-onepan .opboard thead th small.opsum{font-size:10.5px;font-weight:700;margin-top:1px}#tab-onepan small.opsum .up{color:#e5484d}#tab-onepan small.opsum .dn{color:#3e8bff}
+#tab-onepan .opcard.rhi{background:rgba(245,165,36,.16)}#tab-onepan .opcard.rlo{background:rgba(62,139,255,.14)}
+#tab-onepan .rtg{font-size:10px;font-weight:800;border-radius:4px;padding:0 4px;margin-left:3px;white-space:nowrap}#tab-onepan .rtg.hi{background:rgba(245,165,36,.25);color:#f5a524}#tab-onepan .rtg.lo{background:rgba(62,139,255,.22);color:#3e8bff}
+#tab-onepan .trk2{display:grid;gap:3px;margin-top:8px}#tab-onepan .trk2 .rw{display:flex;align-items:center;gap:8px;font-size:12.5px;padding:2px 0}
+#tab-onepan .trk2 .rk{width:22px;text-align:right;color:var(--sub,#8b949e);font-size:11px;flex:none}#tab-onepan .trk2 .nm{flex:1 1 0;min-width:0;line-height:1.25;cursor:pointer}
+#tab-onepan .trk2 .nm b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tab-onepan .trk2 .nm span{font-size:11px;color:var(--sub,#8b949e);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tab-onepan .trk2 .bar{flex:0 0 110px;height:8px;background:rgba(128,128,128,.18);border-radius:4px;overflow:hidden;position:relative}#tab-onepan .trk2 .bar i{display:block;height:100%;border-radius:4px}
+#tab-onepan .trk2 .bar.dv{background:transparent;overflow:visible}#tab-onepan .trk2 .bar.dv .z{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:rgba(128,128,128,.5)}#tab-onepan .trk2 .bar.dv i{position:absolute;top:0}
+#tab-onepan .trk2 .v{min-width:92px;text-align:right;font-weight:700;white-space:nowrap}#tab-onepan .trk2 .v small{font-weight:400;color:var(--sub,#8b949e);margin-left:3px}#tab-onepan .trk2 .cu{color:#e5484d}#tab-onepan .trk2 .cd{color:#3e8bff}
+#tab-onepan .trk2 .more{text-align:center;font-size:12px;color:var(--accent,#58a6ff);cursor:pointer;padding:4px 0;border-top:1px dashed rgba(128,128,128,.3)}`;
     document.head.appendChild(s);
   }
   function shell() {
@@ -557,7 +568,8 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
         </div>
         <div class="oppane opbar" data-pane="view" hidden>
           <span class="opseg" id="opLay" title="판 모양 — 지역별: 지역마다 열 · 한 줄: 모든 지역을 억대 줄 하나에 비싼 순 · 가격순 표: 순위 표">판 모양 <button type="button" data-lay="reg">지역별</button><button type="button" data-lay="one">한 줄</button><button type="button" data-lay="tbl">가격순 표</button></span>
-          <span class="opseg" id="opAxis" title="세로 칸을 매매 호가 억대 또는 투자금(매매−전세) 억대로">세로 기준 <button type="button" data-ax="sale">매매 호가</button><button type="button" data-ax="inv">투자금</button></span>
+          <span class="opseg" id="opAxis" title="세로 칸을 매매 호가 억대 · 투자금(매매−전세) 억대 · 최근 매매 실거래가 억대로">세로 기준 <button type="button" data-ax="sale">매매 호가</button><button type="button" data-ax="inv">투자금</button><button type="button" data-ax="real" title="최근 매매 실거래가로 칸을 나눠요 (직거래 제외) · 3달 신고가 노랑 · 신저가 파랑 · ▲▼ 직전 거래 대비">실거래</button>
+            <select id="opRper" title="최근 몇 개월 안의 마지막 매매 실거래로 볼까요" hidden>${[3, 6, 12].map(n => `<option value="${n}">최근 ${n}개월</option>`).join('')}</select></span>
           <span class="opseg" id="opColSort" title="가로 지역(열) 순서 — 지금 판에 보이는 지역만 바꿔요 (권역마다 따로 기억 · 휴대폰과 같이). 하나씩은 머리글의 ⠿ 를 잡고 옆으로 끌어요">가로 지역 순서 <button type="button" data-cs="def" title="서울·경기는 내 급지순, 그 밖은 행정 순서">기본</button><button type="button" data-cs="price" title="그 지역 카드 값(지금 세로 기준)의 가운데 값이 높은 지역부터">비싼 순</button><button type="button" data-cs="count" title="카드가 많은 지역부터">카드 많은 순</button><button type="button" data-cs="undo" id="opCsUndo" disabled title="방금 바꾼 순서를 되돌려요">↶</button></span>
           <label>칸 안 정렬 <select id="opSort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
           <span class="opdd" id="opShowDD"><button type="button" id="opShowB" title="카드에 보일 항목을 켜고 꺼요 (기록은 그대로)">🏷 카드 표시 ▾</button>
@@ -589,6 +601,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
           <button type="button" id="opStat" title="지역마다 마지막 수집일 · 호가 있는 카드 · 수집 실패 (오래된 지역 바로 받기)">📋 수집 현황</button>
           <button type="button" id="opGoFav" class="ghost" title="표 아래 관심 단지 그래프로 내려가요">📈 관심 그래프 ↓</button>
           <button type="button" id="opGoCnt" class="ghost" title="표 아래 지역별 매물 개수로 내려가요">📊 매물 개수 ↓</button>
+          <button type="button" id="opGoRank" class="ghost" title="표 아래 거래·매물 순위(회전율 · 매물 증감 · 거래 증감)로 내려가요">🏁 순위 ↓</button>
         </div>
         <div class="oppane opbar" data-pane="imp" hidden>
           <button type="button" id="opRegion" title="지역을 골라 그 지역 네이버 단지를 조건에 맞게 한꺼번에 넣어요 (호가는 모으지 않아요)">🗺 지역 전체 넣기</button>
@@ -618,7 +631,8 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
       <br><span class="col-only">호가 넣기: <b>가져오기 ▾</b> → 🔌 수집 도우미(크롬 확장)가 있으면 수집 결과가 저절로 들어오고, 없으면 <b>① 수집용 엑셀 받기</b> → 네이버페이 부동산에서 <a href="#atlas-collector">아틀라스 수집 버튼</a> <b>[내 단지 호가]</b>에 그 엑셀 넣기 → 나온 결과 엑셀을 <b>② 수집 결과 올리기</b>. </span><span class="col-no">호가 보기: <b>필터 ▾ → 📈 시세트래킹 단지로 보기</b>를 켜면 시세트래킹에 직접 적은 호가로 한판을 정리해 볼 수 있어요. </span>이 탭은 다른 탭과 따로 저장되고, 다른 탭의 기록은 바꾸지 않아요. <button type="button" id="opNoteX" class="ghost">닫기</button></p>
       <div class="opwrap" id="opWrap"></div>
       <section class="oppanel" id="opFavP"></section>
-      <section class="oppanel" id="opCntP"></section>`;
+      <section class="oppanel" id="opCntP"></section>
+      <section class="oppanel" id="opRankP"></section>`;
     Finder.attach(document.getElementById('opFind'), (x) => { document.getElementById('opFind').value = ''; addFound(x); });
     const $ = (id) => document.getElementById(id);
     $('opPs').onclick = (e) => {
@@ -643,6 +657,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
     $('opStat').onclick = statusDlg;
     $('opLay').onclick = (e) => { const b = e.target.closest('button[data-lay]'); if (!b) return; S.opts.lay = b.dataset.lay; saveOpts(); $('opLay').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); renderSoon(); };
     $('opAxis').onclick = (e) => { const b = e.target.closest('button[data-ax]'); if (!b) return; S.opts.axis = b.dataset.ax; saveOpts(); syncFilters(); renderSoon(); };
+    $('opRper').onchange = (e) => { S.opts.rper = +e.target.value || 3; saveOpts(); renderSoon(); };
     $('opSort').onchange = () => { S.opts.sort = $('opSort').value; saveOpts(); renderSoon(); };
     $('opColSort').onclick = (e) => { const b = e.target.closest('button[data-cs]'); if (!b) return; if (b.dataset.cs === 'undo') undoOrder(); else sortCols(b.dataset.cs); };
     colMoveWire();
@@ -687,6 +702,8 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
     $('opGoCnt').onclick = () => G.jump('rc');
     $('opFavP').onclick = (e) => G.favClick(e);
     $('opCntP').onclick = (e) => G.cntClick(e);
+    $('opRankP').onclick = (e) => TR.click(e);
+    $('opGoRank').onclick = () => TR.jump();
     $('opXls').onclick = exportXls;
     $('opRegion').onclick = regionDlg;
     $('opSet').onclick = settingsDlg;
@@ -766,6 +783,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
     if (![...$('opCm').options].some(o => o.value === String(S.opts.cm))) S.opts.cm = 'auto';
     $('opCm').value = String(S.opts.cm);
     $('opAxis').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.ax === (S.opts.axis || 'sale')));
+    $('opRper').hidden = S.opts.axis !== 'real'; $('opRper').value = String(S.opts.rper || 3);
     $('opSort').value = SORTS[S.opts.sort] ? S.opts.sort : 'sd';
     m3sync();
     extBadge();
@@ -802,6 +820,19 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
       채운 값은 화면에서만 계산하고 호가 기록에는 저장하지 않아요. 이 설정은 기기마다 따로예요.</p>`;
   }
   const eokD = (d) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d) >= 10000 ? (Math.abs(d) / 10000).toFixed(2).replace(/\.?0+$/, '') + '억' : Math.abs(d).toLocaleString() + '만'}`;
+  /** 2026.12 실거래 판 카드: 최근 매매 실거래(날짜·층) · 직전 거래 대비 · 3달 건수 · 3달 신고가(노랑)·신저가(파랑) · 아래 줄에 지금 호가 */
+  function realCardHtml(c, saleV) {
+    const it = c.it, q = c.q || {}, t = c.rl, yy = it.yr ? `’${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}세대` : '';
+    const d = c.rlD, dTxt = d == null ? '' : d === 0 ? ' <span class="dl same">→ 같음</span>' : ` <span class="dl ${d > 0 ? 'up' : 'dn'}" title="직전 거래 대비">${d > 0 ? '▲' : '▼'}${eokD(d).replace(/^[+−]/, '')}</span>`;
+    const tag = c.rlHi ? ' <span class="rtg hi" title="그 거래까지 3달 안에서 가장 높은 값">3달 신고가</span>' : c.rlLo ? ' <span class="rtg lo" title="그 거래까지 3달 안에서 가장 낮은 값">3달 신저가</span>' : '';
+    const main = t ? `<span class="p">${c.g}㎡ · 실거래 <em>${eok(t.price)}</em> <small class="src">${dFull(t.d).slice(2).replace(/-/g, '.')} · ${t.floor}층 · 3달 ${c.rlN}건</small>${dTxt}${tag}</span>`
+      : `<span class="p">${c.g}㎡ · <span class="nx">${c.rlNo ? `최근 ${S.opts.rper || 3}개월 거래 없음` : '실거래 불러오는 중'}</span></span>`;
+    const quote = c.s != null && !c.sR ? `<span class="p2">호가 ${saleV}${t ? ` <small class="src">(실거래 대비 ${c.s >= t.price ? '+' : ''}${((c.s / t.price - 1) * 100).toFixed(1)}%)</small>` : ''}</span>` : '';
+    const nt = c.note || {}, sh = S.opts.show || {};
+    const star = sh.star && nt.star ? '<span class="st" title="별표">★</span>' : '';
+    return `<button type="button" class="opcard${t ? '' : ' noq'}${c.rlHi ? ' rhi' : c.rlLo ? ' rlo' : ''}" data-n="${esc(String(it.n))}" data-g="${c.g}" title="${esc(it.dn || '')} ${esc(it.nm)}${t ? ` · 국토부 매매 실거래 ${dFull(t.d)} · ${t.floor}층 (직거래 제외)` : ''} · 눌러서 메뉴">` +
+      `${star}<b>${esc(it.nm)}</b>${ONE ? `<span class="rgn">${esc(regName(it.code))}</span>` : ''}${KIND[it.kind] ? `<span class="tg">${KIND[it.kind]}</span>` : ''} <span class="m">${[yy, hh].filter(Boolean).join(' · ')}</span>${main}${quote}</button>`;
+  }
   function cardHtml(c) {
     const it = c.it, q = c.q || {}, yy = it.yr ? `’${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}세대` : '';
     const inv = S.opts.axis === 'inv';
@@ -838,6 +869,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
     const skTag = q.sk ? '<span class="tg" title="세입자 없는 매물이 없어 세 낀 매물 최저가">세낀</span>' : '';
     let line;
     const fx = c.rAlt || c.rR || c.sR ? '*' : '';
+    if (S.opts.axis === 'real') return realCardHtml(c, saleV);
     if (!inv) line = `<span class="p">${c.g}㎡ · ${c.s != null ? `${saleV}${skTag}${rent}` : `${noTxt}${rent}`}${cmp}${chg}${flTag}</span>`;
     else if (c.inv != null) line = `<span class="p${c.sR ? ' fr' : ''}">${c.g}㎡ · 투자금 <em>${eok(c.inv)}${fx}</em> · 전세가율 <em>${c.rate}%${fx}</em>${cmp}${chg}${flTag}</span><span class="p2">${saleV}${skTag} · 전세 ${rentV}</span>`;
     else line = `<span class="p">${c.g}㎡ · ${c.s != null ? `${saleV}${skTag} · <span class="nx">전세 없음</span>` : noTxt}${cmp}${chg}${flTag}</span>`;
@@ -1190,8 +1222,12 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
     F.curCols = cols.slice();
     const folded = new Set(S.opts.colFold || []);
     const td = (code, k) => { const arr = cell.get(`${code}|${k}`) || []; if (code === 'ALL') return `<td><div class="opflow">${arr.map(cardHtml).join('')}</div></td>`; return folded.has(code) ? `<td class="fold" data-code="${code}" title="접힌 지역 — 눌러서 펴기">${arr.length ? arr.length + '장' : ''}</td>` : `<td>${arr.map(cardHtml).join('')}</td>`; };
-    const inv = S.opts.axis === 'inv';
-    const head = ONE ? `<tr><th class="band">${inv ? '투자금' : '억대'}</th><th class="opall">전체 <small>지역 ${used.size}곳 · 억대 칸 안은 비싼 순</small></th></tr>` : `<tr><th class="band">${inv ? '투자금' : '억대'}</th>${cols.map(c => `<th data-code="${c}" class="${folded.has(c) ? 'fold' : ''}" title="눌러서 이 지역 열 접기 · 숨기기 · 옮기기"><span class="opgrip" data-grip="${c}" title="잡고 옆으로 끌면 이 열을 옮겨요">⠿</span>${folded.has(c) ? esc(regName(c).replace(/^\S+시\s+/, '')) : colName(c)}</th>`).join('')}</tr>`;
+    const inv = S.opts.axis === 'inv', real = S.opts.axis === 'real';
+    /* 2026.12 열 제목 아래 요약: 호가 판 = 비교 달 대비 오른/내린 카드 수 · 실거래 판 = 3달 신고가/신저가 카드 수 */
+    const sumOf = new Map();
+    for (const c of list) { const k = real ? (c.rlHi ? 'u' : c.rlLo ? 'd' : '') : c.cmp && c.cmp.kind === 'up' ? 'u' : c.cmp && c.cmp.kind === 'dn' ? 'd' : ''; if (!k) continue; const o = sumOf.get(c.it.code) || { u: 0, d: 0 }; o[k]++; sumOf.set(c.it.code, o); }
+    const sumHtml = (code) => { const o = sumOf.get(code); if (!o) return ''; return `<small class="opsum" title="${real ? '3달 신고가 · 신저가 카드 수' : `${esc(cmpName())} 대비 매매 호가가 오른 · 내린 카드 수`}">${o.u ? `<b class="up">${real ? '신고' : '▲'}${o.u}</b>` : ''}${o.u && o.d ? ' ' : ''}${o.d ? `<b class="dn">${real ? '신저' : '▼'}${o.d}</b>` : ''}</small>`; };
+    const head = ONE ? `<tr><th class="band">${inv ? '투자금' : real ? '실거래' : '억대'}</th><th class="opall">전체 <small>지역 ${used.size}곳 · 억대 칸 안은 비싼 순</small></th></tr>` : `<tr><th class="band">${inv ? '투자금' : real ? '실거래' : '억대'}</th>${cols.map(c => `<th data-code="${c}" class="${folded.has(c) ? 'fold' : ''}" title="눌러서 이 지역 열 접기 · 숨기기 · 옮기기"><span class="opgrip" data-grip="${c}" title="잡고 옆으로 끌면 이 열을 옮겨요">⠿</span>${folded.has(c) ? esc(regName(c).replace(/^\S+시\s+/, '')) : colName(c)}${folded.has(c) ? '' : sumHtml(c)}</th>`).join('')}</tr>`;
     // 보여 줄 억대 줄: 가격대를 골랐으면 그 칸들 · 아니면 카드가 있는 맨 위~맨 아래 (단지가 있을 때만)
     let top = 0, bot = bs.length - 1;
     const selI = pOn ? bs.map((b, i) => (F.bandIn(b) ? i : -1)).filter(i => i >= 0) : [];
@@ -1216,7 +1252,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
     }
     if (showSel && bot < bs.length - 1) { const n = listR.filter(c => { const k = bandIdx(bs, c.v); return k > bot; }).length; rows += `<tr class="opext" data-ext="down"><td colspan="${W}"><span>▼ 아래로 한 칸 넓히기 · ${esc(bs[bot + 1].label)}${n ? ` (그 아래 카드 ${n}장)` : ''}</span></td></tr>`; }
     const nor = inv && list.some(c => rowOf(bs, c) === 'nor') ? `<tr class="none"><th class="band" title="매매 호가는 있는데 전세 호가가 없어(최근 3개월에도 없음) 투자금을 계산하지 못한 카드">전세 호가 없음</th>${cols.map(c => td(c, 'nor')).join('')}</tr>` : '';
-    const none = pOn ? '' : `<tr class="none"><th class="band" title="매매 값이 없는 카드 (호가 없음${S.fill.sr.on ? ' · 기간 안 실거래도 없음' : ''})">가격 없음</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;   // 가격대를 고르면 호가 없음 줄은 숨김
+    const none = pOn ? '' : `<tr class="none"><th class="band" title="${real ? `최근 ${S.opts.rper || 3}개월 안에 매매 실거래가 없는 카드` : `매매 값이 없는 카드 (호가 없음${S.fill.sr.on ? ' · 기간 안 실거래도 없음' : ''})`}">${real ? '최근 거래 없음' : '가격 없음'}</th>${cols.map(c => td(c, 'none')).join('')}</tr>`;   // 가격대를 고르면 호가 없음 줄은 숨김
     root.dataset.size = S.opts.size || 'm';
     const rgEmpty = rgOn() && rgTotal - rgHid === 0;                    // 고른 권역에 카드가 하나도 없음
     const rgHas = rgEmpty && (S.opts.trk ? allCols().some(rgOk) : Object.values(S.items).some(it => it && rgOk(it.code)));   // 단지는 있는데 필터로 숨었는지
@@ -1232,9 +1268,10 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
     const cc = (k) => list.filter(c => c.cmp && c.cmp.kind === k).length;
     const nAlt = list.filter(c => c.rAlt).length, nSR = list.filter(c => c.sR).length, nRR = list.filter(c => c.rR).length;
     const cmpTxt = S.opts.cmp ? ` · ${cmpName()} 대비${inv ? ' 투자금' : ''} 오름 ${cc('up')} · 내림 ${cc('dn')} · 그대로 ${cc('same')}${cc('new') ? ` · 새 호가 ${cc('new')}` : ''}${cmpHid ? ` · 그대로이거나 비교할 호가가 없는 카드 ${cmpHid}장 숨김` : ''}` : '';
+    TR.later();                                                                // 🏁 거래·매물 순위 (판 다음에)
     G.later();                                                                 // 아래 그래프 두 개는 판을 먼저 보여 준 뒤, 화면 가까이 있을 때만 (2026.12 속도)
     remind();
-    document.getElementById('opCapT').textContent = `${rgOn() ? `· ${rgLabel()} ` : ''}· ${S.opts.vm ? ymLabel(S.opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : '매매 호가'} 기준 · 카드 ${list.length}장`;
+    document.getElementById('opCapT').textContent = `${rgOn() ? `· ${rgLabel()} ` : ''}· ${S.opts.vm ? ymLabel(S.opts.vm) : (() => { const ms = monthsAll(); return ms[0] ? ymLabel(ms[0]) : ''; })()} · ${inv ? '투자금(매매−전세)' : real ? `매매 실거래(최근 ${S.opts.rper || 3}개월)` : '매매 호가'} 기준 · 카드 ${list.length}장`;
     document.getElementById('opSum').innerHTML = esc(`${S.opts.trk ? '시세트래킹 ' : ''}단지 ${nCx}개 · 카드 ${nCard}장 (호가 있음 ${nQ}) · 지역 ${ONE ? used.size : cols.length}곳${hid ? ` · 필터로 숨긴 카드 ${hid}장` : ''}${ydHid ? ` · 앞마당 밖 카드 ${ydHid}장` : ''}${rgHid ? ` · 권역(${rgLabelR()}) 밖 카드 ${rgHid}장` : ''}${fHid ? ` · 가격대·지역으로 뺀 카드 ${fHid}장` : ''}${nAlt && (inv || S.opts.rent) ? ` · 지난 전세 호가 ${nAlt}장` : ''}${nSR ? ` · 매매 실거래로 채움 ${nSR}장` : ''}${nRR ? ` · 전세 실거래로 채움 ${nRR}장` : ''}${cmpTxt}`);
     F.draw(all);
     rgDraw(rgCnt, rgTotal); barDraw();
@@ -2650,6 +2687,122 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
       if (!io || near.size) sched();
     }
     return { draw, later, jump, favClick, cntClick, cardDlg, toggleFav, isFav };
+  })();
+
+  /* ═════════ 🏁 거래·매물 순위 (2026.12 · 한판 앱 순위 카드) ═════════
+     지금 판에 보이는 카드(필터·권역·지역 거르기 적용)를 기준으로 순위를 매겨요.
+     · 회전율   : 최근 12달(이번 달 빼고) 매매 건수(모든 평형, 직거래 제외) ÷ 세대수. ↑↓ = 직전 3달을 1년으로 늘린 값이 1년 평균보다 25% 넘게 활발·뜸함
+     · 매물 증감 : 수집한 매매 매물 수(한판 달별 기록) — 가장 최근 달 vs 1·3달 전 (두 달 모두 수집된 평형만 더함)
+     · 거래 증감 : 매매 건수 직전 n달 vs 그 전 n달 (이번 달은 신고가 덜 돼서 뺌)
+     · 단위 '지역' = 회전율·거래는 그 시군구 전체 단지(K-apt 세대수가 있는 단지) · 매물은 판에 있는 카드 합계 */
+  const TR = (() => {
+    const kapt = new Map();                  // 지역코드 → K-apt 세대수 표 (지역 회전율용)
+    let tm = 0, all = false, waitTok = 0;
+    const opt = () => (S.opts.tr = Object.assign({ show: true, open: true, m: 't', u: 'cx', p: 3, lk: 1 }, S.opts.tr || {}));
+    const LAB = { t: '회전율', l: '매물 증감', d: '거래 증감' };
+    /** 기준 달(이번 달)에서 i 달 앞 */
+    const mAgo = (i) => ymAdd(nowYm(), -i);
+    const sumM = (m, list) => (m ? list.reduce((a, ym) => a + (m[ym] || 0), 0) : 0);
+    const range = (a, b) => { const out = []; for (let i = a; i <= b; i++) out.push(mAgo(i)); return out; };   // a~b 달 전
+    const ymS = (ym) => `${String(Math.floor(ym / 100)).slice(2)}.${ym % 100}`;
+    const lab2 = (ms) => `${ymS(ms[ms.length - 1])}~${ymS(ms[0])}`;
+    /** 카드의 달별 매물 수 기록 { YYYYMM: { sn } } */
+    function histOf(c) {
+      if (String(c.it.n).startsWith('trk:')) { const t = typeof Tracking !== 'undefined' && Tracking.all().find(x => 'trk:' + x.id === c.it.n); return t ? t.quotes || {} : {}; }
+      return hist(c.it, c.g);
+    }
+    function need() { const o = opt(); return o.m === 'l' ? 0 : Math.floor(mAgo(o.m === 'd' ? 2 * o.p + 1 : 13) / 100); }   // 필요한 가장 이른 해
+    function compute() {
+      const o = opt(), list = LAST_LIST || [], rows = [];
+      const cx = new Map();                                        // 단지 → { n, nm, code, key, hh, cards }
+      for (const c of list) { const k = `${c.it.code}|${c.it.key || c.it.n}`; const x = cx.get(k) || { n: c.it.n, nm: c.it.nm, code: c.it.code, key: c.it.key, hh: +c.it.hh || 0, cards: [] }; x.cards.push(c); cx.set(k, x); }
+      const codes = [...new Set(list.map(c => c.it.code))];
+      if (o.m === 'l') {                                           // 매물 증감 (수집 기록)
+        let L = 0; list.forEach(c => { const H = histOf(c); Object.keys(H).forEach(y => { if (H[y] && H[y].sn != null && +y > L) L = +y; }); });
+        if (!L) return { rows, note: '매물 수 기록이 없어요. ② 수집 결과를 올리면 달마다 쌓여요.' };
+        const B = ymAdd(L, -o.lk);
+        const pick = (H) => { const a = H[L] && H[L].sn; let bm = 0; Object.keys(H).map(Number).forEach(y => { if (y <= B && H[y] && H[y].sn != null && y > bm) bm = y; }); return a != null && bm ? { a, b: H[bm].sn } : null; };
+        const add = (map, k, base, v) => { const x = map.get(k) || { ...base, a: 0, b: 0, nc: 0 }; x.a += v.a; x.b += v.b; x.nc++; map.set(k, x); };
+        const g = new Map();
+        for (const [k, x] of cx) for (const c of x.cards) { const v = pick(histOf(c)); if (!v) continue; if (o.u === 'cx') add(g, k, { n: x.n, nm: x.nm, sub: regName(x.code), code: x.code }, v); else add(g, x.code, { nm: regName(x.code), sub: '', code: x.code }, v); }
+        g.forEach(x => { if (x.b > 0) rows.push({ ...x, y: (x.a - x.b) / x.b * 100, vtx: `${x.a - x.b > 0 ? '+' : ''}${x.a - x.b}개`, small: `${x.b}→${x.a}`, sub: x.sub || `카드 ${x.nc}장` }); });
+        return { rows, div: true, pct: true, note: `수집한 매매 매물 수 · ${ymS(L)}월 vs ${o.lk}달 전(${ymS(B)}월 또는 그 앞 기록) · 빨강 늘어남 · 파랑 줄어듦` };
+      }
+      const from = need(), miss = codes.filter(c => !Real.ready(c) || Real.loadedFrom(c) > from);
+      if (miss.length) return { load: miss, from };
+      if (o.m === 't') {                                           // 회전율
+        const M12 = range(1, 12), M3 = range(1, 3);
+        if (o.u === 'cx') {
+          for (const x of cx.values()) { const m = x.key && Real.monthly(x.code)?.get(x.key); if (!x.hh || !m) continue; const n12 = sumM(m, M12), n3 = sumM(m, M3);
+            rows.push({ n: x.n, nm: x.nm, sub: `${regName(x.code)} · ${x.hh.toLocaleString()}세대`, code: x.code, y: n12 / x.hh * 100, q: n3 * 4 / x.hh * 100, small: `${n12}건` }); }
+        } else {
+          const miss2 = codes.filter(c => !kapt.has(c)); if (miss2.length) return { kapt: miss2 };
+          for (const code of codes) { const mon = Real.monthly(code), kp = kapt.get(code); if (!mon || !kp) continue; let h = 0, n12 = 0, n3 = 0, nc = 0;
+            for (const [key, m] of mon) { const hh = +((kp.m || {})[key] || [])[0] || 0; if (!hh) continue; h += hh; n12 += sumM(m, M12); n3 += sumM(m, M3); nc++; }
+            if (h) rows.push({ nm: regName(code), sub: `지역 전체 ${nc}단지 · ${h.toLocaleString()}세대`, code, y: n12 / h * 100, q: n3 * 4 / h * 100, small: `${n12.toLocaleString()}건` }); }
+        }
+        return { rows, turn: true, note: `최근 12달(${lab2(M12)}) 매매 ÷ 세대수 · 모든 평형 · 직거래 제외 · ↑↓ 직전 3달이 1년 평균보다 활발·뜸함${o.u === 'rg' ? ' · 지역 = 그 시군구에서 세대수를 아는 단지 전체' : ''}` };
+      }
+      const cur = range(1, o.p), prev = range(o.p + 1, 2 * o.p);   // 거래 증감
+      if (o.u === 'cx') {
+        for (const x of cx.values()) { const m = x.key && Real.monthly(x.code)?.get(x.key); if (!m) continue; const a = sumM(m, cur), b = sumM(m, prev); if (!a && !b) continue;
+          rows.push({ n: x.n, nm: x.nm, sub: regName(x.code), code: x.code, y: a - b, vtx: `${a - b > 0 ? '+' : ''}${a - b}건`, small: `${b}→${a}` }); }
+        return { rows, div: true, note: `매매 건수(모든 평형) ${lab2(cur)} vs ${lab2(prev)} · 건수 차이로 줄 세움 (적은 건수의 %는 크게 튀어서) · 이번 달은 신고가 덜 돼서 뺌` };
+      }
+      for (const code of codes) { const mon = Real.monthly(code); if (!mon) continue; let a = 0, b = 0; mon.forEach(m => { a += sumM(m, cur); b += sumM(m, prev); });
+        if (b) rows.push({ nm: regName(code), sub: '지역 전체 단지', code, y: (a - b) / b * 100, vtx: `${a >= b ? '+' : ''}${((a - b) / b * 100).toFixed(0)}%`, small: `${b.toLocaleString()}→${a.toLocaleString()}` }); }
+      return { rows, div: true, pct: true, note: `지역 전체 매매 건수 ${lab2(cur)} vs ${lab2(prev)} · 이번 달은 신고가 덜 돼서 뺌` };
+    }
+    function draw() {
+      const P = document.getElementById('opRankP'); if (!P) return;
+      const o = opt(); P.hidden = !o.show; if (!o.show) return;
+      const seg = (k, list, cur) => `<span class="seg">${list.map(([v, t]) => `<button type="button" data-${k}="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</span>`;
+      const ctl = `${seg('trm', [['t', '회전율'], ['l', '매물 증감'], ['d', '거래 증감']], o.m)} ${seg('tru', [['cx', '단지'], ['rg', '지역']], o.u)} ${o.m === 'd' ? seg('trp', [[3, '3달'], [6, '6달'], [12, '1년']], o.p) : o.m === 'l' ? seg('trl', [[1, '1달 전'], [3, '3달 전']], o.lk) : ''}`;
+      const headH = `<div class="ph"><strong data-trtog="1" title="접기/펴기">${o.open ? '▼' : '▶'} 🏁 거래·매물 순위</strong>${o.open ? ctl : ''}<span class="grow" style="flex:1"></span><button type="button" data-trtop="1">↑ 표로</button><button type="button" data-trtog="1">${o.open ? '접기' : '펴기'}</button><button type="button" data-trhide="1">숨기기 ✕</button></div>`;
+      if (!o.open) { P.innerHTML = headH; return; }
+      if (!(LAST_LIST || []).length) { P.innerHTML = headH + '<p class="hint" style="margin:8px 0 2px">판에 보이는 카드가 없어요.</p>'; return; }
+      const R = compute();
+      if (R.load || R.kapt) {
+        P.innerHTML = headH + `<p class="hint" style="margin:8px 0 2px">${R.load ? `실거래 자료를 불러오는 중… (${R.load.length}개 지역)` : `세대수 자료를 불러오는 중… (${R.kapt.length}개 지역)`}</p>`;
+        const tok = ++waitTok;
+        const job = R.load ? Real.load(R.load, null, R.from) : Promise.all(R.kapt.map(c => Data.kapt(c).then(k => kapt.set(c, k)).catch(() => kapt.set(c, { m: {} }))));
+        Promise.resolve(job).then(() => { if (tok === waitTok) draw(); }).catch(e => console.warn('[onepan] 순위', e));
+        return;
+      }
+      const L = R.rows.sort((a, b) => b.y - a.y), show = all ? L : L.slice(0, 15);
+      let body = '';
+      if (R.turn) {
+        const mx = L.length ? L[0].y || 1 : 1, mn = L.length ? L[L.length - 1].y : 0, col = (y) => { const f = mx === mn ? 0.5 : (y - mn) / (mx - mn); return `rgb(${[179, 179, 179].map((v, i) => Math.round(v + ([229, 72, 77][i] - v) * f)).join(',')})`; };
+        body = show.map((x, i) => `<div class="rw"><span class="rk">${i + 1}</span><span class="nm" ${x.n ? `data-trn="${esc(String(x.n))}"` : `data-trc="${x.code}"`}><b>${esc(x.nm)}</b><span>${esc(x.sub)}</span></span><span class="bar"><i style="width:${Math.max(2, x.y / mx * 100).toFixed(0)}%;background:${col(x.y)}"></i></span>` +
+          `<span class="v">${x.y.toFixed(1)}%<small>${x.q > x.y * 1.25 ? '↑' : x.q < x.y * 0.75 ? '↓' : ''} ${x.small}</small></span></div>`).join('');
+      } else {
+        const mx = Math.max(1, ...L.map(x => Math.abs(x.y)));
+        body = show.map((x, i) => { const up = x.y > 0, w = Math.min(50, Math.abs(x.y) / mx * 50);
+          return `<div class="rw"><span class="rk">${i + 1}</span><span class="nm" ${x.n ? `data-trn="${esc(String(x.n))}"` : `data-trc="${x.code}"`}><b>${esc(x.nm)}</b><span>${esc(x.sub)}</span></span><span class="bar dv"><span class="z"></span><i style="${up ? 'left:50%' : 'right:50%'};width:${w.toFixed(1)}%;background:${up ? '#e5484d' : '#3e8bff'}"></i></span>` +
+            `<span class="v"><b class="${x.y > 0 ? 'cu' : x.y < 0 ? 'cd' : ''}">${x.vtx || (x.y > 0 ? '+' : '') + x.y.toFixed(0) + '%'}</b><small>${x.small}</small></span></div>`; }).join('');
+      }
+      P.innerHTML = headH + (L.length ? `<div class="trk2">${body}${L.length > 15 ? `<div class="more" data-trall="1">${all ? '접기 ▴' : `전체 ${L.length}개 보기 ▾`}</div>` : ''}</div>` : `<p class="hint" style="margin:8px 0 2px">${R.note && !R.rows ? R.note : '비교할 자료가 없어요.'}</p>`) +
+        `<p class="hint" style="margin:6px 0 0">${esc(R.note || '')} · 지금 판에 보이는 카드 기준 · 이름을 누르면 판에서 찾아요</p>`;
+    }
+    function click(e) {
+      const o = opt(), b = (k) => e.target.closest(`[data-${k}]`);
+      let x;
+      if (b('trtog')) { o.open = !o.open; saveOpts(); return draw(); }
+      if (b('trhide')) { o.show = false; saveOpts(); labels(); draw(); return U.toast('순위 칸을 숨겼어요. 위의 🏁 순위 단추로 다시 볼 수 있어요.'); }
+      if (b('trtop')) return root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if ((x = b('trm'))) { o.m = x.dataset.trm; all = false; saveOpts(); return draw(); }
+      if ((x = b('tru'))) { o.u = x.dataset.tru; all = false; saveOpts(); return draw(); }
+      if ((x = b('trp'))) { o.p = +x.dataset.trp; saveOpts(); return draw(); }
+      if ((x = b('trl'))) { o.lk = +x.dataset.trl; saveOpts(); return draw(); }
+      if (b('trall')) { all = !all; return draw(); }
+      if ((x = b('trn'))) { const el = document.querySelector(`#opWrap .opcard[data-n="${CSS.escape(x.dataset.trn)}"]`); if (!el) return U.toast('그 단지 카드는 지금 판에 안 보여요 (휴대폰 넘겨 보기 · 접힌 열)'); el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1800); return; }
+      if ((x = b('trc'))) { const t = document.querySelector(`#opWrap th[data-code="${x.dataset.trc}"]`); if (!t) return U.toast('그 지역은 지금 판에 보이지 않아요'); root.scrollIntoView({ behavior: 'smooth', block: 'start' }); t.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1800); }
+    }
+    function labels() { const g = document.getElementById('opGoRank'); if (g) g.textContent = opt().show ? '🏁 순위 ↓' : '🏁 순위 보이기'; }
+    function jump() { const o = opt(); if (!o.show || !o.open) { o.show = true; o.open = true; saveOpts(); } draw(); labels(); const el = document.getElementById('opRankP'); if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); }
+    /** 판을 그린 뒤 조금 있다가 (판이 먼저 보이게) */
+    function later() { labels(); clearTimeout(tm); tm = setTimeout(draw, 120); }
+    return { draw, later, click, jump };
   })();
 
   /* ═════════ 🔌 수집 도우미 (크롬 확장) 연결 — E3 (2026.12) ═════════
