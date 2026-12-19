@@ -97,7 +97,7 @@ body.m-full #mView { padding: 0; overflow: hidden; }
 /* ── 하단 메뉴 ── */
 #mNav { position: fixed; left: 12px; right: 12px; bottom: calc(var(--safe-b) + 12px); height: 66px; z-index: 30;
   background: var(--card); border: 1px solid var(--navline); border-radius: 20px; display: flex; justify-content: space-around; align-items: center;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .3); }   /* 2026.12 그림자 가볍게 (스크롤이 덜 무거움) */
 #mNav button { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 62px; min-height: 52px; justify-content: center;
   background: none; border: 0; color: var(--sub); font-size: 11px; cursor: pointer; }
 #mNav button.on { color: var(--nav-on); font-weight: 600; }
@@ -161,7 +161,19 @@ body.m-full #mNav button span { display: none; }
 .op-card.noq { opacity: .75; }
 .op-nm { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-tag { display: inline-block; font-size: 11px; color: var(--hero-sub); margin-right: 4px; }
-.op-fab { position: fixed; right: 16px; bottom: calc(var(--safe-b) + 92px); z-index: 25; border-radius: 24px; box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
+.op-fab { position: fixed; right: 16px; bottom: calc(var(--safe-b) + 92px); z-index: 25; border-radius: 24px; box-shadow: 0 3px 10px rgba(0, 0, 0, .35); }
+/* 2026.12 한판 속도·찾기: 화면 밖 카드는 그리기 건너뜀 · 칸 접기 · 찾은 카드 반짝 · 찾기 결과 */
+.op-card { content-visibility: auto; contain-intrinsic-size: auto 62px; }
+.op-more { display: block; width: 100%; min-height: 42px; margin: 0 0 8px; border: 1px dashed var(--line2); border-radius: 12px; background: none; color: var(--sub); font-size: 13px; cursor: pointer; }
+.op-undo { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--gold-line); border-radius: 12px; background: var(--gold-soft); color: var(--gold); font-size: 13px; }
+.op-undo .m-chip { flex: none; min-height: 30px; }
+.m-chips.op-off .m-chip.on { opacity: .45; }
+.op-flash { animation: opFlash 2.2s ease-out; }
+@keyframes opFlash { 0%, 45% { background: var(--acc-soft); border-color: var(--acc); box-shadow: inset 0 0 0 2px var(--acc); } 100% { box-shadow: inset 0 0 0 0 transparent; } }
+.op-hits { padding: 10px 4px 4px; border-bottom: 1px solid var(--line); }
+.op-hits-h { font-size: 15px; margin-bottom: 2px; }
+.op-hit { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 4px; border: 0; background: none; color: inherit; text-align: left; font-size: 13.5px; cursor: pointer; }
+.op-hit + .op-hit { border-top: 1px dashed var(--line); }
 
 /* ── 지도 (M3) ── */
 .map-wrap { position: fixed; inset: 0; background: var(--map); }

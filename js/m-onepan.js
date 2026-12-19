@@ -5,6 +5,8 @@
      별표·태그·메모 · ② 수집 결과 올리기(미리보기 → 복구 지점 → 올리기)
    · PC 에서만: ① 수집용 엑셀 받기 · 한판 엑셀/이미지 · 달별 기록 지우기 · 지역 순서·억대 칸 설정
    · 2026.12 빈 값 채우기: 매매 호가 없으면 실거래(빨강·날짜) · 전세는 지난 호가(주황) → 실거래(빨강) — 필터 창에서 켜고 끔 (기기마다 따로)
+   · 2026.12 속도·칩·찾기: 판 계산 기억 · 보이는 만큼만 그리기(칸마다 30장 + 더 보기) · 칩 줄 위치 유지(시·도 여러 개 고르기) ·
+     칩 줄을 밀 때 다음 지역으로 넘어가던 것 고침 · 🔍 한판에서 단지 찾기 → 그 억대 줄로 이동해 반짝
    · 계산은 모두 js/onepan-core.js (PC 한판정리 탭과 같은 규칙 · 같은 저장 apt.onepan.v1 / apt.onepanOpts.v1)
    ───────────────────────────────────────────────────────── */
 (() => {
@@ -25,21 +27,68 @@
     loaded = true;
   }
 
-  /* ── 판 계산 (PC render 와 같은 순서: 카드 → 비교 → 칸) ── */
+  /* ── 판 계산 (PC render 와 같은 순서: 카드 → 비교 → 칸) ──
+     2026.12 속도: 한 번 계산한 판은 기억해 두고(BC), 호가·필터·별표 등이 바뀔 때만(dirty) 다시 계산.
+     시·도 칩·억대 이동·지역 넘기기는 계산 없이 꺼내 쓰기만 함 */
+  let BC = null, POOL = null;
+  const dirty = () => { BC = null; POOL = null; };
+  const coll = new Intl.Collator('ko');
+  /** 검색으로 단지를 찾아갈 때 잠깐 푼 것: { filt: 필터를 잠깐 안 씀, sg: 그 전 시·도 선택 } — 저장은 안 함 */
+  let TEMP = null;
+  /** 필터 없이 카드 계산 (설정은 그대로 두고 계산하는 동안만 잠깐 바꿨다가 바로 되돌림 — 저장 안 됨) */
+  function noFilter(fn) {
+    const o = S.opts, keep = { f: o.f, f2: o.f2, invMax: o.invMax };
+    o.f = Object.assign({}, o.f, { hh: 0, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }); o.f2 = { star: false, tag: '', surge: false }; o.invMax = 0;
+    try { return fn(); } finally { o.f = keep.f; o.f2 = keep.f2; o.invMax = keep.invMax; }
+  }
+  const sgRank = (k) => { const i = C.SIDO_ORDER.indexOf(k); return i < 0 ? 99 : i; };
   function board() {
-    if (C.Real.on()) C.Real.load((o => (o.trk && typeof Tracking !== 'undefined' ? Tracking.all() : Object.values(S.items)).map(it => it.code))(S.opts), () => draw());
-    const bs = C.bands(), got = C.cards();
-    const list = got.list; list.forEach(c => { c.cmp = C.cmpOf(c, bs); });
-    const byCode = new Map();
-    for (const c of list) { const a = byCode.get(c.it.code) || []; a.push(c); byCode.set(c.it.code, a); }
+    if (BC) return BC;
+    const bs = C.bands(), got = TEMP && TEMP.filt ? noFilter(() => C.cards()) : C.cards();
+    const list = got.list, byCode = new Map(), bySg = new Map();
+    for (const c of list) {
+      c.cmp = C.cmpOf(c, bs); c.row = C.rowOf(bs, c); c.sk = C.sidoKey(c.it.code);
+      const a = byCode.get(c.it.code); if (a) a.push(c); else byCode.set(c.it.code, [c]);
+      const b = bySg.get(c.sk); if (b) b.push(c); else bySg.set(c.sk, [c]);
+    }
     const order = C.columns().filter(code => byCode.has(code));
-    for (const code of byCode.keys()) if (!order.includes(code)) order.push(code);
-    return { bs, list, hid: got.hid, byCode, order };
+    const inOrder = new Set(order); for (const code of byCode.keys()) if (!inOrder.has(code)) order.push(code);
+    const sgs = [...bySg.keys()].sort((a, b) => sgRank(a) - sgRank(b));
+    BC = { bs, list, hid: got.hid, byCode, bySg, order, sgs, secs: new Map() };
+    if (C.Real.on()) C.Real.load((S.opts.trk && typeof Tracking !== 'undefined' ? Tracking.all() : Object.values(S.items)).map(it => it.code), () => { dirty(); draw(); });
+    return BC;
   }
   function curCode(order) {
     let code = Store.get(CKEY, '');
     if (!order.includes(code)) code = order[0] || '';
     return code;
+  }
+  /** 억대별에서 고른 시·도 (여러 개) — 빈 배열 = 전체 */
+  function getSel(B) {
+    const v = Store.get(SKEY, ''), a = Array.isArray(v) ? v : v ? [v] : [];   // 예전에는 한 개(글자)로 저장
+    return a.filter(k => B.sgs.includes(k));
+  }
+  const setSel = (a) => Store.set(SKEY, a);
+  const layout = () => (Store.get(LKEY, 'reg') === 'band' ? 'band' : 'reg');
+  const noneLabel = () => (S.opts.axis === 'real' ? '최근 거래 없음' : '가격 없음');
+  /** 칸(섹션) 목록 — 고른 시·도·지역마다 한 번만 만들어 기억 */
+  function sections(B, rows) {
+    const out = [];
+    B.bs.forEach((b, i) => { if (rows.get(i)) out.push({ id: String(i), label: b.label, arr: rows.get(i), jump: true }); });
+    if (rows.get('nor')) out.push({ id: 'nor', label: '전세 호가 없음', arr: rows.get('nor'), none: true });
+    if (rows.get('none')) out.push({ id: 'none', label: noneLabel(), arr: rows.get('none'), none: true, jump: true });
+    return out;
+  }
+  const group = (cs) => { const rows = new Map(); for (const c of cs) { const a = rows.get(c.row); if (a) a.push(c); else rows.set(c.row, [c]); } return rows; };
+  function bandSecs(B, sel) {
+    const key = 'b:' + sel.join(','); let v = B.secs.get(key); if (v) return v;
+    const cs = (sel.length ? sel.flatMap(k => B.bySg.get(k) || []) : B.list.slice())
+      .sort((a, b) => ((b.v ?? -Infinity) - (a.v ?? -Infinity)) || coll.compare(a.it.nm, b.it.nm));
+    v = sections(B, group(cs)); B.secs.set(key, v); return v;
+  }
+  function regSecs(B, code) {
+    const key = 'r:' + code; let v = B.secs.get(key); if (v) return v;
+    v = sections(B, group(C.sortCards((B.byCode.get(code) || []).slice()))); B.secs.set(key, v); return v;
   }
 
   /* ── 카드 한 장 ── */
@@ -77,57 +126,183 @@
       <span style="text-align:right;flex:none"><b style="font-size:16px">${main}</b><span style="display:block;font-size:11px">${ch}</span></span></button>`;
   }
 
-  /* ── 화면 ── */
+  /* ── 화면 ──
+     2026.12 속도: ① 처음엔 위쪽 칸 몇 개만 그리고 아래로 내리면 이어서 그림 ② 칸마다 카드 30장까지만 펼치고 나머지는 [더 보기]
+     ③ 칩을 눌러도 칩 줄은 다시 그리지 않음(색만 바꿈) → 옆으로 밀어 둔 위치가 그대로 */
+  const FOLD = 30, STEP = 100, CHUNK = 60;
+  let R = null, io = null;           // R = 지금 그리는 칸들 { secs, shown(칸별 펼친 장 수), upto(그린 칸 수) }
+  function keepSx(fn) {               // 가로로 밀어 둔 칩 줄 위치 기억 → 다시 그린 뒤 되돌림
+    const sx = {}; if (root) root.querySelectorAll('[data-sx]').forEach(e => { sx[e.dataset.sx] = e.scrollLeft; });
+    fn();
+    if (root) root.querySelectorAll('[data-sx]').forEach(e => { if (sx[e.dataset.sx]) e.scrollLeft = sx[e.dataset.sx]; });
+  }
   function draw() {
     if (!root || !root.isConnected) return;
+    keepSx(drawNow);
+  }
+  function drawNow() {
     const B = board(), o = S.opts, code = curCode(B.order), idx = B.order.indexOf(code), N = B.order.length;
-    const lay = Store.get(LKEY, 'reg') === 'band' ? 'band' : 'reg';
-    const sgs = [...new Set(B.order.map(C.sidoKey))].sort((a, b) => C.SIDO_ORDER.indexOf(a) - C.SIDO_ORDER.indexOf(b));
-    let sg = Store.get(SKEY, ''); if (sg && !sgs.includes(sg)) sg = '';
+    const lay = layout(), sel = getSel(B);
     SHOWREG = lay === 'band';
     const nItems = o.trk ? new Set(B.list.map(c => c.it.id)).size : Object.keys(S.items).length;
     const last = (o.log || [])[0];
     const ps = (o.f && o.f.ps) || [];
     const fN = (ps.length ? 1 : 0) + (o.f.hh ? 1 : 0) + (o.f.yr ? 1 : 0) + (o.vm ? 1 : 0) + (o.f2 && (o.f2.star || o.f2.tag) ? 1 : 0);
-    let body = '';
+    const tf = TEMP && TEMP.filt;
+    let empty = '';
     if (!nItems) {
-      body = `<div class="m-card m-soon"><b>${o.trk ? '시세트래킹에 담은 단지가 없어요' : '아직 한판에 넣은 단지가 없어요'}</b><p class="m-note">${o.trk ? '시세트래킹에 단지를 담으면 여기서 억대별로 보여요.' : '[＋ 단지 넣기]로 단지와 평형을 고르거나, PC에서 "지역 전체 넣기"로 한꺼번에 넣을 수 있어요.'}</p>${o.trk ? '' : `<button class="m-btn pri" data-add>＋ 단지 넣기</button>`}</div>`;
+      empty = `<div class="m-card m-soon"><b>${o.trk ? '시세트래킹에 담은 단지가 없어요' : '아직 한판에 넣은 단지가 없어요'}</b><p class="m-note">${o.trk ? '시세트래킹에 단지를 담으면 여기서 억대별로 보여요.' : '[＋ 단지 넣기]로 단지와 평형을 고르거나, PC에서 "지역 전체 넣기"로 한꺼번에 넣을 수 있어요.'}</p>${o.trk ? '' : `<button class="m-btn pri" data-add>＋ 단지 넣기</button>`}</div>`;
     } else if (!N) {
-      body = `<div class="m-card m-soon"><b>지금 필터에 맞는 카드가 없어요</b><p class="m-note">카드 ${B.hid}장이 필터 때문에 숨어 있어요.</p><button class="m-btn" data-filter>필터 바꾸기</button></div>`;
-    } else if (lay === 'band') {                       // 억대별: 모든 지역 카드를 억대 칸마다 비싼 순으로
-      const cs = B.list.filter(c => !sg || C.sidoKey(c.it.code) === sg).sort((a, b) => ((b.v ?? -Infinity) - (a.v ?? -Infinity)) || a.it.nm.localeCompare(b.it.nm, 'ko'));
-      const rows = new Map(); cs.forEach(c => { const k = C.rowOf(B.bs, c); const a = rows.get(k) || []; a.push(c); rows.set(k, a); });
-      const sec = (id, label, arr, extra) => `<div class="op-band${extra || ''}" id="opb-${id}" style="scroll-margin-top:64px"><span>${esc(label)}</span><span class="m-sub">${arr.length}</span></div>${arr.map(cardHtml).join('')}`;
-      const ids = B.bs.map((b, i) => i).filter(i => rows.get(i));
-      const jump = `<div class="m-chips op-jump" style="margin:6px 0 4px;flex-wrap:nowrap;overflow-x:auto">${ids.map(i => `<button class="m-chip" data-jb="${i}">${esc(B.bs[i].label.replace(/\s*이상$/, '↑'))} <span class="m-sub">${rows.get(i).length}</span></button>`).join('')}${rows.get('none') ? '<button class="m-chip" data-jb="none">가격 없음</button>' : ''}</div>`;
-      body = (cs.length ? jump : '<p class="m-empty">이 시·도에는 카드가 없어요.</p>') + ids.map(i => sec(i, B.bs[i].label, rows.get(i))).join('') +
-        (rows.get('nor') ? sec('nor', '전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec('none', S.opts.axis === 'real' ? '최근 거래 없음' : '가격 없음', rows.get('none'), ' none') : '');
-    } else {
-      const cs = C.sortCards(B.byCode.get(code).slice());
-      const rows = new Map(); cs.forEach(c => { const k = C.rowOf(B.bs, c); const a = rows.get(k) || []; a.push(c); rows.set(k, a); });
-      const sec = (label, arr, extra) => `<div class="op-band${extra || ''}"><span>${esc(label)}</span><span class="m-sub">${arr.length}</span></div>${arr.map(cardHtml).join('')}`;
-      body = B.bs.map((b, i) => (rows.get(i) ? sec(b.label, rows.get(i)) : '')).join('') +
-        (rows.get('nor') ? sec('전세 호가 없음', rows.get('nor'), ' none') : '') + (rows.get('none') ? sec(S.opts.axis === 'real' ? '최근 거래 없음' : '가격 없음', rows.get('none'), ' none') : '');
+      empty = `<div class="m-card m-soon"><b>지금 필터에 맞는 카드가 없어요</b><p class="m-note">카드 ${B.hid}장이 필터 때문에 숨어 있어요.</p><button class="m-btn" data-filter>필터 바꾸기</button></div>`;
     }
-    const nCards = N ? B.byCode.get(code).length : 0;
+    const nCards = N ? (B.byCode.get(code) || []).length : 0;
     const layBar = N ? `<div class="m-pad"><div class="m-chips" style="margin:8px 0 0"><button class="m-chip${lay === 'reg' ? ' on' : ''}" data-lay="reg">지역별</button><button class="m-chip${lay === 'band' ? ' on' : ''}" data-lay="band">억대별 (모든 지역)</button></div></div>` : '';
-    const sgBar = `<div class="m-pad"><div class="m-chips" style="margin:8px 0 0"><button class="m-chip${!sg ? ' on' : ''}" data-sg="">전체 ${B.list.length}</button>${sgs.map(k => `<button class="m-chip${sg === k ? ' on' : ''}" data-sg="${k}">${esc(C.SIDO[k] || '기타')} ${B.list.filter(c => C.sidoKey(c.it.code) === k).length}</button>`).join('')}</div></div>`;
-    root.innerHTML = `<div class="m-top"><h1>한판정리</h1><span class="m-row" style="gap:6px"><button class="m-chip${fN ? ' on' : ''}" data-filter>필터${fN ? ' ' + fN : ''}</button><button class="m-chip" data-more aria-label="더 보기">···</button></span></div>
-      ${layBar}${N && lay === 'band' ? sgBar : ''}
+    const sgBar = `<div class="m-pad"><div class="m-chips" data-sx="sg" style="margin:8px 0 0"><button class="m-chip${!sel.length ? ' on' : ''}" data-sg="">전체 ${B.list.length}</button>${B.sgs.map(k => `<button class="m-chip${sel.includes(k) ? ' on' : ''}" data-sg="${k}">${esc(C.SIDO[k] || '기타')} ${(B.bySg.get(k) || []).length}</button>`).join('')}</div></div>`;
+    const undo = TEMP ? `<div class="m-pad"><div class="op-undo"><span class="m-grow">검색한 단지를 보여 주려고 ${tf && TEMP.sg ? '필터와 시·도 선택을' : tf ? '필터를' : '시·도 선택을'} 잠시 풀었어요</span><button class="m-chip" data-undo>되돌리기</button></div></div>` : '';
+    root.innerHTML = `<div class="m-top"><h1>한판정리</h1><span class="m-row" style="gap:6px"><button class="m-chip" data-osearch aria-label="한판에서 단지 찾기">${I.search}</button><button class="m-chip${fN ? ' on' : ''}" data-filter>필터${fN ? ' ' + fN : ''}</button><button class="m-chip" data-more aria-label="더 보기">···</button></span></div>
+      ${layBar}${N && lay === 'band' ? sgBar : ''}${undo}
       ${N && lay === 'reg' ? `<div class="m-pad"><div class="op-pager"><button class="m-icon" data-pg="-1" aria-label="이전 지역">${I.back}</button>
-        <button class="m-grow op-reg" data-regs><b>${esc(regLabel(code))}</b><span class="m-sub">${idx + 1} / ${N} · 카드 ${nCards}장${(() => { if (!N) return ''; const cs = B.byCode.get(code), real = o.axis === 'real'; const u = cs.filter(c => (real ? c.rlHi : c.cmp && c.cmp.kind === 'up')).length, d = cs.filter(c => (real ? c.rlLo : c.cmp && c.cmp.kind === 'dn')).length; return (u ? ` · <span class="m-up">${real ? '신고' : '▲'}${u}</span>` : '') + (d ? ` · <span class="m-down">${real ? '신저' : '▼'}${d}</span>` : ''); })()}</span></button>
+        <button class="m-grow op-reg" data-regs><b>${esc(regLabel(code))}</b><span class="m-sub">${idx + 1} / ${N} · 카드 ${nCards}장${(() => { if (!N) return ''; const cs = B.byCode.get(code) || [], real = o.axis === 'real'; const u = cs.filter(c => (real ? c.rlHi : c.cmp && c.cmp.kind === 'up')).length, d = cs.filter(c => (real ? c.rlLo : c.cmp && c.cmp.kind === 'dn')).length; return (u ? ` · <span class="m-up">${real ? '신고' : '▲'}${u}</span>` : '') + (d ? ` · <span class="m-down">${real ? '신저' : '▼'}${d}</span>` : ''); })()}</span></button>
         <button class="m-icon" data-pg="1" aria-label="다음 지역" style="transform:scaleX(-1)">${I.back}</button></div></div>` : ''}
-      <div class="m-pad"><div class="m-chips" style="margin:10px 0 4px">${[59, 74, 84].map(b => `<button class="m-chip${ps.includes(b) ? ' on' : ''}" data-ps="${b}">${b}</button>`).join('')}
+      <div class="m-pad"><div class="m-chips${tf ? ' op-off' : ''}" data-sx="ps" style="margin:10px 0 4px">${[59, 74, 84].map(b => `<button class="m-chip${ps.includes(b) ? ' on' : ''}" data-ps="${b}">${b}</button>`).join('')}
         <button class="m-chip${o.trk ? ' on' : ''}" data-trk>트래킹 단지</button><button class="m-chip${o.cmp ? ' on' : ''}" data-cmp>지난 호가와 비교</button></div>
         <p class="m-sub" style="margin:0 0 4px">${o.trk ? '시세트래킹 단지로 보는 중 · ' : ''}${o.vm ? `${C.ymLabel(o.vm)} 기록 · ` : ''}${o.axis === 'inv' ? '투자금 기준' : o.axis === 'real' ? `매매 실거래 기준 (최근 ${o.rper || 3}개월 · 노랑 3달 신고가 · 파랑 신저가)` : '매매 호가 기준'} (억)${last && !o.trk ? ` · 최근 올림 ${esc(String(last.at).slice(0, 10))}` : ''}${B.hid ? ` · 숨김 ${B.hid}` : ''}</p></div>
-      <div class="m-pad" id="opBody" style="padding-bottom:80px">${body}</div>
+      <div class="m-pad" id="opBody" style="padding-bottom:80px">${empty}</div>
       ${o.trk || !(typeof Access === 'undefined' || Access.canCollect()) ? '' : `<button class="m-btn pri op-fab" data-up>⬆ 수집 결과 올리기</button>`}
       <input type="file" id="mOpFile" accept=".xlsx,.json" multiple hidden>`;
+    if (!empty) drawBody(B);
+    else stopIo();
+  }
+  /** 카드 부분만 다시 그리기 (시·도 칩 · 지역 넘기기 — 위쪽 칩 줄은 그대로) */
+  function drawBody(B) {
+    B = B || board();
+    const box = $('#opBody', root); if (!box) return;
+    const lay = layout();
+    const secs = lay === 'band' ? bandSecs(B, getSel(B)) : regSecs(B, curCode(B.order));
+    R = { secs, shown: new Map(), upto: 0 };
+    const jumps = secs.filter(s => s.jump);
+    const jump = lay === 'band' && secs.length ? `<div class="m-chips op-jump" data-sx="jump" style="margin:6px 0 4px;flex-wrap:nowrap;overflow-x:auto">${jumps.map(s => `<button class="m-chip" data-jb="${s.id}">${s.id === 'none' ? '가격 없음' : esc(s.label.replace(/\s*이상$/, '↑'))} <span class="m-sub">${s.arr.length}</span></button>`).join('')}</div>` : '';
+    box.innerHTML = (secs.length ? jump : `<p class="m-empty">${lay === 'band' ? '이 시·도에는 카드가 없어요.' : '카드가 없어요.'}</p>`) + '<div id="opSecs"></div><div id="opSent" style="height:1px"></div>';
+    more(CHUNK);
+    watch();
+  }
+  const secHtml = (s) => {
+    const n = Math.min(s.arr.length, R.shown.has(s.id) ? R.shown.get(s.id) : FOLD); R.shown.set(s.id, n);
+    return `<section data-sec="${s.id}"><div class="op-band${s.none ? ' none' : ''}" id="opb-${s.id}" style="scroll-margin-top:64px"><span>${esc(s.label)}</span><span class="m-sub">${s.arr.length}</span></div><div class="op-cards">${s.arr.slice(0, n).map(cardHtml).join('')}</div>${moreBtn(s, n)}</section>`;
+  };
+  const moreBtn = (s, n) => (n < s.arr.length ? `<button type="button" class="op-more" data-ms="${s.id}">더 보기 · 남은 ${s.arr.length - n}장</button>` : '');
+  /** 아래쪽 칸 이어 그리기 — 카드 budget 장쯤 (to 를 주면 그 칸까지 꼭) */
+  function more(budget, to) {
+    if (!R) return;
+    const host = $('#opSecs', root); if (!host) return;
+    let html = '', n = 0;
+    while (R.upto < R.secs.length && (n < budget || (to != null && R.upto <= to))) {
+      const s = R.secs[R.upto++]; html += secHtml(s); n += R.shown.get(s.id);
+    }
+    if (html) host.insertAdjacentHTML('beforeend', html);
+    if (R.upto >= R.secs.length) stopIo();
+  }
+  function stopIo() { if (io) { io.disconnect(); io = null; } }
+  function watch() {
+    stopIo();
+    const sent = $('#opSent', root); if (!sent || !R || R.upto >= R.secs.length) return;
+    if (typeof IntersectionObserver === 'undefined') { more(Infinity); return; }
+    io = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting)) more(CHUNK); }, { root: $('#mView'), rootMargin: '0px 0px 900px 0px' });
+    io.observe(sent);
+  }
+  /** 칸 펼치기 (need: 이 번호의 카드까지는 꼭 보이게) */
+  function expand(id, need) {
+    const s = R && R.secs.find(x => x.id === id); if (!s) return;
+    const el = root.querySelector(`section[data-sec="${id}"]`); if (!el) return;
+    const old = R.shown.get(s.id) || 0;
+    if (need != null && need < old) return;                     // 이미 보이는 카드
+    const n = Math.min(s.arr.length, need != null ? Math.max(need + 1, old + 10) : old + STEP);
+    if (n <= old) return;
+    R.shown.set(s.id, n);
+    el.querySelector('.op-cards').insertAdjacentHTML('beforeend', s.arr.slice(old, n).map(cardHtml).join(''));
+    const b = el.querySelector('.op-more'); if (b) b.remove();
+    el.insertAdjacentHTML('beforeend', moreBtn(s, n));
   }
   function go(d) {
     const B = board(); if (!B.order.length) return;
     const i = Math.max(0, B.order.indexOf(curCode(B.order))), j = (i + d + B.order.length) % B.order.length;
     Store.set(CKEY, B.order[j]); draw(); window.scrollTo(0, 0); const v = $('#mView'); if (v) v.scrollTop = 0;
+  }
+  const redraw = () => { dirty(); draw(); };
+  /** 필터를 건드리면 검색으로 잠깐 푼 것은 끝냄 */
+  const endTemp = () => { if (TEMP) { if (TEMP.sg) setSel(TEMP.sg); TEMP = null; } };
+
+  /* ── 2026.12 한판에서 단지 찾기 (A안): 판에 있는 단지를 이름·초성으로 찾고 → 누르면 그 억대 줄로 이동해 카드를 반짝 ── */
+  const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+  const norm = (t) => String(t || '').toLowerCase().replace(/[\s()·\-_.,\[\]]/g, '');
+  const choOf = (t) => [...norm(t)].map(ch => { const k = ch.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? CHO[Math.floor(k / 588)] : ch; }).join('');
+  const isCho = (t) => /^[ㄱ-ㅎ]+$/.test(t);
+  function pool() {
+    if (POOL) return POOL;
+    const B = board(), bs = B.bs, vis = new Set(B.list.map(c => c.it.n + '#' + c.g));
+    const list = noFilter(() => C.cards().list);
+    POOL = list.map(c => { c.cmp = C.cmpOf(c, bs); return { c, k: norm(c.it.nm), ch: choOf(c.it.nm), hid: !vis.has(c.it.n + '#' + c.g) }; });
+    return POOL;
+  }
+  function findHits(q) {
+    const t = norm(q); if (!t) return [];
+    const cho = isCho(t), hit = pool().filter(p => (cho ? p.ch.includes(t) : p.k.includes(t)));
+    const by = new Map();
+    for (const p of hit) { const a = by.get(p.c.it.n); if (a) a.push(p); else by.set(p.c.it.n, [p]); }
+    const sc = (p) => ((cho ? p.ch : p.k).startsWith(t) ? 0 : 1);
+    return [...by.values()].map(a => a.sort((x, y) => x.c.g - y.c.g)).sort((a, b) => sc(a[0]) - sc(b[0]) || coll.compare(a[0].c.it.nm, b[0].c.it.nm));
+  }
+  function hitLine(p) {
+    const c = p.c, q = c.q || {}, RED = 'color:#ef4444', ORA = 'color:#f59e0b';
+    const s = c.s != null ? (c.sR ? `<span style="${RED}">${eok(c.s)} (실거래 ${C.dShort(c.sR.d)})</span>` : `<b>${eok(c.s)}</b>`) : `<span class="m-sub">${q.ym && q.sn != null ? (q.sn > 0 ? '저층·꼭대기만' : '매물 없음') : '호가 없음'}</span>`;
+    const r = c.rr != null ? (c.rR ? `<span style="${RED}">${eok(c.rr)}</span>` : c.rAlt ? `<span style="${ORA}">${eok(c.rr)}(${q.rAltYm % 100}월)</span>` : eok(c.rr)) : '-';
+    const k = c.cmp && c.cmp.kind, d = c.cmp && c.cmp.d;
+    const ch = k === 'up' ? ` <span class="m-up">▲${eok(Math.abs(d)).replace('억', '')}</span>` : k === 'dn' ? ` <span class="m-down">▼${eok(Math.abs(d)).replace('억', '')}</span>` : k === 'new' ? ' <span class="m-gold">새 호가</span>' : '';
+    const when = q.at ? String(q.at).slice(0, 10) : q.atText ? q.atText : q.ym ? C.ymLabel(q.ym) : '';
+    return `<button type="button" class="op-hit" data-sh="${esc(String(c.it.n))}|${c.g}"><span class="m-grow"><span style="display:block"><b>${c.g}㎡</b> <span class="m-sub">${CONFIG.toPyeong ? CONFIG.toPyeong(c.g) + '평' : ''}</span>${q.sk ? ' <span class="m-gold">세낀</span>' : ''}${p.hid ? ' <span class="sr-tag">필터에 가려짐</span>' : ''}</span>
+      <span class="m-sub" style="display:block">매매 ${s}${ch} · 전세 ${r}${when ? ` · ${esc(when)}` : ''}</span></span><span class="m-sub">›</span></button>`;
+  }
+  function openFind() {
+    const body = M.sheet(`<div class="sr-bar"><button class="m-icon" data-x aria-label="닫기">${I.back}</button><input class="m-input" id="opSQ" type="search" placeholder="판에 있는 단지 이름 · 초성 (예: 원펜, ㄹㅁㅇ)" autocomplete="off"></div><div id="opSR" style="padding:0 4px"><p class="m-empty">한판에 올린 단지 중에서 찾아요.<br>누르면 그 단지가 있는 억대 줄로 이동해요.</p></div>`, { full: true });
+    const q = $('#opSQ', body), res = $('#opSR', body); let timer = null;
+    q.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const t = q.value.trim(); if (!t) { res.innerHTML = '<p class="m-empty">한판에 올린 단지 중에서 찾아요.</p>'; return; }
+        const hs = findHits(t), all = hs.length;
+        res.innerHTML = all ? hs.slice(0, 40).map(a => { const it = a[0].c.it, yy = it.yr ? `'${String(it.yr).slice(2)}` : '', hh = it.hh ? `${(+it.hh).toLocaleString()}세대` : '';
+          return `<div class="op-hits"><div class="op-hits-h"><b>${esc(it.nm)}</b> <span class="m-sub">${[yy, hh].filter(Boolean).join(' · ')} · ${esc(regLabel(it.code))}</span></div>${a.map(hitLine).join('')}</div>`; }).join('') + (all > 40 ? `<p class="m-empty">${all}곳 중 40곳만 보여요. 이름을 더 적어 보세요.</p>` : '')
+          : `<p class="m-empty">한판에 "${esc(t)}" 단지가 없어요.<br><span class="m-sub">판에 없는 단지는 ··· › 단지 넣기에서 넣을 수 있어요.</span></p>`;
+      }, 120);
+    });
+    res.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sh]'); if (!b) return;
+      const v = b.dataset.sh, i = v.lastIndexOf('|'), n = v.slice(0, i), g = +v.slice(i + 1);
+      M.close(); setTimeout(() => jumpTo(n, g), 120);
+    });
+    setTimeout(() => q.focus(), 60);
+  }
+  /** 카드로 이동: (필터에 가려졌으면 필터를 잠깐 풀고) 그 억대 줄까지 그린 뒤 가운데로 · 반짝 */
+  function jumpTo(n, g) {
+    const find = (B) => B.list.find(c => String(c.it.n) === String(n) && c.g === g);
+    let B = board(), c = find(B);
+    if (!c) {
+      TEMP = Object.assign(TEMP || { sg: null }, { filt: true }); dirty(); B = board(); c = find(B);
+      if (!c) { TEMP = TEMP.sg ? { sg: TEMP.sg } : null; dirty(); draw(); return toast(S.opts.vm ? `${C.ymLabel(S.opts.vm)} 기록이 없어 지금 판에는 안 보여요. 필터의 기준 달을 "최신"으로 바꿔 보세요.` : '이 카드를 판에서 찾지 못했어요.'); }
+    }
+    if (layout() === 'band') {
+      const sel = getSel(B);
+      if (sel.length && !sel.includes(c.sk)) { TEMP = Object.assign(TEMP || {}, { sg: (TEMP && TEMP.sg) || sel }); setSel([]); }
+    } else Store.set(CKEY, c.it.code);
+    draw();
+    const si = R ? R.secs.findIndex(s => s.arr.includes(c)) : -1; if (si < 0) return;
+    const s = R.secs[si], ci = s.arr.indexOf(c);
+    more(0, si); expand(s.id, ci); watch();
+    const el = root.querySelector(`.op-card[data-n="${CSS.escape(String(n))}"][data-g="${g}"]`); if (!el) return;
+    const place = () => { if (el.isConnected) el.scrollIntoView({ block: 'center' }); };      // 화면 밖 카드 크기가 그려지며 맞춰지므로 두어 번 다시 맞춤
+    place(); requestAnimationFrame(() => { place(); setTimeout(place, 150); });
+    el.classList.remove('op-flash'); void el.offsetWidth; el.classList.add('op-flash');
+    setTimeout(() => el.classList.remove('op-flash'), 2400);
   }
 
   /* ── 지역 고르기 ── */
@@ -161,7 +336,7 @@
         <button class="m-btn block" style="margin-top:16px" data-freset>필터 모두 풀기</button>`;
     };
     drawF();
-    const save = () => { C.saveOpts(); draw(); drawF(); };
+    const save = () => { endTemp(); C.saveOpts(); redraw(); drawF(); };
     body.addEventListener('click', (e) => {
       const o = S.opts, t = e.target; let b;
       if ((b = t.closest('[data-fps]'))) { const v = b.dataset.fps; if (v === 'all') o.f.ps = []; else { const n = +v, s = new Set(o.f.ps || []); if (s.has(n)) s.delete(n); else s.add(n); o.f.ps = [...s]; } return save(); }
@@ -218,16 +393,16 @@
     body.addEventListener('click', (e) => {
       const t = e.target, nt = C.noteOf(n) || {}; let b;
       if (t.closest('[data-cx]')) { M.openComplex({ code: base.code, key: base.key, name: base.nm, sido: (S.regMap.get(base.code) || [])[1], sgg: (S.regMap.get(base.code) || [])[2], dong: base.dn, g, nv: trk ? undefined : n }, { replace: true }); return; }
-      if (t.closest('[data-star]')) { C.setNote(n, { star: !nt.star }); drawC(); return draw(); }
-      if ((b = t.closest('[data-tag]'))) { const v = b.dataset.tag, s = new Set(nt.tags || []); if (s.has(v)) s.delete(v); else s.add(v); C.setNote(n, { tags: [...s] }); drawC(); return draw(); }
-      if (t.closest('[data-newtag]')) { const v = (prompt('새 태그 이름 (예: 학군)') || '').trim().replace(/^#/, '').slice(0, 10); if (!v) return; if (!(S.opts.tagList || []).includes(v)) S.opts.tagList = [...(S.opts.tagList || []), v]; C.setNote(n, { tags: [...new Set([...(nt.tags || []), v])] }); drawC(); return draw(); }
+      if (t.closest('[data-star]')) { C.setNote(n, { star: !nt.star }); drawC(); return redraw(); }
+      if ((b = t.closest('[data-tag]'))) { const v = b.dataset.tag, s = new Set(nt.tags || []); if (s.has(v)) s.delete(v); else s.add(v); C.setNote(n, { tags: [...s] }); drawC(); return redraw(); }
+      if (t.closest('[data-newtag]')) { const v = (prompt('새 태그 이름 (예: 학군)') || '').trim().replace(/^#/, '').slice(0, 10); if (!v) return; if (!(S.opts.tagList || []).includes(v)) S.opts.tagList = [...(S.opts.tagList || []), v]; C.setNote(n, { tags: [...new Set([...(nt.tags || []), v])] }); drawC(); return redraw(); }
       if (t.closest('[data-pyeong]')) { M.close(); setTimeout(() => pickPyeong(it, false), 50); return; }
       if (t.closest('[data-del]')) {
         if (!confirm(`${it.nm}을(를) 한판정리에서 뺄까요? (모은 호가도 같이 지워져요 · 복구 지점이 먼저 저장돼요)`)) return;
-        Promise.resolve(typeof Safety !== 'undefined' && Safety.point ? Safety.point('한판정리 단지 빼기 직전', it.nm) : true).catch(() => {}).then(() => { delete S.items[n]; C.save(); M.close(); draw(); toast(`${it.nm}을(를) 뺐어요.`); });
+        Promise.resolve(typeof Safety !== 'undefined' && Safety.point ? Safety.point('한판정리 단지 빼기 직전', it.nm) : true).catch(() => {}).then(() => { delete S.items[n]; C.save(); M.close(); redraw(); toast(`${it.nm}을(를) 뺐어요.`); });
       }
     });
-    body.addEventListener('change', (e) => { if (e.target.hasAttribute('data-memo')) { C.setNote(n, { memo: e.target.value.trim().slice(0, 200) }); toast('메모를 저장했어요.'); draw(); } });
+    body.addEventListener('change', (e) => { if (e.target.hasAttribute('data-memo')) { C.setNote(n, { memo: e.target.value.trim().slice(0, 200) }); toast('메모를 저장했어요.'); redraw(); } });
   }
   /** 평형 넣기·빼기 (새 단지면 넣기) */
   function pickPyeong(it, isNew) {
@@ -248,7 +423,7 @@
         const pick = [...sel].sort((a, b) => a - b);
         if (!pick.length) { if (isNew) return toast('평형을 하나 이상 골라 주세요.'); if (!confirm(`${it.nm}의 평형을 모두 빼면 단지도 판에서 빠져요. 뺄까요?`)) return; delete S.items[it.n]; }
         else { it.sel = pick; S.items[it.n] = it; Store.set(CKEY, it.code); }
-        C.save(); M.close(); draw();
+        C.save(); M.close(); redraw();
         const hidden = pick.length && (!C.passItem(it) || !pick.some(C.passG));
         toast(pick.length ? `${it.nm}: ${pick.map(g => g + '㎡').join(', ')} ${isNew ? '넣었어요' : '로 바꿨어요'}${hidden ? ' — 지금 필터 때문에 판에는 안 보여요' : ''}` : `${it.nm}을(를) 뺐어요.`);
       }
@@ -313,7 +488,7 @@
         if (!ok && !confirm('복구 지점을 저장하지 못했어요. 그래도 올릴까요?')) { b.disabled = false; b.textContent = '한판에 올리기'; return; }
       }
       C.applyMany(rd, pm);
-      M.close(); draw();
+      M.close(); redraw();
       toast(`호가를 올렸어요: 파일 ${okF.length}개 · ${pl.length}장 (억대 칸 바뀐 카드 ${moves}장)${rd.fail.length ? ` · 수집 실패 ${rd.fail.length}장` : ''}`);
     });
   }
@@ -343,28 +518,43 @@
         if ((b = t.closest('[data-pg]')) && !t.closest('.m-sheet')) return go(+b.dataset.pg);
         if (t.closest('[data-regs]')) return openRegs();
         if ((b = t.closest('[data-lay]'))) { Store.set(LKEY, b.dataset.lay); draw(); window.scrollTo(0, 0); const v = $('#mView'); if (v) v.scrollTop = 0; return; }
-        if ((b = t.closest('[data-sg]'))) { Store.set(SKEY, b.dataset.sg); return draw(); }
-        if ((b = t.closest('[data-jb]'))) { const sct = $('#opb-' + b.dataset.jb, el); if (sct) sct.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+        if ((b = t.closest('[data-sg]'))) {                // 시·도 칩: 여러 개 고르기 · 칩 줄은 그대로 두고 색만 바꿈
+          const B = board(), k = b.dataset.sg; let sel = getSel(B);
+          const hadSg = !!(TEMP && TEMP.sg);
+          if (hadSg) TEMP = TEMP.filt ? { filt: true, sg: null } : null;    // 직접 고르면 검색 때 잠깐 푼 시·도 선택은 끝
+          if (!k) sel = []; else sel = sel.includes(k) ? sel.filter(x => x !== k) : [...sel, k];
+          if (sel.length >= B.sgs.length) sel = [];
+          setSel(sel);
+          if (hadSg) return draw();                          // 안내 줄이 바뀌므로 위쪽도 다시 (칩 줄 위치는 그대로 기억)
+          root.querySelectorAll('[data-sg]').forEach(x => x.classList.toggle('on', x.dataset.sg ? sel.includes(x.dataset.sg) : !sel.length));
+          drawBody(B); return;
+        }
+        if ((b = t.closest('[data-jb]'))) { const i = R ? R.secs.findIndex(s => s.id === b.dataset.jb) : -1; if (i >= 0) { more(0, i); watch(); } const sct = $('#opb-' + b.dataset.jb, el); if (sct) sct.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+        if ((b = t.closest('[data-ms]'))) { expand(b.dataset.ms); return; }
+        if (t.closest('[data-osearch]')) return openFind();
+        if (t.closest('[data-undo]')) { endTemp(); return redraw(); }
         if (t.closest('[data-filter]')) return openFilter();
         if (t.closest('[data-more]')) return openMore();
         if (t.closest('[data-add]')) return openAdd();
         if (t.closest('[data-up]')) { const fi = $('#mOpFile', el); if (fi) fi.click(); return; }
-        if ((b = t.closest('[data-ps]'))) { const n = +b.dataset.ps, s = new Set(S.opts.f.ps || []); if (s.has(n)) s.delete(n); else s.add(n); S.opts.f.ps = [...s]; C.saveOpts(); return draw(); }
-        if (t.closest('[data-trk]')) { S.opts.trk = !S.opts.trk; C.saveOpts(); return draw(); }
-        if (t.closest('[data-cmp]')) { S.opts.cmp = !S.opts.cmp; C.saveOpts(); return draw(); }
+        if ((b = t.closest('[data-ps]'))) { const n = +b.dataset.ps, s = new Set(S.opts.f.ps || []); if (s.has(n)) s.delete(n); else s.add(n); S.opts.f.ps = [...s]; endTemp(); C.saveOpts(); return redraw(); }
+        if (t.closest('[data-trk]')) { S.opts.trk = !S.opts.trk; endTemp(); C.saveOpts(); return redraw(); }
+        if (t.closest('[data-cmp]')) { S.opts.cmp = !S.opts.cmp; C.saveOpts(); return redraw(); }
         if ((b = t.closest('.op-card'))) return chipFor(b, b.dataset.n, +b.dataset.g);
       });
       el.addEventListener('change', (e) => { if (e.target.id === 'mOpFile') { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) upload(fs); } });
       // 옆으로 밀어 다음 지역
-      let sx = 0, sy = 0, t0 = 0;
-      el.addEventListener('touchstart', (e) => { const p = e.touches[0]; sx = p.clientX; sy = p.clientY; t0 = Date.now(); }, { passive: true });
+      // 2026.12 고침: 칩 줄(가로로 미는 줄)을 밀 때나 억대별 보기에서는 넘기지 않음 — 칩 줄이 왼쪽으로 튀어 돌아가던 원인
+      let sx = 0, sy = 0, t0 = 0, sw = false;
+      el.addEventListener('touchstart', (e) => { const p = e.touches[0]; sx = p.clientX; sy = p.clientY; t0 = Date.now(); sw = layout() === 'reg' && !e.target.closest('.m-chips'); }, { passive: true });
       el.addEventListener('touchend', (e) => {
+        if (!sw) return;
         const p = e.changedTouches[0], dx = p.clientX - sx, dy = p.clientY - sy;
         if (Date.now() - t0 < 600 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
       }, { passive: true });
     },
-    leave() { root = null; },
+    leave() { root = null; R = null; stopIo(); if (TEMP) { endTemp(); dirty(); } },
   });
   /* 다른 기기에서 한판정리 기록이 바뀌면(자동 동기화) 다시 읽음 — autosync.js 가 OnePan.reload() 를 부름 */
-  if (typeof window.OnePan === 'undefined') window.OnePan = { reload() { if (loaded) { C.load(); if (root && root.isConnected && !M.stackOpen()) draw(); } } };
+  if (typeof window.OnePan === 'undefined') window.OnePan = { reload() { if (loaded) { C.load(); dirty(); if (root && root.isConnected && !M.stackOpen()) draw(); } } };
 })();
