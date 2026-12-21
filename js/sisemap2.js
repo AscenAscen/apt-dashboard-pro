@@ -16,7 +16,11 @@
          · 가격 색: 기준(매매/전세/투자금/전세가율) · 구간(시작·간격 또는 경계 직접) · 프리셋 5가지(기본 노랑→빨강) · 칸 색 직접 · 칠할 곳 · 끄기 (기기 간 동기화)
          · 자동 정렬(겹치지 않게 · 지도 가장자리와 버튼 자리 피함 · 가는 선으로 이음) · 라벨 바로 끌어 옮기기(두 번 누르면 원위치) · ☐ 위치 기억하기
          · ⛶ 크게 보기 · 📷 캡처 모드 · 휴대폰: 필터 접기
-   다음: 묶음② 한판정리 호가 자동입력 · 단지 직접 추가·목록 표·엑셀
+   묶음②  · 한판정리 호가 자동입력 · 단지 직접 추가·목록 표·엑셀
+   2026-12-22 · 선·점 다듬기: 선이 엇갈리지 않게 + 선 길이 제한(🏷 표시 → 선 길이) · 선은 가격 색, 끝이 둥글게 · 점은 흰 테두리 색 동그라미
+              · 라벨·점에 마우스를 올리면(휴대폰은 누르면) 그 단지 선·점만 진하게, 나머지 선은 흐리게
+              · 🏘 지역별 보기: 시군구 칩 눌러 켜기/끄기 + 법정동 체크 창 · 숨긴 지역 단지는 작은 회색 점
+                (목록 표·엑셀 받기·한판정리 호가 넣기에서도 빠짐 · apt.smapHide.v1 에 "r:시군구코드"·"d:법정동코드"로 저장 → 기기 간 동기화)
 
    원칙: 다른 탭과 완전히 독립. 네이버 단지 목록은 읽기만 하고, 저장은 이 탭 자기 공간만 씁니다.
    저장: apt.smap.v1     = { 네이버번호: { nm, code, h: { 평형(전용㎡ 정수): { YYYYMM: { s, r, inv, memo, at } } } } }   (금액 = 만원)
@@ -40,7 +44,7 @@ const SiseMap2 = (() => {
   const OLD_M = 2;                                                // 이보다 오래된 호가(개월)는 흐리게
   const SS = typeof SmapStyles !== 'undefined' ? SmapStyles : null;            // 라벨 디자인·색 프리셋 (js/smapstyles.js)
   const DEF_F = { kinds: ['A01', 'A04', 'B01'], dosi: true, unit: 'm2', gMin: '', gMax: '', hhMin: 200, hhMax: '', hhNa: true, yFrom: '', yTo: '', priced: false, sMin: '', sMax: '', iMin: '', iMax: '' };
-  const DEF_SH = { design: 'S1', py: 'm2', dot: 'price', old: true, num: '1', showR: true, inv: false, ratio: false, rep: 'auto', sc: 1, font: 'pretendard', cut: 10, autoWhen: 'move', noX: true, arrK: 's-', keep: false, legend: true, findOpen: false, src: true };
+  const DEF_SH = { design: 'S1', py: 'm2', dot: 'price', old: true, num: '1', showR: true, inv: false, ratio: false, rep: 'auto', sc: 1, font: 'pretendard', cut: 10, autoWhen: 'move', noX: true, lmax: 140, arrK: 's-', keep: false, legend: true, findOpen: false, src: true };
   const DEF_COL = { by: 's', pre: 'yr', mode: 'step', lo: 3, w: 1, cuts: '', pal: null, tgt: { chip: true, name: false, bd: false }, off: false, one: '#2563eb' };
   const DEF = { v: 1, codes: [], auto: true, view: null, vm: 0, fold: null, f: { ...DEF_F }, sh: { ...DEF_SH } };
 
@@ -155,7 +159,7 @@ const SiseMap2 = (() => {
   }
   function toCx(code, it) {
     const ua = String(it.ua || ''), yr = +ua.slice(0, 4) || null;
-    return { id: 'n:' + it.n, n: it.n, code, nm: it.nm || String(it.n), dn: it.dn || '', gu: it.gu || '', kind: it.t || 'A01', hh: +it.hh || null,
+    return { id: 'n:' + it.n, n: it.n, code, nm: it.nm || String(it.n), dn: it.dn || '', dc: it.d ? String(it.d) : '', gu: it.gu || '', kind: it.t || 'A01', hh: +it.hh || null,
       yr, ym: yr ? ua.slice(2, 4) + '.' + (ua.slice(4, 6) || '01') : '', lat: +it.y, lng: +it.x, ps: pyeongs(it), rd: it.rd || '', j: it.j || '',
       dosi: DOSI.test(it.nm || ''), a: Array.isArray(it.a) ? it.a : [] };
   }
@@ -217,7 +221,7 @@ const SiseMap2 = (() => {
   const priceFilterOn = () => ['sMin', 'sMax', 'iMin', 'iMax'].some(k => num(st.f[k]) != null);
   function passCx(cx) {
     const f = st.f;
-    if (cx.id && hiddenSet().has(cx.id)) return false;
+    if (cx.id && hidAll().has(cx.id)) return false;
     if (f.dosi && cx.dosi) return false;
     if (!f.kinds.includes(KIND[cx.kind] ? cx.kind : 'A01')) return false;
     const hMin = num(f.hhMin), hMax = num(f.hhMax);
@@ -292,9 +296,17 @@ const SiseMap2 = (() => {
 /* 지도 위 라벨 — 모양은 js/smapstyles.js 의 디자인이 정함 (여기는 공통 틀) */
 #sm2Map{--sf:'Pretendard',system-ui,sans-serif}
 .sm2w{position:relative;cursor:pointer;font-family:var(--sf);user-select:none;-webkit-user-select:none;width:max-content;font-variant-numeric:tabular-nums}
-.sm2w .pt{position:absolute;left:50%;bottom:0;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#1f2a37;border:2px solid #fff;transform:translateY(50%);box-shadow:0 1px 2px rgba(0,0,0,.4);z-index:2}
+.sm2w .pt{position:absolute;left:50%;bottom:0;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:var(--lc,#475569);border:2px solid #fff;transform:translateY(50%);box-shadow:0 0 0 1px rgba(15,23,42,.35),0 1px 3px rgba(0,0,0,.35);z-index:2;transition:transform .12s}
 .sm2w .bx{margin-bottom:9px;display:flex;flex-direction:column;align-items:center;transform:translate(var(--dx,0px),var(--dy,0px)) scale(var(--sc,1));transform-origin:50% 100%;touch-action:none;position:relative;z-index:1}
-.sm2w .ln{position:absolute;left:50%;bottom:0;height:1.5px;background:rgba(15,23,42,.6);transform-origin:0 50%;display:none;pointer-events:none;box-shadow:0 0 0 .5px rgba(255,255,255,.7)}
+.sm2w .ln{position:absolute;left:50%;bottom:-1px;height:2px;border-radius:2px;background:var(--lc,#475569);transform-origin:0 50%;display:none;pointer-events:none;box-shadow:0 0 0 1px rgba(255,255,255,.85);opacity:.8;transition:opacity .12s}
+.sm2w .ln::after{content:'';position:absolute;right:-3px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:inherit;box-shadow:0 0 0 1px rgba(255,255,255,.85)}
+#sm2Map.hv .sm2w .ln{opacity:.22}
+#sm2Map .sm2w.hv .ln,#sm2Map .sm2w.sel .ln{opacity:1;height:3px;bottom:-1.5px}
+.sm2w.hv .pt{transform:translateY(50%) scale(1.5);box-shadow:0 0 0 2px var(--lc,#475569),0 1px 4px rgba(0,0,0,.45)}
+.sm2w.hv .bdx{filter:brightness(1.06)}
+#sm2Map .sm2w.ar .bx,#sm2Map .sm2w.ar .ln{display:none!important}
+#sm2Map .sm2w.ar .pt{width:7px;height:7px;margin-left:-3.5px;background:#9ca3af;border:1.5px solid #fff;opacity:.7;box-shadow:0 0 0 .5px rgba(0,0,0,.25)}
+#sm2Map .sm2w.ar.hv .pt{opacity:1;transform:translateY(50%) scale(1.4)}
 .sm2w.drag .bx{cursor:grabbing;filter:drop-shadow(0 4px 8px rgba(0,0,0,.35))}
 .sm2w.pn .nmx{background:var(--pc)!important;color:var(--pf)!important}
 .sm2w.pb .bdx{border-color:var(--pc)!important;box-shadow:0 0 0 2px var(--pc),0 2px 6px rgba(0,0,0,.25)!important}
@@ -347,6 +359,23 @@ const SiseMap2 = (() => {
 #tab-smap .tg{display:inline-block;font-size:10px;font-weight:700;padding:0 4px;border-radius:3px;background:#475569;color:#fff;margin-left:2px;vertical-align:1px}
 #tab-smap .sm2regs{font-size:12.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #tab-smap .sm2regs b{color:var(--text);font-weight:600}
+#tab-smap .sm2regs.ch{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;white-space:normal;overflow:visible}
+#tab-smap .sm2rc{font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--accent);background:rgba(127,127,127,.08);color:var(--text);font-weight:600;cursor:pointer;line-height:1.5}
+#tab-smap .sm2rc.part{border-style:dashed}
+#tab-smap .sm2rc.off{border-color:var(--line);color:var(--sub);text-decoration:line-through;opacity:.65;font-weight:400}
+#tab-smap .sm2arpop{position:absolute;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);width:min(620px,calc(100vw - 30px));max-height:70vh;overflow:auto;font-size:13px}
+#tab-smap .sm2arpop[hidden]{display:none}
+#tab-smap .sm2arpop .rg{border:1px solid var(--line);border-radius:10px;margin:8px 0 0;padding:6px 8px;background:var(--panel2)}
+#tab-smap .sm2arpop .rg.off{opacity:.75}
+#tab-smap .sm2arpop .rh{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+#tab-smap .sm2arpop .rh>label{font-weight:700;font-size:13.5px;display:inline-flex;gap:5px;align-items:center}
+#tab-smap .sm2arpop .rh small{color:var(--sub)}
+#tab-smap .sm2arpop .ds{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
+#tab-smap .sm2arpop .ds label{font-size:12.5px;white-space:nowrap;display:inline-flex;gap:3px;align-items:center}
+#tab-smap .sm2arpop .ds label.z{opacity:.5}
+#tab-smap .sm2arpop .ds label.dis{opacity:.4}
+#tab-smap .sm2arpop .ds small{color:var(--sub)}
+#tab-smap .sm2arpop input[type=search]{width:130px}
 #tab-smap .sm2regpop .gus button.on{border-color:var(--accent)}
 #tab-smap .sm2act{margin:4px 0 6px}
 #tab-smap .sm2act button.on,#tab-smap .sm2float button.on{background:var(--accent);color:var(--on-accent,#fff);border-color:var(--accent)}
@@ -408,6 +437,7 @@ const SiseMap2 = (() => {
   <div class="sm2bar">
     <span class="sm2find"><input type="search" id="sm2Find" placeholder="🔎 지역·단지 찾기 (예: 동안구, 평촌 래미안)" autocomplete="off"><div class="sm2fdrop" id="sm2FDrop" hidden></div></span>
     <button id="sm2RegBtn" class="mini" title="시·도 → 시군구를 골라 그곳으로 이동">🗺 지역 이동</button>
+    <button id="sm2ArBtn" class="mini" title="시군구·동(법정동)별로 단지를 켜고 꺼요 — 끈 곳은 작은 회색 점으로">🏘 지역별 보기</button>
     <span id="sm2Chips" class="sm2regs"></span>
     <span class="grow"></span>
     <label title="최신 기록 = 평형마다 가장 최근에 적은 호가 · 달을 고르면 그 달 호가 (그 달 기록이 없으면 그 전 기록을 흐리게)">기준 달 <select id="sm2Vm"></select></label>
@@ -450,6 +480,7 @@ const SiseMap2 = (() => {
     <div class="sm2arrpop" id="sm2ArrPop" hidden></div>
   </div><aside class="sm2list" id="sm2List" hidden></aside></div>
   <div class="sm2regpop" id="sm2RegPop" hidden></div>
+  <div class="sm2arpop" id="sm2ArPop" hidden></div>
   <div class="sm2shpop" id="sm2ShPop" hidden></div>
   <div class="sm2gal" id="sm2Gal" hidden></div>
   <div class="sm2dlg" id="sm2Dlg" hidden></div>
@@ -470,9 +501,13 @@ const SiseMap2 = (() => {
   function chips() {
     const el = $('sm2Chips'); if (!el) return;
     if (!st.codes.length) { el.innerHTML = '<span class="hint" style="margin:0">지역 없음 — 📍 내 위치 · 🗺 지역 이동 · 🔎 찾기</span>'; return; }
-    const n = st.codes.reduce((a, c) => a + ((loaded.get(c) || []).length), 0), short = (c) => regLabel(c).replace(/^\S+시\s/, '');
-    el.innerHTML = `보이는 지역: <b>${st.codes.map(c => esc(short(c)) + (loaded.has(c) ? '' : '…')).join(' · ')}</b> <small>(단지 ${n.toLocaleString()}개)</small>`;
-    el.title = st.codes.map(regLabel).join(', ');
+    const n = st.codes.reduce((a, c) => a + ((loaded.get(c) || []).length), 0), short = (c) => regLabel(c).replace(/^\S+시\s/, ''), h = hidAll();
+    el.classList.add('ch');
+    el.innerHTML = `<span>보이는 지역:</span> ${st.codes.map(c => { const off = h.has('r:' + c), part = !off && dongsOff(c) > 0;
+      return `<button type="button" class="sm2rc${off ? ' off' : part ? ' part' : ''}" data-rc="${c}" title="${esc(regLabel(c))} — 누르면 ${off ? '다시 보여요' : '이 지역 단지를 숨겨요 (작은 회색 점)'}${part ? ` · 숨긴 동 ${dongsOff(c)}곳 (🏘 지역별 보기)` : ''}">${esc(short(c))}${loaded.has(c) ? '' : '…'}${part ? ' ◐' : ''}</button>`; }).join('')}
+      <small>(단지 ${n.toLocaleString()}개)</small>`;
+    el.title = '';
+    arBtn();
   }
   const regCen = new Map();
   function centerOf(code) {
@@ -505,7 +540,7 @@ const SiseMap2 = (() => {
     return true;
   }
   function dropRegion(code) {
-    for (const cx of loaded.get(code) || []) { const o = ovs.get(cx.id); if (o) { o.ov.setMap(null); ovs.delete(cx.id); } }
+    for (const cx of loaded.get(code) || []) { const o = ovs.get(cx.id); if (o) { if (o === hovO) hover(o, false); o.ov.setMap(null); ovs.delete(cx.id); } }
     if (cur && cur.code === code && !cur.custom) closePop(true);
   }
   /** 지역으로 이동: 불러온 뒤 그 지역 단지가 다 보이게 */
@@ -519,7 +554,8 @@ const SiseMap2 = (() => {
     U.toast(`${lab}: 네이버 단지 목록이 아직 없는 지역이라 단지 라벨은 안 나와요. ${typeof Access === 'undefined' || Access.isOwner() ? '(가이드·설정의 수집 버튼으로 "단지 목록"을 올리면 나와요)' : '(준비되는 대로 추가돼요)'}`);
   }
   function fitTo(codes) {
-    const pts = codes.flatMap(c => (loaded.get(c) || []).filter(passCx)).map(cx => ({ lat: cx.lat, lng: cx.lng }));
+    let cs = codes.flatMap(c => (loaded.get(c) || []).filter(passCx)); const on = cs.filter(cx => !areaOff(cx)); if (on.length) cs = on;     // 켠 지역 단지 위주로
+    const pts = cs.map(cx => ({ lat: cx.lat, lng: cx.lng }));
     if (pts.length > 1) KMap.fit(map, pts); else if (pts.length) { map.setCenter(KMap.LL(pts[0])); map.setLevel(4); }
   }
   function placePop(p, btn) {
@@ -618,7 +654,7 @@ const SiseMap2 = (() => {
   }
   function fill(o, cx) {
     const rows = shownRows(cx), mode = o.mode || 'full';
-    const sig = JSON.stringify([rows.map(r => [r.g, r.q, r.ym, r.dim]), mode, st.sh, stl.col, st.f.unit]);
+    const sig = JSON.stringify([rows.map(r => [r.g, r.q, r.ym, r.dim]), mode, st.sh, stl.col, st.f.unit, !!o.ar]);
     if (o.sig === sig) return;
     o.sig = sig;
     const el = o.el, c = ctxOf(cx, mode, rows), rep = repOf(rows);
@@ -627,50 +663,67 @@ const SiseMap2 = (() => {
     el.classList.toggle('has', !!rows.length);
     const pc = rep ? colorOfQ(rep.q) : '#cbd5e1';
     el.style.setProperty('--pc', pc); el.style.setProperty('--pf', SS ? SS.fgOf(pc) : '#fff');
+    el.style.setProperty('--lc', rep ? pc : '#64748b');                 // 선·점 색 = 라벨의 가격 색 (시세 없으면 회색)
     el.classList.toggle('pn', !!rep && !!stl.col.tgt.name); el.classList.toggle('pb', !!rep && !!stl.col.tgt.bd);
     el.style.setProperty('--d', dotSize(cx) + 'px');
     el.style.setProperty('--c', st.sh.dot === 'age' ? ageColor(cx) : rep ? pc : '#cbd5e1');
-    el.title = `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''}${rows.length ? '' : ' — 누르면 호가를 적어요'} (끌면 옮기기 · 두 번 누르면 원위치)`;
+    el.title = o.ar ? `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''} — 🏘 숨긴 지역 (누르면 호가 창)` : `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''}${rows.length ? '' : ' — 누르면 호가를 적어요'} (끌면 옮기기 · 두 번 누르면 원위치)`;
     o.size = null;
   }
   function build(cx) {
     const el = document.createElement('div');
     el.className = `sm2w k-${cx.kind}`;
     el.innerHTML = '<div class="bx"></div><i class="ln"></i><i class="pt"></i>';
-    const o = { ov: null, el, bx: el.firstChild, ln: el.children[1], mode: '', sig: '', cx, off: [0, 0], size: null };
+    const o = { ov: null, el, bx: el.firstChild, ln: el.children[1], mode: '', sig: '', cx, off: [0, 0], size: null, z: 3, hv: false, ar: false };
     wireDrag(o);
+    el.addEventListener('mouseenter', () => hover(o, true));
+    el.addEventListener('mouseleave', () => hover(o, false));
     o.ov = new kakao.maps.CustomOverlay({ position: KMap.LL(cx), content: el, xAnchor: 0.5, yAnchor: 1, zIndex: 3, clickable: true });
     return o;
+  }
+  /** 마우스를 올린 단지: 그 선·점만 진하게 + 맨 위로, 다른 선은 흐리게 (휴대폰은 누르면 .sel 로 같은 효과) */
+  let hovO = null;
+  function hover(o, on) {
+    if (on && hovO && hovO !== o) hover(hovO, false);
+    o.hv = on; o.el.classList.toggle('hv', on);
+    if (o.ov) o.ov.setZIndex(on ? 12 : o.z);
+    hovO = on ? o : (hovO === o ? null : hovO);
+    const m = $('sm2Map'); if (m) m.classList.toggle('hv', !!hovO && hovO.mode !== 'dot' && !hovO.ar);
   }
   function redraw() {
     if (!map) return;
     const lv = map.getLevel(), b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast();
     const dy = (ne.getLat() - sw.getLat()) * 0.15, dx = (ne.getLng() - sw.getLng()) * 0.15;
     const inB = (cx) => cx.lat >= sw.getLat() - dy && cx.lat <= ne.getLat() + dy && cx.lng >= sw.getLng() - dx && cx.lng <= ne.getLng() + dx;
-    const all = allCx(), hs = hiddenSet();
-    const pass = all.filter(passCx), vis = pass.filter(inB);
+    const all = allCx();
+    const pass = all.filter(passCx), shown = pass.filter(cx => !areaOff(cx)), vis = shown.filter(inB);
+    const gray = pass.length === shown.length ? [] : pass.filter(cx => areaOff(cx) && inB(cx)).slice(0, 1500);     // 🏘 숨긴 지역 단지 = 작은 회색 점
     let mode = modeOf(lv);
     if (mode === 'full' && vis.length > MAX_FULL) mode = 'name';
-    const want = new Set(vis.map(cx => cx.id));
-    for (const [id, o] of ovs) if (!want.has(id)) { o.ov.setMap(null); ovs.delete(id); }
+    const want = new Set([...vis, ...gray].map(cx => cx.id));
+    for (const [id, o] of ovs) if (!want.has(id)) { if (o === hovO) hover(o, false); o.ov.setMap(null); ovs.delete(id); }
     let priced = 0;
-    for (const cx of vis) {
+    const put = (cx, m, ar) => {
       let o = ovs.get(cx.id), fresh = false;
       if (!o) { o = build(cx); ovs.set(cx.id, o); fresh = true; }
-      if (o.mode !== mode) { o.el.classList.remove('m-dot', 'm-name', 'm-full'); o.el.classList.add('m-' + mode); o.mode = mode; }
+      if (o.mode !== m) { o.el.classList.remove('m-dot', 'm-name', 'm-full'); o.el.classList.add('m-' + m); o.mode = m; }
+      if (o.ar !== ar) { o.ar = ar; o.el.classList.toggle('ar', ar); o.sig = ''; }
       fill(o, cx);
       if (fresh) o.ov.setMap(map);
       o.el.classList.toggle('sel', !!cur && cur.id === cx.id);
-      const hp = o.el.classList.contains('has'); if (hp) priced++;
-      o.ov.setZIndex((cur && cur.id === cx.id) ? 9 : memPos.has(cx.id) ? 8 : hp ? 6 : mode === 'dot' ? 2 : (cx.hh || 0) >= 1000 ? 4 : 3);     // 시세 있는 단지가 위로
-    }
+      const hp = !ar && o.el.classList.contains('has'); if (hp) priced++;
+      o.z = (cur && cur.id === cx.id) ? 9 : ar ? 1 : memPos.has(cx.id) ? 8 : hp ? 6 : m === 'dot' ? 2 : (cx.hh || 0) >= 1000 ? 4 : 3;     // 시세 있는 단지가 위로
+      o.ov.setZIndex(o.hv ? 12 : o.z);
+    };
+    for (const cx of vis) put(cx, mode, false);
+    for (const cx of gray) put(cx, 'dot', true);
     legend(mode, lv, vis.length);
     $('sm2Filt').classList.toggle('on', filterOn());
     foldTxt();
-    const hid = all.length - pass.length;
+    const hid = all.length - pass.length, arN = pass.length - shown.length;
     if (!st.codes.length) say('지역을 골라 주세요. 📍 내 위치를 누르거나 ＋ 지역에서 고르면 그 지역 네이버 단지가 나와요.');
     else if (st.codes.some(c => !loaded.has(c))) say('단지 불러오는 중…');
-    else say(`불러온 단지 ${all.length.toLocaleString()}개 · 필터 통과 ${pass.length.toLocaleString()}개${hid ? ` (필터로 ${hid.toLocaleString()}개 숨김)` : ''} · 화면 안 ${vis.length.toLocaleString()}개 (시세 있음 ${priced}개)`);
+    else say(`불러온 단지 ${all.length.toLocaleString()}개 · 필터 통과 ${pass.length.toLocaleString()}개${hid ? ` (필터로 ${hid.toLocaleString()}개 숨김)` : ''}${arN ? ` · 🏘 숨긴 지역 ${arN.toLocaleString()}개 (회색 점)` : ''} · 화면 안 ${vis.length.toLocaleString()}개 (시세 있음 ${priced}개)`);
     queueLayout(); queueList();
   }
   function legend(mode, lv, n) {
@@ -679,7 +732,7 @@ const SiseMap2 = (() => {
     const head = { dot: '멀리: 점 (크기 = 세대수)', name: '중간: 대표 평형', full: '가까이: 평형별 호가' }[mode] + (mode === 'name' && modeOf(lv) === 'full' ? ` (화면 안 ${n}개라 줄임)` : '');
     const age = AGE.map(([c, t]) => `<i style="background:${c};border-radius:50%"></i>${t}`).join('');
     const nb = nBands(), used = new Set();
-    for (const o of ovs.values()) { const rows = shownRows(o.cx); rows.forEach(r => { const v = colVal(r.q); if (v != null) used.add(bandOf(v)); }); }
+    for (const o of ovs.values()) { if (o.ar) continue; const rows = shownRows(o.cx); rows.forEach(r => { const v = colVal(r.q); if (v != null) used.add(bandOf(v)); }); }
     const idx = used.size ? [...used].sort((a, b) => a - b) : Array.from({ length: Math.min(nb, 8) }, (_, i) => i);
     const band = stl.col.off ? `<i style="background:${stl.col.one}"></i>한 가지 색` : idx.map(i => `<i style="background:${palAt(i)}"></i>${bandText(i)}`).join('');
     const showAge = mode !== 'dot' || st.sh.dot === 'age', showBand = mode !== 'dot' || st.sh.dot !== 'age';
@@ -735,7 +788,20 @@ const SiseMap2 = (() => {
     const pts = items.map(it => ({ x0: it.dp.x - 5, y0: it.dp.y - 5, x1: it.dp.x + 5, y1: it.dp.y + 5, it }));
     const rectAt = (it, d) => { const x0 = it.p.x - it.w / 2 + d[0], y1 = it.p.y - 9 + d[1]; return { x0, x1: x0 + it.w, y0: y1 - it.h, y1 }; };
     const many = !opt.deep && items.length > 220, autoOn = opt.deep || st.sh.autoWhen === 'move';
-    const XP = 1000, RP = 400;                                     // 선 교차 · 선이 라벨을 지나감 벌점 (라벨 겹침 넓이와 같은 단위)
+    const XP = 1000, RP = 400, DP = 260;                           // 선 교차 · 선이 라벨을 지나감 · 선이 다른 단지 점을 지나감 벌점 (라벨 겹침 넓이와 같은 단위)
+    const LM = Math.max(60, +st.sh.lmax || 140) * (opt.deep ? 1.4 : 1);      // 선 길이 한도 (🏷 표시 → 선 길이) — 이보다 먼 자리는 안 씀 (직접 옮긴 자리는 예외)
+    const sLen = (s) => (s ? Math.hypot(s.x2 - s.x1, s.y2 - s.y1) : 0);
+    const tooFar = (s) => !!s && sLen(s) > LM;
+    /** 선 길이 벌점: 선이 생기는 것 자체에 조금, 길수록 빠르게 늘어남 (짧은 선 · 점 바로 위를 좋아함) */
+    const lenC = (s, d) => { if (!s) return Math.hypot(d[0], d[1]) * 0.02; const L = sLen(s); return 6 + L * 0.45 + Math.max(0, L - 45) ** 2 * 0.03; };
+    /** 점 둘레 가까운 자리 (16방향 × 거리 몇 단계, 선 길이 한도 안) — 빽빽한 곳에서 멀리 가지 않고 틈을 찾음 */
+    const ringC = (it) => { const out = [], w = it.w, h = it.h;
+      for (const rad of [8, 22, 38, 56, 76, 98, 122, 150, 180]) { if (rad > LM) break;
+        for (let a = 0; a < 16; a++) { const t = a * Math.PI / 8; out.push([Math.round((w / 2 + rad) * Math.cos(t)), Math.round((h / 2 + rad) * Math.sin(t) + h / 2)]); } }
+      return out; };
+    /** 선이 다른 단지 점(q)을 스치는지 (6px 안) */
+    const nearDot = (s, x, y) => { const vx = s.x2 - s.x1, vy = s.y2 - s.y1, L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((x - s.x1) * vx + (y - s.y1) * vy) / L2));
+      return t > 0.02 && t < 0.98 && Math.hypot(s.x1 + t * vx - x, s.y1 + t * vy - y) < 6; };
     const done = [];                                                // 놓은 것: { it, r, s }
     /** 한 라벨을 r 자리에 둘 때의 벌점 (skip = 비교에서 뺄 라벨들) */
     const costAt = (it, d, r, s, skip, bestC = Infinity) => {
@@ -750,8 +816,8 @@ const SiseMap2 = (() => {
         if (q.s && segR(q.s, r)) c += RP;
         if (c >= bestC) return c;
       }
-      for (const q of pts) if (q.it !== it) { c += ovl(r, q) * 6; if (c >= bestC) return c; }
-      return c + Math.hypot(d[0], d[1]) * (s ? 0.06 : 0.02);           // 선이 생기면 짧을수록 좋게
+      for (const q of pts) if (q.it !== it) { c += ovl(r, q) * 6; if (s && nearDot(s, q.it.dp.x, q.it.dp.y)) c += DP; if (c >= bestC) return c; }
+      return c + lenC(s, d);                                         // 선이 생기면 짧을수록 좋게
     };
     for (const it of items) {
       let best = null, bestC = Infinity;
@@ -759,9 +825,10 @@ const SiseMap2 = (() => {
       else if (!autoOn) best = [0, 0];
       else {
         const w = it.w, h = it.h, cands = [[0, 0], [w / 2 + 12, 9 + h / 2], [-(w / 2 + 12), 9 + h / 2], [0, h + 18], [w / 2 + 8, 0], [-(w / 2 + 8), 0], [w / 2 + 8, h + 18], [-(w / 2 + 8), h + 18]];
-        if (!many) for (let k = 1; k <= (opt.deep ? 6 : 3); k += (opt.deep ? 0.5 : 1)) for (const [a, b] of [[0, -1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, 1]]) cands.push([a * (w * 0.55 + 10) * k, b * (h + 8) * k]);
+        if (!many) { for (let k = 1; k <= (opt.deep ? 6 : 3); k += (opt.deep ? 0.5 : 1)) for (const [a, b] of [[0, -1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, 1]]) cands.push([a * (w * 0.55 + 10) * k, b * (h + 8) * k]); cands.push(...ringC(it)); }
         for (const d of cands) {
-          const r = rectAt(it, d), c = costAt(it, d, r, segOf(it.dp, r), null, bestC);
+          const r = rectAt(it, d), sg = segOf(it.dp, r); if (tooFar(sg)) continue;
+          const c = costAt(it, d, r, sg, null, bestC);
           if (c < bestC) { bestC = c; best = d; }
           if (c < 1) break;
         }
@@ -782,6 +849,7 @@ const SiseMap2 = (() => {
           const skip = new Set([A.it, B.it]);
           const before = costAt(A.it, A.d, A.r, A.s, skip) + costAt(B.it, B.d, B.r, B.s, skip) + XP;
           const nA = at(A, dA), nB = at(B, dB);
+          if (tooFar(nA.s) || tooFar(nB.s)) continue;
           const after = costAt(A.it, dA, nA.r, nA.s, skip) + costAt(B.it, dB, nB.r, nB.s, skip) + ovl(nA.r, nB.r) * 2 + (nA.s && nB.s && segX(nA.s, nB.s) ? XP : 0);
           const ovB = done.reduce((t, q) => t + (skip.has(q.it) ? 0 : ovl(A.r, q.r) + ovl(B.r, q.r)), ovl(A.r, B.r)), ovA = done.reduce((t, q) => t + (skip.has(q.it) ? 0 : ovl(nA.r, q.r) + ovl(nB.r, q.r)), ovl(nA.r, nB.r));
           if (after < before && ovA <= ovB + 1) { Object.assign(A, nA); Object.assign(B, nB); changed = true; }
@@ -790,31 +858,40 @@ const SiseMap2 = (() => {
       }
     }
     /* 끝까지 풀기 (선 교차 없애기): 아직 교차하는 두 선 중 하나를, 다른 선과 전혀 교차하지 않는 자리로 옮김.
-       선 없이 점 바로 위에 두는 자리([0,0])는 늘 교차가 없으므로 반드시 끝나고, 교차는 0이 됨.
+       (2026-12-22) 예전엔 교차를 0으로 만들려고 라벨을 700px 넘게 멀리 보내서 긴 선이 지도를 가로질렀음
+       → 이제는 선 길이 한도(LM) 안의 자리만 쓰고, 옮기면 크게 나빠지는 교차는 그대로 둠.
        직접 끌어 옮긴 라벨은 그대로 두고 상대 라벨을 옮김 */
     if (st.sh.noX !== false && done.length > 1) {
       const movable = (q) => !q.it.man || opt.deep || arrIds.has(q.it.o.cx.id);
       const candsOf = (it) => { const w = it.w, h = it.h, out = [[0, 0], [w / 2 + 12, 9 + h / 2], [-(w / 2 + 12), 9 + h / 2], [0, h + 18], [w / 2 + 8, 0], [-(w / 2 + 8), 0], [w / 2 + 8, h + 18], [-(w / 2 + 8), h + 18]];
-        for (let k = 1; k <= 6; k += 0.5) for (const [a, b] of [[0, -1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, 1]]) out.push([a * (w * 0.55 + 10) * k, b * (h + 8) * k]);
+        for (let k = 1; k <= 4; k += 0.5) for (const [a, b] of [[0, -1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, 1]]) out.push([a * (w * 0.55 + 10) * k, b * (h + 8) * k]);
+        out.push(...ringC(it));
         if (it.man) out.push(it.man); return out; };
+      /* 교차를 없애려고 라벨을 멀리(선 길이 한도 밖) 보내거나 다른 라벨과 크게 겹치게 하지는 않음 — 그럴 바엔 그 교차는 남겨 둠 */
+      const SLACK = 350;
       const stuck = new Set(); let memChg = false;
       for (let guard = 0; guard < 600; guard++) {
-        let A = null, B = null;
+        let A = null, B = null, key = '';
         for (let i = 0; i < done.length && !A; i++) { const a = done[i]; if (!a.s) continue;
-          for (let j = i + 1; j < done.length; j++) { const b = done[j]; if (b.s && segX(a.s, b.s) && !stuck.has(i + ':' + j)) { A = a; B = b; if (!movable(a) && !movable(b)) { stuck.add(i + ':' + j); A = null; continue; } break; } } }
+          for (let j = i + 1; j < done.length; j++) { const b = done[j]; if (!b.s || stuck.has(i + ':' + j) || !segX(a.s, b.s)) continue;
+            if (!movable(a) && !movable(b)) { stuck.add(i + ':' + j); continue; }
+            A = a; B = b; key = i + ':' + j; break; } }
         if (!A) break;
         let pick = null, pickC = Infinity;
         for (const V of [A, B]) {
           if (!movable(V)) continue;
           const skip = new Set([V.it]), bias = V.it.pri >= (V === A ? B : A).it.pri ? 300 : 0;      // 시세 있는·큰 단지는 되도록 그대로
+          const curC = costAt(V.it, V.d, V.r, V.s, skip);                                          // 지금 자리 벌점 (교차 벌점 포함)
           for (const d of candsOf(V.it)) {
-            const r = rectAt(V.it, d), s = segOf(V.it.dp, r);
-            if (s && done.some(q => q !== V && q.s && segX(s, q.s))) continue;
-            const c = costAt(V.it, d, r, s, skip, pickC - bias) + bias;
-            if (c < pickC) { pickC = c; pick = { V, d, r, s }; }
+            const r = rectAt(V.it, d), sg = segOf(V.it.dp, r);
+            if (d !== V.it.man && tooFar(sg)) continue;
+            if (sg && done.some(q => q !== V && q.s && segX(sg, q.s))) continue;
+            const c = costAt(V.it, d, r, sg, skip, Math.min(pickC - bias, curC + SLACK + 1));
+            if (c > curC + SLACK) continue;
+            if (c + bias < pickC) { pickC = c + bias; pick = { V, d, r, s: sg }; }
           }
         }
-        if (!pick) break;
+        if (!pick) { stuck.add(key); continue; }
         Object.assign(pick.V, { d: pick.d, r: pick.r, s: pick.s });
         if (pick.V.it.man && !opt.deep) { memPos.set(pick.V.it.o.cx.id, pick.d); memChg = true; }
       }
@@ -1056,7 +1133,8 @@ const SiseMap2 = (() => {
       <div class="row"><b>긴 이름</b><select data-sel="cut">${[[0, '줄이지 않음'], [8, '8글자 넘으면 …'], [10, '10글자 넘으면 …'], [12, '12글자 넘으면 …']].map(([v, t]) => `<option value="${v}" ${+s.cut === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="row"><b>멀리 볼 때 점</b>${r('dot', 'price', '가격 색')}${r('dot', 'age', '연식 색')}</div>
       <div class="row"><b>기타</b>${ck('old', `${OLD_M}개월 넘은 호가 흐리게`)}${ck('legend', '범례 보이기')}</div>
-      <div class="row"><b>라벨 위치</b>${ck('auto', '자동 정렬', '라벨끼리·점·버튼 자리와 겹치지 않게 놓아요')}${ck('noX', '선 교차 없애기', '선끼리 X자로 엇갈리지 않게 해요. 자리가 없으면 그 라벨은 선 없이 점 바로 위에 둬요')}${ck('keep', '위치 기억하기', '끌어 옮긴 위치를 저장해 새로고침·다른 기기에서도 그대로')}<button class="mini" data-act="rst">↺ 모두 원위치</button></div>
+      <div class="row"><b>라벨 위치</b>${ck('auto', '자동 정렬', '라벨끼리·점·버튼 자리와 겹치지 않게 놓아요')}${ck('noX', '선 교차 없애기', '선끼리 X자로 엇갈리지 않게 해요. 가까운 곳에 자리가 없으면 그 교차는 남겨 둬요 (멀리 보내지 않음)')}${ck('keep', '위치 기억하기', '끌어 옮긴 위치를 저장해 새로고침·다른 기기에서도 그대로')}<button class="mini" data-act="rst">↺ 모두 원위치</button></div>
+      <div class="row" title="자동 정렬이 라벨을 점에서 얼마나 멀리까지 보낼지 (짧을수록 선이 덜 엉키고, 길수록 라벨이 덜 겹쳐요)"><b>선 길이</b><select data-sel="lmax">${[[90, '짧게'], [140, '보통 (기본)'], [220, '길게']].map(([v, t]) => `<option value="${v}" ${+s.lmax === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <details id="sm2ColD" ${p.dataset.col ? 'open' : ''}><summary>🎨 가격 색</summary><div class="sm2col">${colHtml()}</div></details>`;
     placePop(p, $('sm2ShBtn'));
   }
@@ -1078,7 +1156,7 @@ const SiseMap2 = (() => {
     const t = e.target, s = st.sh, c = stl.col;
     let redrawPop = t.type !== 'range' && t.type !== 'color' && t.type !== 'number' && !(t.dataset.col === 'cuts');
     if (t.dataset.r) s[t.dataset.r] = t.value;
-    else if (t.dataset.sel) { s[t.dataset.sel] = t.dataset.sel === 'cut' ? +t.value : t.value; if (t.dataset.sel === 'font') applyFont(); if (t.dataset.sel === 'design') fillDs(); }
+    else if (t.dataset.sel) { s[t.dataset.sel] = t.dataset.sel === 'cut' || t.dataset.sel === 'lmax' ? +t.value : t.value; if (t.dataset.sel === 'font') applyFont(); if (t.dataset.sel === 'design') fillDs(); }
     else if (t.dataset.sh === 'sc') { s.sc = +t.value; const v = $('sm2ScV'); if (v) v.textContent = s.sc.toFixed(2) + '배'; applyFont(); }
     else if (t.dataset.sh) { s[t.dataset.sh] = t.checked; if (t.dataset.sh === 'keep') { if (s.keep) savePos(); else Store.set(PKEY, {}); } }
     else if (t.dataset.col) {
@@ -1240,6 +1318,7 @@ const SiseMap2 = (() => {
       if (o) { o.el.classList.remove('flash'); void o.el.offsetWidth; o.el.classList.add('flash'); setTimeout(() => o.el.classList.remove('flash'), 2600); }
       const cx = cx0 || (o && o.cx) || allCx().find(c => c.id === id);
       if (!o && cx && !passCx(cx)) U.toast('이 단지는 지금 필터(세대수·연식·종류 등)에 걸려 지도에서 숨겨져 있어요.');
+      else if (cx && areaOff(cx)) U.toast(`이 단지는 🏘 지역별 보기에서 끈 곳(${cx.dn || regLabel(cx.code)})이라 회색 점으로만 보여요.`);
       if (st.sh.findOpen && cx) openPop(cx);
     }, 700);
   }
@@ -1333,7 +1412,66 @@ const SiseMap2 = (() => {
   /* ═════════ 직접 추가한 단지 · 숨긴 단지 (기기 간 동기화) ═════════ */
   const AKEY = 'apt.smapAdd.v1', HKEY = 'apt.smapHide.v1';
   const customs = () => { const v = Store.get(AKEY, null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
-  const hiddenSet = () => new Set(Store.get(HKEY, []) || []);
+  const hiddenSet = () => new Set(Store.get(HKEY, []) || []);       // 쓰기용 (새 Set)
+  /* apt.smapHide.v1 한 목록에 함께 저장: "n:…"·"u:…" = 하나씩 숨긴 단지 · "r:시군구코드" = 끈 시군구 · "d:법정동코드" = 끈 동 (🏘 지역별 보기) */
+  let hidMemo = null;
+  /** 읽기용 — 한 번 그리는 동안은 같은 값을 다시 씀 (단지마다 저장소를 읽지 않게) */
+  function hidAll() { if (!hidMemo) { hidMemo = hiddenSet(); queueMicrotask(() => { hidMemo = null; }); } return hidMemo; }
+  function setHid(set) { Store.set(HKEY, [...set]); hidMemo = null; }
+  const isArea = (k) => /^[rd]:/.test(String(k));
+  const dkey = (cx) => cx.dc || `${cx.code}:${cx.dn || ''}`;            // 법정동 열쇠 (네이버 법정동 코드, 없으면 시군구:동이름)
+  /** 🏘 지역별 보기에서 끈 시군구·동의 단지인지 */
+  function areaOff(cx) { const h = hidAll(); return (!!cx.code && h.has('r:' + cx.code)) || (!!cx.dn && h.has('d:' + dkey(cx))); }
+  /** 시군구 안에서 끈 동 수 (지금 불러온 단지 기준) */
+  function dongsOff(code) { const h = hidAll(), ks = new Set(); for (const cx of loaded.get(code) || []) if (cx.dn && h.has('d:' + dkey(cx))) ks.add(dkey(cx)); return ks.size; }
+  /** 켜기(on=true)·끄기 */
+  function setArea(keys, on) {
+    const h = hiddenSet(); keys.forEach(k => { if (on) h.delete(k); else h.add(k); }); setHid(h);
+    chips(); refreshAll(); if (!$('sm2ArPop').hidden) arPop();
+  }
+  function arBtn() {
+    const b = $('sm2ArBtn'); if (!b) return;
+    const n = st.codes.filter(c => hidAll().has('r:' + c)).length + st.codes.reduce((a, c) => a + dongsOff(c), 0);
+    b.textContent = n ? `🏘 지역별 보기 (끈 곳 ${n})` : '🏘 지역별 보기'; b.classList.toggle('on', !!n);
+  }
+  let arQ = '';
+  function arPop() {
+    const p = $('sm2ArPop'), h = hidAll(), q = normQ(arQ), byCode = new Map(st.codes.map(c => [c, new Map()]));
+    for (const cx of allCx()) {
+      const m = byCode.get(cx.code); if (!m || !cx.dn) continue;
+      const k = dkey(cx), e = m.get(k) || { k, dn: cx.dn, n: 0, v: 0 }; e.n++; if (passCx(cx)) e.v++; m.set(k, e);
+    }
+    const known = new Set(); byCode.forEach((m, c) => { known.add('r:' + c); m.forEach((e, k) => known.add('d:' + k)); });
+    const extra = [...h].filter(k => isArea(k) && !known.has(k)).length;
+    const regs = st.codes.map(code => {
+      const ds = [...byCode.get(code).values()].sort((a, b) => a.dn.localeCompare(b.dn, 'ko')), off = h.has('r:' + code), nOff = ds.filter(d => h.has('d:' + d.k)).length;
+      const show = q ? ds.filter(d => normQ(d.dn).includes(q)) : ds;
+      if (q && !show.length && !normQ(regLabel(code)).includes(q)) return '';
+      return `<div class="rg${off ? ' off' : ''}"><div class="rh"><label title="이 시군구 전체 켜기/끄기"><input type="checkbox" data-ar="r:${esc(code)}" ${off ? '' : 'checked'}> ${esc(regLabel(code))}</label>
+        <small>동 ${ds.length}곳${nOff ? ` · 끈 동 ${nOff}곳` : ''}${loaded.has(code) ? '' : ' · 불러오는 중…'}</small><span class="grow"></span>
+        <button class="mini" data-ard="${esc(code)}" data-v="1" ${nOff ? '' : 'disabled'}>동 모두 켜기</button><button class="mini" data-ard="${esc(code)}" data-v="0" ${nOff < ds.length ? '' : 'disabled'}>동 모두 끄기</button></div>
+        <div class="ds">${show.map(d => `<label class="${d.v ? '' : 'z'}${off ? ' dis' : ''}" title="${esc(d.dn)} · 필터 통과 ${d.v}개 / 전체 ${d.n}개${off ? ' (시군구가 꺼져 있어요)' : ''}"><input type="checkbox" data-ar="d:${esc(d.k)}" ${h.has('d:' + d.k) ? '' : 'checked'} ${off ? 'disabled' : ''}> ${esc(d.dn)} <small>${d.v}</small></label>`).join('') || '<small class="hint" style="margin:0">찾는 동이 없어요</small>'}</div></div>`;
+    }).join('');
+    p.innerHTML = `<div class="sm2bar" style="margin:0"><b>🏘 지역별 보기</b><input type="search" id="sm2ArQ" placeholder="동 찾기 (예: 비산)" value="${esc(arQ)}" autocomplete="off"><span class="grow"></span>
+        <button class="mini" data-ara="on" title="끈 시군구·동을 모두 다시 켜요 (지금 안 불러온 지역 설정까지)">모두 켜기</button><button class="mini" data-ara="off" title="불러온 시군구를 모두 꺼요">모두 끄기</button><button class="mini" data-close="1">닫기 ✕</button></div>
+      <p class="hint" style="margin:4px 0 0">체크를 빼면 그곳 단지는 작은 <b>회색 점</b>으로만 남고, 📋 목록 표·⬇ 엑셀 받기·🔄 한판정리 호가 넣기에서도 빠져요. 숫자 = 필터를 통과한 단지 수 · 법정동 기준 (비산1·2·3동 → 비산동) · PC·휴대폰이 같이 써요.</p>
+      ${regs || '<p class="hint">불러온 지역이 없어요. 지도를 옮기거나 🗺 지역 이동으로 먼저 지역을 불러 주세요.</p>'}
+      ${extra ? `<p class="hint" style="margin:8px 0 0">지금 불러오지 않은 지역의 끈 설정 ${extra}개도 기억하고 있어요. ("모두 켜기"를 누르면 함께 지워져요)</p>` : ''}`;
+    placePop(p, $('sm2ArBtn'));
+  }
+  function arClick(e) {
+    const p = $('sm2ArPop');
+    if (e.target.closest('[data-close]')) { p.hidden = true; return; }
+    const a = e.target.closest('[data-ara]');
+    if (a) {
+      if (a.dataset.ara === 'on') { const h = hiddenSet(); [...h].forEach(k => { if (isArea(k)) h.delete(k); }); setHid(h); chips(); refreshAll(); arPop(); U.toast('모든 지역을 다시 켰어요.'); }
+      else setArea(st.codes.map(c => 'r:' + c), false);
+      return;
+    }
+    const d = e.target.closest('[data-ard]');
+    if (d) { const code = d.dataset.ard, ks = [...new Set(allCx().filter(cx => cx.code === code && cx.dn).map(cx => 'd:' + dkey(cx)))]; setArea(ks, d.dataset.v === '1'); }
+  }
+  function arChange(e) { const k = e.target.dataset && e.target.dataset.ar; if (k) setArea([k], e.target.checked); }
   const custCache = new Map();
   function customCx(k, c) {
     const sig = JSON.stringify(c), hit = custCache.get(k);
@@ -1375,18 +1513,18 @@ const SiseMap2 = (() => {
   }
   function hideCx(cx, on) {
     const h = hiddenSet(); if (on) h.add(cx.id); else h.delete(cx.id);
-    Store.set(HKEY, [...h]); hidBtn();
+    setHid(h); hidBtn();
     if (on) { closePop(true); U.toast(`${cx.nm}을(를) 지도에서 숨겼어요. (위쪽 "숨긴 단지"에서 되살려요)`); }
     refreshAll();
   }
-  function hidBtn() { const n = hiddenSet().size, b = $('sm2HidBtn'); if (!b) return; b.hidden = !n; b.textContent = `🙈 숨긴 단지 ${n}`; }
+  function hidBtn() { const n = [...hidAll()].filter(k => !isArea(k)).length, b = $('sm2HidBtn'); if (!b) return; b.hidden = !n; b.textContent = `🙈 숨긴 단지 ${n}`; }
   function hidList() {
-    const h = [...hiddenSet()], all = allCx(), byId = new Map(all.map(c => [c.id, c]));
+    const h = [...hiddenSet()].filter(k => !isArea(k)), all = allCx(), byId = new Map(all.map(c => [c.id, c]));
     dlg(`<h3>🙈 숨긴 단지 ${h.length}개</h3><div class="tl">${h.map(id => { const c = byId.get(id); return `<div class="hr"><span>${c ? esc(c.nm) + ` <small>${esc(regLabel(c.code))}</small>` : `<small>${esc(id)} (지금 불러온 지역 밖)</small>`}</span><button class="mini" data-un="${esc(id)}">되살리기</button></div>`; }).join('') || '<p class="hint">없어요.</p>'}</div>
       <div class="bar">${h.length ? '<button data-dlg="all">모두 되살리기</button>' : ''}<button data-dlg="x">닫기</button></div>`, (act, e) => {
       const u = e && e.target.closest('[data-un]');
-      if (u) { const s0 = hiddenSet(); s0.delete(u.dataset.un); Store.set(HKEY, [...s0]); hidBtn(); refreshAll(); hidList(); return false; }
-      if (act === 'all') { Store.set(HKEY, []); hidBtn(); refreshAll(); return true; }
+      if (u) { const s0 = hiddenSet(); s0.delete(u.dataset.un); setHid(s0); hidBtn(); refreshAll(); hidList(); return false; }
+      if (act === 'all') { setHid(new Set([...hiddenSet()].filter(isArea))); hidBtn(); refreshAll(); return true; }      // 🏘 지역별 보기 설정은 그대로
       return true;
     });
   }
@@ -1443,10 +1581,10 @@ const SiseMap2 = (() => {
     const op = Store.get('apt.onepan.v1', null);
     if (!op || typeof op !== 'object' || !Object.keys(op).length) return U.toast('한판정리에 넣어 둔 단지가 없어요.');
     say('한판정리 호가를 살펴보는 중…');
-    const cands = allCx().filter(cx => !cx.custom && op[String(cx.n)] && !hiddenSet().has(cx.id));
+    const cands0 = allCx().filter(cx => !cx.custom && op[String(cx.n)] && !hidAll().has(cx.id)), cands = cands0.filter(cx => !areaOff(cx)), arEx = cands0.length - cands.length;     // 🏘 끈 지역 단지는 뺌
     const { plan, noQ } = await opPlan(cands);
     say(''); redraw();
-    if (!plan.length) return U.toast('지금 불러온 지역에는 넣을 한판정리 호가가 없어요. (한판정리에 넣은 단지가 있는 곳으로 지도를 옮겨 보세요)');
+    if (!plan.length) return U.toast(arEx && !cands.length ? `한판정리 단지 ${arEx}개가 모두 🏘 지역별 보기에서 끈 곳에 있어요. 그 지역을 켠 뒤 다시 눌러 주세요.` : '지금 불러온 지역에는 넣을 한판정리 호가가 없어요. (한판정리에 넣은 단지가 있는 곳으로 지도를 옮겨 보세요)');
     plan.forEach((p, i) => { p.i = i; p.view = inView(p.cx); p.on = true; });
     const regs = [...new Set(plan.map(p => p.cx.code))];
     const S = { mode: plan.some(p => p.view) ? 'view' : 'reg', regs: new Set(regs) };
@@ -1467,6 +1605,7 @@ const SiseMap2 = (() => {
         ${S.mode === 'reg' ? `<div class="opscope">${regs.map(c => `<label><input type="checkbox" data-or="${c}" ${S.regs.has(c) ? 'checked' : ''}> ${esc(regLabel(c))} <small>${plan.filter(p => p.cx.code === c).length}</small></label>`).join('')}</div>` : ''}
         <ul class="sm"><li>고른 평형 <b>${ch.length}</b>개 (범위 안 ${sc.length}개) · 한판정리에 마지막으로 기록된 달의 호가를 <b>그 달 칸</b>에 넣어요</li>
           <li>빈 칸만 채우면: <b>${c1.fill}</b>칸 채움 · <b>${c1.skip}</b>칸 건너뜀 (직접 적은 값이 달라서)</li>
+          ${arEx ? `<li>🏘 지역별 보기에서 끈 곳의 한판정리 단지 <b>${arEx}</b>개는 뺐어요</li>` : ''}
           <li>전세 대신 채움: 3개월 안 전세 호가 <b>${n3}</b> · 최근 6개월 전세 실거래 <b>${nX}</b> · 세 낀 매물 최저가 <b>${nSk}</b> · 매매 호가가 없어 비워 둔 평형 <b>${noQ}</b>개</li></ul>
         <div class="bar" style="margin:0 0 4px"><button class="mini" data-dlg="on">전체 선택</button><button class="mini" data-dlg="off">전체 해제</button></div>
         <div class="tw"><table><tr><th></th><th class="l">단지</th><th>평형</th><th>달</th><th>매매</th><th>전세</th></tr>${sc.slice(0, 400).map(row).join('') || '<tr><td colspan="6" class="l">범위 안에 넣을 호가가 없어요. 범위를 바꿔 보세요.</td></tr>'}</table></div>
@@ -1544,6 +1683,7 @@ const SiseMap2 = (() => {
     const rows = [];
     for (const o of ovs.values()) {
       const cx = o.cx;
+      if (o.ar) continue;                                            // 🏘 끈 지역 (회색 점)은 목록에서 뺌
       if (q0 && !normQ(cx.nm).includes(q0)) continue;
       const rs = shownRows(cx), byG = new Map(rs.map(r => [r.g, r]));
       const gs = ls.all ? [...new Set([...byG.keys(), ...(cx.ps || []).map(p => p.g).filter(g => inGRange(cx, g))])] : [...byG.keys()];
@@ -1555,7 +1695,7 @@ const SiseMap2 = (() => {
     const cell = (x, k) => { const own = x.q && x.r.ym === ym, v = x.q ? x.q[k] : null; return `<input class="li" data-k="${k}" inputmode="decimal" value="${own && v != null ? eok(v) : ''}" placeholder="${!own && v != null ? eok(v) : ''}" title="${!own && v != null ? `${ymText(x.r.ym)} 기록 (흐린 값) — 적으면 ${ymText(ym)}에 저장` : ''}">`; };
     box.innerHTML = `<div class="lh"><b>📋 화면 안 단지 ${new Set(rows.map(r => r.cx.id)).size}개</b><span class="grow"></span><button class="mini" data-lx="1" title="목록 닫기">✕</button></div>
       <div class="lh"><input type="search" id="sm2LQ" placeholder="단지 이름으로 거르기" value="${esc(ls.q)}"><label title="호가가 없는 평형도 줄로 보여 줘요"><input type="checkbox" id="sm2LAll" ${ls.all ? 'checked' : ''}> 빈 평형도</label></div>
-      <p class="hint" style="margin:2px 0 4px">입력 달: <b>${Math.floor(ym / 100)}년 ${ym % 100}월</b> (위쪽 기준 달) · 흐린 숫자 = 다른 달 기록 · 칸을 고치고 Enter</p>
+      <p class="hint" style="margin:2px 0 4px">입력 달: <b>${Math.floor(ym / 100)}년 ${ym % 100}월</b> (위쪽 기준 달) · 흐린 숫자 = 다른 달 기록 · 칸을 고치고 Enter${[...ovs.values()].some(o => o.ar) ? ' · 🏘 끈 지역 단지는 빠졌어요' : ''}</p>
       <div class="lt"><table><thead><tr><th class="l" data-ls="nm">단지${arr('nm')}</th><th data-ls="g">평형${arr('g')}</th><th data-ls="s">매매${arr('s')}</th><th data-ls="r">전세${arr('r')}</th><th data-ls="inv">투자${arr('inv')}</th></tr></thead><tbody>
       ${rows.slice(0, 800).map(x => `<tr data-id="${esc(x.cx.id)}" data-g="${x.g}"${x.r && x.r.dim ? ' class="dim"' : ''}><td class="l"><a href="#" data-go="1">${esc(x.cx.nm)}</a></td><td>${esc(gText(x.cx, x.g))}</td><td>${cell(x, 's')}</td><td>${cell(x, 'r')}</td><td class="iv">${x.q && invOf(x.q) ? fmt(invOf(x.q).v) : ''}</td></tr>`).join('')}
       </tbody></table>${rows.length > 800 ? '<p class="hint">800줄까지만 보여요. 지도를 확대해 주세요.</p>' : ''}${!rows.length ? '<p class="hint">화면 안에 단지가 없어요. (멀리 보면 점으로만 나와서 목록도 비어요 — 확대해 주세요)</p>' : ''}</div>`;
@@ -1580,20 +1720,21 @@ const SiseMap2 = (() => {
   const srcTxt = (q) => { const s0 = (q.src || {}); return [s0.s === 'o' ? '매매=한판' : '', s0.r === 'o' ? '전세=한판' : s0.r === 'o3' ? `전세=한판 ${q.rym % 100}월` : s0.r === 'x' ? '전세=실거래' : '', q.sk ? '세낀' : ''].filter(Boolean).join(' · ') || '직접'; };
   async function xlOut() {
     await needXLSX();
-    const byN = new Map(allCx().map(c => [String(c.n), c])), out = [XH];
+    const byN = new Map(allCx().map(c => [String(c.n), c])), out = [XH]; let arEx = 0;
     for (const [k, rec] of Object.entries(data)) {
       const cx = byN.get(k); if (!cx) continue;                      // 지금 불러온 지역 · 직접 추가 단지만
+      if (areaOff(cx)) { arEx++; continue; }                         // 🏘 지역별 보기에서 끈 곳은 뺌
       for (const g of Object.keys(rec.h || {}).map(Number).sort((a, b) => a - b)) for (const y of Object.keys(rec.h[g]).map(Number).sort((a, b) => b - a)) {
         const q = rec.h[g][y]; if (!has(q)) continue; const iv = invOf(q);
         out.push([regLabel(cx.code), cx.nm, k, g, pyOf(cx, g), `${Math.floor(y / 100)}-${String(y % 100).padStart(2, '0')}`, q.s == null ? '' : q.s / 10000, q.r == null ? '' : q.r / 10000, iv ? iv.v / 10000 : '', q.inv != null ? 'Y' : '', srcTxt(q), q.memo || '']);
       }
     }
-    if (out.length < 2) return U.toast('지금 불러온 지역에 적은 호가가 없어요.');
+    if (out.length < 2) return U.toast(arEx ? `적은 호가가 모두 🏘 지역별 보기에서 끈 곳(단지 ${arEx}개)에 있어요. 그 지역을 켠 뒤 받아 주세요.` : '지금 불러온 지역에 적은 호가가 없어요.');
     const ws = XLSX.utils.aoa_to_sheet(out); ws['!cols'] = [16, 22, 10, 10, 6, 9, 9, 9, 9, 8, 18, 20].map(w => ({ wch: w })); ws['!autofilter'] = { ref: ws['!ref'] };
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '시세지도');
     const names = [...new Set(out.slice(1).map(r => r[0]))], d = new Date();
     XLSX.writeFile(wb, `시세지도_${(names.length <= 2 ? names.join('_') : names[0] + '외' + (names.length - 1)).replace(/[\\/:*?"<>|\s]+/g, '')}_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.xlsx`);
-    U.toast(`호가 ${out.length - 1}줄을 엑셀로 받았어요. 고친 뒤 ⬆ 엑셀 올리기로 다시 넣을 수 있어요.`);
+    U.toast(`호가 ${out.length - 1}줄을 엑셀로 받았어요.${arEx ? ` (🏘 끈 지역 단지 ${arEx}개는 뺐어요)` : ''} 고친 뒤 ⬆ 엑셀 올리기로 다시 넣을 수 있어요.`);
   }
   async function xlIn(file) {
     await needXLSX();
@@ -1720,6 +1861,11 @@ const SiseMap2 = (() => {
     $('sm2RegPop').onclick = (e) => { if (e.target.closest('[data-close]')) { $('sm2RegPop').hidden = true; return; } const g = e.target.closest('[data-go]'); if (g) goRegion(g.dataset.go); };
     $('sm2RegPop').onchange = (e) => { if (e.target.id === 'sm2Sido') { $('sm2RegPop').dataset.sido = e.target.value; regPop(); } };
     wireFind(); wireExtra();
+    $('sm2ArBtn').onclick = (e) => { e.stopPropagation(); const p = $('sm2ArPop'); if (!p.hidden) { p.hidden = true; return; } $('sm2RegPop').hidden = true; $('sm2ShPop').hidden = true; p.hidden = false; arPop(); };
+    $('sm2ArPop').onclick = arClick;
+    $('sm2ArPop').onchange = arChange;
+    $('sm2ArPop').addEventListener('input', (e) => { if (e.target.id !== 'sm2ArQ') return; arQ = e.target.value; const c = e.target.selectionStart; arPop(); const i = $('sm2ArQ'); if (i) { i.focus(); try { i.setSelectionRange(c, c); } catch (er) { /* 무시 */ } } });
+    $('sm2Chips').onclick = (e) => { const b = e.target.closest('[data-rc]'); if (!b) return; const k = 'r:' + b.dataset.rc, off = hidAll().has(k); setArea([k], off); U.toast(`${regLabel(b.dataset.rc)}: ${off ? '다시 보여요' : '단지를 숨겼어요 (회색 점) · 칩을 다시 누르면 보여요'}`); };
     $('sm2ShBtn').onclick = () => { const p = $('sm2ShPop'); if (!p.hidden) { p.hidden = true; return; } $('sm2RegPop').hidden = true; p.hidden = false; shPop(); };
     $('sm2ShPop').onclick = shClick;
     $('sm2ShPop').addEventListener('change', (e) => { if (e.target.type !== 'range' && e.target.type !== 'color') shChange(e); });
@@ -1761,11 +1907,13 @@ const SiseMap2 = (() => {
       else if (!$('sm2ArrPop').hidden) $('sm2ArrPop').hidden = true;
       else if (!$('sm2FDrop').hidden) $('sm2FDrop').hidden = true;
       else if (!$('sm2Gal').hidden) $('sm2Gal').hidden = true;
+      else if (!$('sm2ArPop').hidden) $('sm2ArPop').hidden = true;
       else if (!$('sm2RegPop').hidden) $('sm2RegPop').hidden = true; else if (!$('sm2ShPop').hidden) $('sm2ShPop').hidden = true; else if (cur) closePop();
       else if (box.classList.contains('cap')) setCap(false); else if (box.classList.contains('fs')) setFs(false);
     });
     document.addEventListener('click', (e) => {
       const p = $('sm2RegPop'); if (p && !p.hidden && !p.contains(e.target) && e.target.id !== 'sm2RegBtn') p.hidden = true;
+      const ap = $('sm2ArPop'); if (ap && !ap.hidden && !ap.contains(e.target) && !e.target.closest('#sm2ArBtn') && document.body.contains(e.target)) ap.hidden = true;
       const q = $('sm2ShPop'); if (q && !q.hidden && !q.contains(e.target) && e.target.id !== 'sm2ShBtn' && document.body.contains(e.target)) q.hidden = true;
     });
   }
@@ -1808,7 +1956,8 @@ const SiseMap2 = (() => {
   function reload() {
     loadData();
     if (!inited) return;
-    custCache.clear(); loadStyle(); loadPos(); fillDs(); fillVm(); hidBtn(); refreshAll(); queueList();
+    hidMemo = null; custCache.clear(); loadStyle(); loadPos(); fillDs(); fillVm(); hidBtn(); chips(); refreshAll(); queueList();
+    if (!$('sm2ArPop').hidden) arPop();
     if (!$('sm2ShPop').hidden) shPop();
   }
   return { open, reload, _st: () => st, _data: () => data, _loaded: () => loaded, _map: () => map };
