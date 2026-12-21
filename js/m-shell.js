@@ -2,6 +2,8 @@
    m-shell.js — 휴대폰 새 화면(m.html)의 틀 (2026.12 · M0 바탕)
    · 하단 메뉴 5칸(홈 · 가운데 3칸 직접 고르기 · 더보기 — 기본: 한판·지도·검색)과 화면 바꾸기(주소 #/home …)
    · 아래에서 올라오는 창(M.sheet) · 단지 검색(M.openSearch) · 단지 상세 창(M.openComplex)
+   · 2026.12.21 단지 창 개편: 호가 카드(트래킹·한판·수집 중 최신 + 출처별) · 버튼 2×2 · 실거래 목록(10건씩) · 길찾기 · 내 위치 거리
+     + 📈 단지 그래프 비교(M.openCompare · 최대 4개 · 이 기기에만 apt.m.cmp)
    · 동기화 상태 표시와 Google 로그인 창, 색(그린·블루) 설정, PC 화면으로 가기
    · 기록·동기화·안전 보관은 PC 와 같은 파일(js/m-core.js 로 묶음: tracking·autosync·safety …)을 그대로 씁니다.
      → 휴대폰에서 고친 값은 PC 와 같은 방식으로 저장·동기화되고, 지우기 전 자동 보관도 그대로 동작합니다.
@@ -28,6 +30,7 @@ const M = (() => {
     doc: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>', 18),
     bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>', 18),
     ext: svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>', 16),
+    route: svg('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>', 20),
   };
   const SCREENS = [
     { id: 'home', name: '홈', ic: 'home' },
@@ -75,8 +78,9 @@ const M = (() => {
     chart: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
     doc: svg('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
     bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'),
+    cmp: svg('<path d="M3 20h18"/><path d="M4 16l5-6 4 3 7-8"/><path d="M4 12l5-2 4 1 7-4" stroke-dasharray="2 3"/>'),
   };
-  Object.assign(I, { nSearch: NI.search, nFlag: NI.flag, nChart: NI.chart, nDoc: NI.doc, nBell: NI.bell });
+  Object.assign(I, { nSearch: NI.search, nFlag: NI.flag, nChart: NI.chart, nDoc: NI.doc, nBell: NI.bell, nCmp: NI.cmp });
   const POOL = [
     { id: 'onepan', name: '한판', full: '한판정리', ic: 'grid', sub: '급지 × 억대 판' },
     { id: 'map', name: '지도', full: '지도', ic: 'pin', sub: '단지 지도 · 임장 모드' },
@@ -86,11 +90,13 @@ const M = (() => {
     { id: 'supply', name: '공급', full: '공급', ic: 'nChart', act: true, sub: '연도별 입주 물량 · 입주 예정' },
     { id: 'survey', name: '전수조사', full: '전수조사 기록', ic: 'nDoc', act: true, sub: '지역 × 달별 호가' },
     { id: 'alerts', name: '알림', full: '알림', ic: 'nBell', act: true, owner: true, sub: '텔레그램 실거래 알림' },
+    { id: 'cmp', name: '비교', full: '단지 그래프 비교', ic: 'nCmp', act: true, sub: '실거래 그래프 최대 4개' },
   ];
   const DEF_SLOTS = ['onepan', 'map', 'search'];
   /** 창으로 열리는 메뉴 (공급·전수조사·알림은 m-more.js 가 채움) */
   const acts = {
     search: () => openSearch(),
+    cmp: () => openCompare(),
     land: () => { Store.set('apt.m.rec', Object.assign({}, Store.get('apt.m.rec', null) || {}, { tab: 'land' })); go('record'); },
   };
   const poolOk = (p) => !p.owner || typeof Access === 'undefined' || Access.isOwner();
@@ -241,13 +247,15 @@ const M = (() => {
     Finder.load().catch(() => {});
   }
 
-  /* ── 단지 상세 창 ── */
-  function chartSvg(sale, rent, yrs, st) {
+  /* ── 단지 상세 창 (2026.12.21 개편: 호가 카드 · 버튼 2×2 · 실거래 목록 · 길찾기 · 비교 담기) ── */
+  function chartSvg(sale, rent, yrs, st, hl) {
     const now = thisYm(), from = Math.floor(now / 100 - yrs) * 100 + (now % 100);
     const avg = (arr) => { const m = new Map(); for (const t of arr) { const ym = Math.floor(t.d / 100); if (ym < from) continue; const o = m.get(ym) || { s: 0, n: 0 }; o.s += t.price; o.n++; m.set(ym, o); } return m; };
     const S = avg(sale.filter(t => !t.direct)), R = avg(rent);
     const yms = []; for (let ym = from; ym <= now; ym = Data.ymAdd(ym, 1)) yms.push(ym);
     const vals = [...S.values(), ...R.values()].map(o => o.s / o.n);
+    const hlYm = hl ? Math.floor(hl.d / 100) : 0, hlOk = !!hl && hlYm >= from && yms.includes(hlYm);
+    if (hlOk) vals.push(hl.price);                                         // 고른 거래가 그래프 밖으로 나가지 않게
     if (!vals.length) return `<p class="m-empty" style="padding:30px 0">최근 ${yrs}년 동안 거래가 없어요.</p>`;
     let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || hi * 0.05 || 1; lo -= pad; hi += pad;
     const W = 340, H = 128, x = (ym) => (yms.indexOf(ym) / Math.max(1, yms.length - 1)) * W, y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 8);
@@ -255,12 +263,46 @@ const M = (() => {
     const dot = (p, color) => (p && p.ym >= from && yms.includes(p.ym) ? `<circle cx="${x(p.ym).toFixed(1)}" cy="${y(p.price).toFixed(1)}" r="4.5" fill="${color}" stroke="#000" stroke-width="1"/>` : '');
     const grid = [0.25, 0.5, 0.75].map(f => `<path d="M0 ${(8 + f * (H - 8)).toFixed(1)}H${W}" stroke="var(--line)" stroke-width="1"/>`).join('');
     const lab = (t, xx, yy, anchor = 'start') => `<text x="${xx}" y="${yy}" font-size="10" fill="var(--sub)" text-anchor="${anchor}">${t}</text>`;
+    const mark = hlOk ? `<path d="M${x(hlYm).toFixed(1)} 6V${H}" stroke="var(--text2)" stroke-width="1" stroke-dasharray="3 3"/><circle cx="${x(hlYm).toFixed(1)}" cy="${y(hl.price).toFixed(1)}" r="6.5" fill="none" stroke="#fff" stroke-width="2.4"/><circle cx="${x(hlYm).toFixed(1)}" cy="${y(hl.price).toFixed(1)}" r="3" fill="${hl.k === 'r' ? 'var(--down)' : 'var(--gold)'}"/>` : '';
     return `<svg viewBox="0 0 ${W} 150" preserveAspectRatio="none" role="img" aria-label="최근 ${yrs}년 매매·전세 월평균 그래프">${grid}
-      ${line(R, 'var(--down)')}${line(S, 'var(--gold)')}${dot(st.peak, 'var(--up)')}${dot(st.trough, 'var(--down)')}
+      ${line(R, 'var(--down)')}${line(S, 'var(--gold)')}${dot(st.peak, 'var(--up)')}${dot(st.trough, 'var(--down)')}${mark}
       ${lab(eok(hi - pad), 2, 18)}${lab(eok(lo + pad), 2, H - 2)}${lab(String(Math.floor(from / 100)), 2, 146)}${lab(String(Math.floor(now / 100)), W - 2, 146, 'end')}</svg>`;
   }
+  /** 만원 → "8억 5,900" / "9,500만" */
+  const won = (v) => { if (v == null) return '-'; const e = Math.floor(v / 10000), r = Math.round(v % 10000); return e ? `${e}억${r ? ' ' + r.toLocaleString() : ''}` : `${r.toLocaleString()}만`; };
+  /** 연월 → 올해면 "12월", 아니면 "25.11월" */
+  const ymText = (ym) => (Math.floor(ym / 100) === new Date().getFullYear() ? `${ym % 100}월` : `${String(ym).slice(2, 4)}.${ym % 100}월`);
+  /** 이 평형의 호가 (시세트래킹 · 한판정리 · 네이버 수집값) → 가장 최근 값과 출처별 목록 */
+  function quoteInfo(code, key, g) {
+    const rows = [];
+    try {
+      const it = Tracking.all().find(i => i.code === code && i.key === key && +i.g === +g);
+      if (it && it.quotes) {
+        const ym = Object.keys(it.quotes).map(Number).filter(m => { const q = it.quotes[m]; return q && (q.s != null || q.r != null); }).sort((a, b) => b - a)[0];
+        if (ym) { const q = it.quotes[ym], qa = (it.qa && it.qa[ym]) || {}; rows.push({ src: '트래킹', ym, s: q.s ?? null, r: q.r ?? null, sa: !!qa.s, ra: !!qa.r, at: (it.qn && it.qn[ym]) || '' }); }
+      }
+    } catch (e) { /* 무시 */ }
+    try {
+      const items = Store.get('apt.onepan.v1', {}) || {};
+      for (const op of Object.values(items)) {
+        if (!op || op.code !== code || op.key !== key) continue;
+        const H = (op.h || {})[g]; if (!H) continue;
+        const ym = Object.keys(H).map(Number).filter(m => H[m] && (H[m].s != null || H[m].r != null)).sort((a, b) => b - a)[0];
+        if (ym) rows.push({ src: '한판', ym, s: H[ym].s ?? null, r: H[ym].r ?? null });
+      }
+    } catch (e) { /* 무시 */ }
+    const best = (f) => rows.filter(r => r[f] != null).sort((a, b) => b.ym - a.ym)[0] || null;
+    return { rows, s: best('s'), r: best('r') };
+  }
+  const srcText = (row, f) => `${row.src}${row[f + 'a'] ? '·수집' : ''} ${ymText(row.ym)}`;
+  /** 내 위치 (지도에서 [내 위치]를 누른 지 30분 안이면) */
+  const myPos = () => { const p = M.lastPos; return p && Date.now() - p.t < 30 * 60000 ? p : null; };
+  const fmtDist = (km) => (km < 1 ? `${Math.round(km * 1000)}m` : `${km.toFixed(1)}km`);
+  /** 네이버 단지 목록의 좌표 (없으면 null) */
+  const posOf = (code, key) => { try { const f = Finder.all().find(v => v.code === code && v.key === key); return f && f.nlat ? { lat: +f.nlat, lng: +f.nlng } : null; } catch (e) { return null; } };
+
   async function openComplex(x, opt = {}) {
-    const st = { g: x.g || null, yrs: Store.get('apt.m.cxYrs', 3) || 3, areas: null, tok: 0 };
+    const st = { g: x.g || null, yrs: Store.get('apt.m.cxYrs', 3) || 3, areas: null, tok: 0, tk: 's', tn: 10, hl: null, tr: null, s: null, open: false };
     const body = sheet('<p class="m-empty">단지 정보를 불러오는 중…</p>', opt);
     const name = x.nvName || x.name;
     let info = x;
@@ -268,32 +310,71 @@ const M = (() => {
     try { st.areas = await Finder.areas(x.code, x.key); } catch (e) { body.innerHTML = `<p class="m-empty">거래 자료를 불러오지 못했어요.<br>${esc(e.message || e)}</p>`; return; }
     if (!st.g || !st.areas.list.some(a => a.g === st.g)) st.g = st.areas.best;
     const ym = thisYm();
+    const pos = posOf(x.code, x.key) || (x.nlat ? { lat: +x.nlat, lng: +x.nlng } : null);
+    const route = pos ? `https://map.kakao.com/link/to/${encodeURIComponent(name)},${pos.lat},${pos.lng}` : `https://map.kakao.com/link/search/${encodeURIComponent(name)}`;
+
+    /* 실거래 목록: 신고가(그때까지 같은 평형 최고가를 넘은 매매) 표시 · 직거래 표시 */
+    function tradeRows() {
+      const tr = st.tr; if (!tr) return [];
+      const hi = new Set(); let max = 0;
+      for (const t of tr.sale) { if (t.direct) continue; if (max > 0 && t.price > max) hi.add(t); if (t.price > max) max = t.price; }
+      const s = tr.sale.map(t => ({ t, k: 's', hi: hi.has(t) })), r = tr.rent.map(t => ({ t, k: 'r' }));
+      return (st.tk === 's' ? s : st.tk === 'r' ? r : s.concat(r)).sort((a, b) => b.t.d - a.t.d);
+    }
+    function listHtml() {
+      const rows = tradeRows(), n = Math.min(st.tn, rows.length), left = rows.length - n;
+      const seg = [['s', '매매'], ['r', '전세'], ['a', '전체']].map(([k, t]) => `<button class="${st.tk === k ? 'on' : ''}" data-tk="${k}">${t}</button>`).join('');
+      return `<div class="cx-tl-head"><b>실거래</b><span class="m-sub">${st.g ? `${st.g}㎡ · ` : ''}${rows.length ? `${rows.length.toLocaleString()}건 중 ${n}건` : '거래 없음'}</span></div>
+        <div class="seg cx-tl-seg">${seg}</div>
+        ${rows.length ? `<div class="cx-tl">${rows.slice(0, n).map((r, i) => {
+          const t = r.t, on = st.hl && st.hl.t === t;
+          return `<button class="cx-tr${r.k === 'r' ? ' r' : ''}${on ? ' on' : ''}" data-tr="${i}"><span class="cx-trd">${U.date(t.d)}</span>${st.tk === 'a' ? `<span class="cx-trk">${r.k === 's' ? '매매' : '전세'}</span>` : ''}<span class="cx-trf">${t.floor ? t.floor + '층' : ''}</span><b>${won(t.price)}</b><span class="cx-trt">${r.hi ? '<i class="hot">🔥신고가</i>' : ''}${t.direct ? '<i>직거래</i>' : ''}</span></button>`;
+        }).join('')}</div>` : `<p class="m-empty" style="padding:16px 0">최근 10년 동안 이 평형의 ${st.tk === 'r' ? '전세' : st.tk === 's' ? '매매' : ''} 거래가 없어요.</p>`}
+        ${left > 0 ? `<button class="op-more" data-tmore>${left >= 10 ? '10건 더보기' : `나머지 ${left}건 보기`}</button>` : ''}
+        ${n > 20 ? `<button class="op-more" data-ttop>↑ 맨 위로</button>` : ''}
+        <p class="m-note" style="margin:6px 0 0">줄을 누르면 위 그래프에 그 거래가 표시돼요. 해제(취소)된 거래와 월세는 수집할 때 이미 빠져 있어요.</p>`;
+    }
+    const paintList = () => { const el = body.querySelector('#cxTl'); if (el) el.innerHTML = listHtml(); };
+    const paintChart = () => { const el = body.querySelector('[data-cxsvg]'); if (el && st.tr) el.innerHTML = chartSvg(st.tr.sale, st.tr.rent, st.yrs, st.s, st.hl ? { d: st.hl.t.d, price: st.hl.t.price, k: st.hl.k } : null); };
+
     async function draw() {
       const tok = ++st.tok, g = st.g, y = new Date().getFullYear();
       const tr = g ? await Data.complexTrades(x.code, x.key, g, y - 10, y) : { sale: [], rent: [] };
       if (tok !== st.tok || !body.isConnected) return;
-      const s = Data.stats(tr.sale, tr.rent, true);
+      st.tr = tr; st.hl = null;
+      const s = st.s = Data.stats(tr.sale, tr.rent, true);
       st.pt = NvUrl.types(Finder.naver(x.code, x.key), g);         // 네이버 평형 번호 (이 평형이 골라진 채로 열림)
       if (!st.pt && info.nv) NvUrl.pt(info.nv, x.code, g).then(pt => { if (!pt || tok !== st.tok) return; st.pt = pt; body.querySelectorAll('a[data-nvt]').forEach(a => { a.href = NvUrl.url(info.nv, { t: a.dataset.nvt, pt }); }); });
       const id = `${x.code}|${x.key}#${g}`, it = Tracking.all().find(i => i.id === id);
       const q = it && it.quotes ? (it.quotes[ym] || {}) : {};
       const prevYm = it ? Object.keys(it.quotes || {}).map(Number).filter(m => m < ym).sort((a, b) => b - a)[0] : null;
       const pq = prevYm ? it.quotes[prevYm] || {} : {};
+      const qi = quoteInfo(x.code, x.key, g), inCmp = cmpHas(x.code, x.key);
       const areaChips = st.areas.list.map(a => `<button class="m-chip${a.g === g ? ' on' : ''}" data-g="${a.g}">${a.g}㎡<small style="opacity:.7">${CONFIG.toPyeong(a.g)}평</small></button>`).join('');
       const yrChips = [1, 3, 5, 10].map(n => `<button class="m-chip${n === st.yrs ? ' on' : ''}" data-y="${n}">${n}년</button>`).join('');
       const when = (t) => (t ? `<span class="m-sub">${U.date(t.d)}${t.floor ? ` · ${t.floor}층` : ''}</span>` : '');
       const yr = info.yr || (it && it.buildYear), hh = info.hh || (it && it.households);
+      const me = myPos(), dist = me && pos ? KMap.km({ lat: me.lat, lng: me.lng }, pos) : null;
+      const qv = (f) => { const b = qi[f]; return b ? `<b>${eok(b[f])}</b><span class="m-sub cx-qsrc">${esc(srcText(b, f))}</span>` : '<span class="m-sub">없음</span>'; };
+      const qCard = qi.rows.length
+        ? `<button class="cx-qc" data-qopen><div class="cx-qc-h"><span class="m-sub">호가 · ${g}㎡</span><span class="m-sub">${st.open ? '접기 ▴' : '출처별 ▾'}</span></div>
+            <div class="cx-qc-v"><div><span class="m-sub">매매</span> ${qv('s')}</div><div><span class="m-sub">전세</span> ${qv('r')}</div></div>
+            ${st.open ? `<div class="cx-qc-rows">${qi.rows.map(r => `<div><span>${esc(r.src)} <small class="m-sub">${ymText(r.ym)}${r.at ? ' · ' + esc(String(r.at).slice(5, 16)) : ''}</small></span><span>매매 <b>${eok(r.s) || '-'}</b>${r.sa ? '<small class="m-sub">수집</small>' : ''} · 전세 <b>${eok(r.r) || '-'}</b>${r.ra ? '<small class="m-sub">수집</small>' : ''}</span></div>`).join('')}</div>` : ''}</button>`
+        : `<div class="cx-qc"><div class="cx-qc-h"><span class="m-sub">호가 · ${g || ''}㎡</span></div><p class="m-sub" style="margin:2px 0 0">이 평형은 아직 모아 둔 호가가 없어요. 지금 매물은 아래 [네이버] 버튼으로 볼 수 있어요.</p></div>`;
       body.innerHTML = `<div class="m-stack">
         <div class="cx-head"><div class="m-grow"><div class="cx-name">${esc(name)}</div>
-          <div class="m-sub">${esc([x.sido, x.sgg, x.dong].filter(Boolean).join(' '))}${yr ? ` · ${esc(yr)}년` : ''}${hh ? ` · ${(+hh || hh).toLocaleString()}세대` : ''}</div></div>
+          <div class="m-sub">${esc([x.sido, x.sgg, x.dong].filter(Boolean).join(' '))}${yr ? ` · ${esc(yr)}년` : ''}${hh ? ` · ${(+hh || hh).toLocaleString()}세대` : ''}${dist != null ? ` · <span style="color:var(--acc-text)">내 위치에서 ${fmtDist(dist)}</span>` : ''}</div></div>
+          <a class="m-icon" href="${esc(route)}" target="_blank" rel="noopener" aria-label="카카오맵 길찾기" title="카카오맵 길찾기">${I.route}</a>
           <button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
         ${areaChips ? `<div class="m-chips">${areaChips}</div>` : '<p class="m-sub">거래된 평형이 아직 없어요.</p>'}
-        <div class="cx-chart">${chartSvg(tr.sale, tr.rent, st.yrs, s)}
+        <div class="cx-chart"><div data-cxsvg>${chartSvg(tr.sale, tr.rent, st.yrs, s)}</div>
           <div class="cx-legend"><span class="m-gold">━ 매매</span><span class="m-down">━ 전세</span><span>● 전고점 · 전저점</span><span class="m-grow"></span></div>
           <div class="m-chips" style="margin-top:6px">${yrChips}</div></div>
         <div class="cx-stats">
           <div class="cx-st"><div class="m-sub">최근 매매</div><b>${eok(s.last && s.last.price)}</b> ${when(s.last)}</div>
-          <div class="cx-st"><div class="m-sub">최근 전세</div><b>${eok(s.rentLast && s.rentLast.price)}</b> ${when(s.rentLast)}</div>
+          <div class="cx-st"><div class="m-sub">최근 전세</div><b>${eok(s.rentLast && s.rentLast.price)}</b> ${when(s.rentLast)}</div></div>
+        ${g ? qCard : ''}
+        <div class="cx-stats">
           <div class="cx-st"><div class="m-sub">전고점 ${s.peak ? esc(U.ptd(s.peak)) : ''}</div><b>${eok(s.peak && s.peak.price)}</b> ${s.drop != null ? `<span class="m-sub">지금</span> <span class="${cls(s.drop)}" style="font-size:12px">${pct(s.drop)}</span>` : ''}</div>
           <div class="cx-st"><div class="m-sub">전저점 ${s.trough ? esc(U.ptd(s.trough)) : ''}</div><b>${eok(s.trough && s.trough.price)}</b> ${s.rise != null ? `<span class="m-sub">지금</span> <span class="${cls(s.rise)}" style="font-size:12px">${pct(s.rise)}</span>` : ''}</div>
         </div>
@@ -302,16 +383,39 @@ const M = (() => {
             <label><span class="m-label">내 매매 호가 · ${ym % 100}월 (억)</span><input class="m-input num" inputmode="decimal" data-q="s" value="${eokN(q.s)}" placeholder="${eokN(pq.s)}"></label>
             <label><span class="m-label">내 전세 호가 · ${ym % 100}월 (억)</span><input class="m-input num" inputmode="decimal" data-q="r" value="${eokN(q.r)}" placeholder="${eokN(pq.r)}"></label></div>
             <p class="m-sub" style="margin:0">적으면 바로 저장돼요${prevYm ? ` · 흐린 숫자는 ${prevYm % 100}월 값` : ''}.</p>`
-          : `<p class="m-sub" style="margin:0">시세트래킹에 담으면 이 평형의 호가를 여기서 바로 적을 수 있어요.</p>`}
+          : `<p class="m-sub" style="margin:0;font-size:11.5px">시세트래킹에 담으면 이 평형의 호가를 여기서 바로 적을 수 있어요.</p>`}
         <div class="cx-acts">
-          ${it ? `<span class="m-btn" style="cursor:default;color:var(--ok)">✓ 트래킹에 있어요</span>` : `<button class="m-btn pri" data-add>트래킹 담기</button>`}
-          ${info.nv ? `<a class="m-btn" data-nvt="s" href="${esc(NvUrl.url(info.nv, { t: 's', pt: st.pt }))}" target="_blank" rel="noopener">네이버 매매 ${I.ext}</a><a class="m-btn" data-nvt="r" href="${esc(NvUrl.url(info.nv, { t: 'r', pt: st.pt }))}" target="_blank" rel="noopener">전세 ${I.ext}</a>`
-            : `<a class="m-btn" href="${esc(U.landLink(x.sgg, x.dong, name, info.nv))}" target="_blank" rel="noopener">네이버 부동산 ${I.ext}</a>`}
-        </div></div>`;
+          ${it ? `<span class="m-btn done">✓ 트래킹에 있음</span>` : `<button class="m-btn pri" data-add>＋ 트래킹 담기</button>`}
+          ${inCmp ? `<button class="m-btn done" data-cmpopen>✓ 비교에 있음 ›</button>` : `<button class="m-btn" data-cmp>${I.nCmp} 비교 담기</button>`}
+          ${info.nv ? `<a class="m-btn" data-nvt="s" href="${esc(NvUrl.url(info.nv, { t: 's', pt: st.pt }))}" target="_blank" rel="noopener">네이버 매매 ${I.ext}</a><a class="m-btn" data-nvt="r" href="${esc(NvUrl.url(info.nv, { t: 'r', pt: st.pt }))}" target="_blank" rel="noopener">네이버 전세 ${I.ext}</a>`
+            : `<a class="m-btn" style="grid-column:1 / -1" href="${esc(U.landLink(x.sgg, x.dong, name, info.nv))}" target="_blank" rel="noopener">네이버 부동산 ${I.ext}</a>`}
+        </div>
+        <div id="cxTl" class="cx-tlbox">${listHtml()}</div></div>`;
     }
     body.addEventListener('click', async (e) => {
-      const gb = e.target.closest('[data-g]'); if (gb) { st.g = +gb.dataset.g; return draw(); }
-      const yb = e.target.closest('[data-y]'); if (yb) { st.yrs = +yb.dataset.y; Store.set('apt.m.cxYrs', st.yrs); return draw(); }
+      const gb = e.target.closest('[data-g]'); if (gb) { st.g = +gb.dataset.g; st.tn = 10; return draw(); }
+      const yb = e.target.closest('[data-y]'); if (yb) { st.yrs = +yb.dataset.y; Store.set('apt.m.cxYrs', st.yrs); body.querySelectorAll('[data-y]').forEach(b => b.classList.toggle('on', +b.dataset.y === st.yrs)); return paintChart(); }
+      const tk = e.target.closest('[data-tk]'); if (tk) { st.tk = tk.dataset.tk; st.tn = 10; st.hl = null; paintChart(); return paintList(); }
+      if (e.target.closest('[data-tmore]')) { st.tn += 10; return paintList(); }
+      if (e.target.closest('[data-ttop]')) { body.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      const tb = e.target.closest('[data-tr]');
+      if (tb) {
+        const r = tradeRows()[+tb.dataset.tr]; if (!r) return;
+        st.hl = st.hl && st.hl.t === r.t ? null : r;
+        const from = Math.floor(thisYm() / 100 - st.yrs) * 100 + (thisYm() % 100);
+        if (st.hl && Math.floor(r.t.d / 100) < from) toast(`그래프 기간(${st.yrs}년) 밖 거래예요. 위에서 기간을 늘려 보세요.`);
+        paintChart(); paintList();
+        const ch = body.querySelector('.cx-chart'); if (st.hl && ch) ch.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+      if (e.target.closest('[data-qopen]')) { st.open = !st.open; return draw(); }
+      if (e.target.closest('[data-cmpopen]')) return openCompare();
+      if (e.target.closest('[data-cmp]')) {
+        const r = cmpAdd(Object.assign({}, x, { nv: info.nv, yr: info.yr, hh: info.hh }), st.g);
+        if (r === 'full') return toast(`비교는 ${CMP_MAX}개까지예요. [📈 비교]에서 하나를 빼고 담아 주세요.`);
+        toast(r === 'have' ? '이미 비교에 있어요.' : `비교에 담았어요. (${cmpList().length}/${CMP_MAX})`);
+        return draw();
+      }
       if (e.target.closest('[data-add]')) {
         const g = st.g; if (!g) return toast('평형을 먼저 골라 주세요.');
         let idx = null; try { idx = await Data.index(x.code); } catch (err) { /* 연식 없이 담기 */ }
@@ -328,6 +432,133 @@ const M = (() => {
       if (Tracking.setQuote(id, ym, { [inp.dataset.q]: v })) toast(v == null ? '지웠어요.' : `${inp.dataset.q === 's' ? '매매' : '전세'} ${eok(v)} 저장했어요.`);
     });
     draw();
+  }
+
+  /* ── 📈 단지 그래프 비교 (2026.12.21) ──
+     · 단지 창의 [비교 담기]로 최대 4개 · 바구니는 이 기기에만 (apt.m.cmp — 동기화 안 함)
+     · [매매] [전세] [둘 다] (둘 다: 같은 단지는 같은 색, 매매 실선 · 전세 점선) · 기간 1·3·5·10년
+     · 전고점(●)·전저점(○) 점 · 그래프를 누르면 그 달의 단지별 월평균 · 거래 없는 달은 선을 이어 줌 */
+  const CMP_KEY = 'apt.m.cmp', CMP_MAX = 4, CMP_COL = ['#F5B942', '#6CB4FF', '#FF7A7A', '#5FD39B'];
+  const cmpList = () => (Store.get(CMP_KEY, []) || []).filter(c => c && c.code && c.key).slice(0, CMP_MAX);
+  const cmpHas = (code, key) => cmpList().some(c => c.code === code && c.key === key);
+  function cmpSet(list) { Store.set(CMP_KEY, list.slice(0, CMP_MAX)); try { document.dispatchEvent(new CustomEvent('atlas:cmp', { detail: list.length })); } catch (e) { /* 무시 */ } }
+  function cmpAdd(x, g) {
+    const l = cmpList();
+    if (l.some(c => c.code === x.code && c.key === x.key)) return 'have';
+    if (l.length >= CMP_MAX) return 'full';
+    l.push({ code: x.code, key: x.key, name: x.name, nvName: x.nvName, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, nv: x.nv, yr: x.yr, hh: x.hh, g: g || null });
+    cmpSet(l); return 'ok';
+  }
+  async function openCompare() {
+    const ui0 = Store.get('apt.m.cmpUi', {}) || {};
+    const st = { k: ui0.k || 's', yrs: ui0.yrs || 3, data: [], tok: 0, tip: null };
+    const body = sheet('<div id="ccBox"><p class="m-empty">비교할 단지를 불러오는 중…</p></div>');
+    const box = () => body.querySelector('#ccBox');
+    const saveUi = () => Store.set('apt.m.cmpUi', { k: st.k, yrs: st.yrs });
+    async function load() {
+      const tok = ++st.tok, y = new Date().getFullYear(), list = cmpList();
+      const out = [];
+      for (const c of list) {
+        let areas = null; try { areas = await Finder.areas(c.code, c.key); } catch (e) { /* 무시 */ }
+        let g = c.g;
+        if (areas && (!g || !areas.list.some(a => a.g === g))) {
+          const real = areas.list.filter(a => !a.nv);
+          g = (real.length ? real : areas.list).slice().sort((a, b) => Math.abs(a.g - 84) - Math.abs(b.g - 84))[0]?.g || areas.best;   // 기본: 84㎡ 에 가장 가까운 평형
+        }
+        const tr = g ? await Data.complexTrades(c.code, c.key, g, y - 10, y).catch(() => ({ sale: [], rent: [] })) : { sale: [], rent: [] };
+        out.push({ c, g, areas, tr, s: Data.stats(tr.sale, tr.rent, true) });
+        if (tok !== st.tok) return;
+      }
+      st.data = out; paint();
+    }
+    function monthly(arr, from) { const m = new Map(); for (const t of arr) { const ym = Math.floor(t.d / 100); if (ym < from) continue; const o = m.get(ym) || { s: 0, n: 0 }; o.s += t.price; o.n++; m.set(ym, o); } const r = new Map(); for (const [k, o] of m) r.set(k, o.s / o.n); return r; }
+    function chart() {
+      const now = thisYm(), from = Math.floor(now / 100 - st.yrs) * 100 + (now % 100);
+      const yms = []; for (let ym = from; ym <= now; ym = Data.ymAdd(ym, 1)) yms.push(ym);
+      const lines = [];
+      st.data.forEach((d, i) => {
+        if (st.k !== 'r') lines.push({ i, k: 's', m: monthly(d.tr.sale.filter(t => !t.direct), from), pk: d.s.peak, tr: d.s.trough });
+        if (st.k !== 's') lines.push({ i, k: 'r', m: monthly(d.tr.rent, from), pk: d.s.rentPeak, tr: d.s.rentTrough });
+      });
+      st.yms = yms; st.lines = lines;
+      const vals = lines.flatMap(l => [...l.m.values()]);
+      if (!vals.length) return `<p class="m-empty" style="padding:30px 0">최근 ${st.yrs}년 동안 거래가 없어요.</p>`;
+      let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.08 || hi * 0.05 || 1; lo -= pad; hi += pad;
+      const W = 340, H = 150, x = (ym) => (yms.indexOf(ym) / Math.max(1, yms.length - 1)) * W, y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 8);
+      st.geo = { W, H, x, y };
+      const grid = [0.25, 0.5, 0.75].map(f => `<path d="M0 ${(8 + f * (H - 8)).toFixed(1)}H${W}" stroke="var(--line)" stroke-width="1"/>`).join('');
+      const lab = (t, xx, yy, anchor = 'start') => `<text x="${xx}" y="${yy}" font-size="10" fill="var(--sub)" text-anchor="${anchor}">${t}</text>`;
+      const svgLines = lines.map(l => {
+        const col = CMP_COL[l.i], dash = st.k === 'a' && l.k === 'r' ? ' stroke-dasharray="5 4"' : '';
+        const pts = yms.filter(ym => l.m.has(ym)).map(ym => `${x(ym).toFixed(1)},${y(l.m.get(ym)).toFixed(1)}`);
+        const ln = pts.length > 1 ? `<polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"${dash}/>` : pts.length ? `<circle cx="${pts[0].split(',')[0]}" cy="${pts[0].split(',')[1]}" r="3" fill="${col}"/>` : '';
+        const dot = (p, fill) => (p && p.ym >= from && yms.includes(p.ym) ? `<circle cx="${x(p.ym).toFixed(1)}" cy="${y(p.price).toFixed(1)}" r="4.2" fill="${fill ? col : 'var(--input)'}" stroke="${col}" stroke-width="2"/>` : '');
+        return ln + dot(l.pk, true) + dot(l.tr, false);
+      }).join('');
+      return `<svg viewBox="0 0 ${W} 172" preserveAspectRatio="none" data-ccsvg role="img" aria-label="단지 비교 그래프">${grid}${svgLines}
+        <path data-ccv d="" stroke="var(--text2)" stroke-width="1" stroke-dasharray="3 3"/>
+        ${lab(eok(hi - pad), 2, 18)}${lab(eok(lo + pad), 2, H - 2)}${lab(String(Math.floor(from / 100)), 2, 168)}${lab(String(Math.floor(now / 100)), W - 2, 168, 'end')}</svg>`;
+    }
+    function tipAt(ym) {
+      const t = body.querySelector('[data-cctip]'), v = body.querySelector('[data-ccv]'); if (!t || !st.geo) return;
+      if (!ym) { t.innerHTML = '<span class="m-sub">그래프를 누르면 그 달의 단지별 월평균이 보여요.</span>'; if (v) v.setAttribute('d', ''); return; }
+      const xx = st.geo.x(ym).toFixed(1); if (v) v.setAttribute('d', `M${xx} 6V${st.geo.H}`);
+      t.innerHTML = `<b>${Math.floor(ym / 100)}년 ${ym % 100}월</b>` + st.data.map((d, i) => {
+        const val = (k) => { const l = st.lines.find(z => z.i === i && z.k === k); const p = l && l.m.get(ym); return p ? eok(Math.round(p)) : '거래 없음'; };
+        const txt = st.k === 's' ? val('s') : st.k === 'r' ? val('r') : `매매 ${val('s')} · 전세 ${val('r')}`;
+        return `<div><i style="background:${CMP_COL[i]}"></i><span class="m-grow">${esc(d.c.nvName || d.c.name)}</span><span>${txt}</span></div>`;
+      }).join('');
+    }
+    function paint() {
+      const n = st.data.length;
+      const seg = [['s', '매매'], ['r', '전세'], ['a', '둘 다']].map(([k, t]) => `<button class="${st.k === k ? 'on' : ''}" data-ck="${k}">${t}</button>`).join('');
+      const yrChips = [1, 3, 5, 10].map(v => `<button class="m-chip${v === st.yrs ? ' on' : ''}" data-cy="${v}">${v}년</button>`).join('');
+      const rows = st.data.map((d, i) => {
+        const opts = (d.areas ? d.areas.list : [{ g: d.g }]).map(a => `<option value="${a.g}"${a.g === d.g ? ' selected' : ''}>${a.g}㎡ (${CONFIG.toPyeong(a.g)}평)${a.nv ? ' · 거래 없음' : ''}</option>`).join('');
+        const s = d.s, sale = s.last ? `${eok(s.last.price)} <small class="m-sub">${U.date(s.last.d)}</small>` : '<span class="m-sub">매매 없음</span>';
+        const rent = s.rentLast ? `${eok(s.rentLast.price)} <small class="m-sub">${U.date(s.rentLast.d)}</small>` : '<span class="m-sub">전세 없음</span>';
+        const price = st.k === 's' ? sale : st.k === 'r' ? rent : `<span class="m-sub">매</span> ${sale}<br><span class="m-sub">전</span> ${rent}`;
+        const dr = st.k === 'r' ? s.rentDrop : s.drop;
+        return `<div class="cc-row"><i class="cc-dot" style="background:${CMP_COL[i]}"></i>
+          <div class="m-grow" style="min-width:0"><button class="cc-name" data-cco="${i}">${esc(d.c.nvName || d.c.name)}</button>
+            <select class="cc-sel" data-ccg="${i}" aria-label="평형">${opts}</select></div>
+          <div class="cc-val"><div>${price}</div><div class="m-sub">전고점 대비 ${dr != null ? `<span class="${cls(dr)}">${pct(dr)}</span>` : '-'}</div></div>
+          <button class="m-icon cc-x" data-ccx="${i}" aria-label="비교에서 빼기">${I.close}</button></div>`;
+      }).join('');
+      box().innerHTML = `<div class="m-stack">
+        <div class="cx-head"><div><div class="cx-name">단지 비교</div><div class="m-sub">${n}/${CMP_MAX}개 · 단지 창의 [비교 담기]로 추가</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        ${n ? `<div class="seg">${seg}</div>
+        <div class="cx-chart cc-chart">${chart()}
+          <div class="cx-legend">${st.k === 'a' ? '<span>━ 매매</span><span>┅ 전세</span>' : ''}<span>● 전고점</span><span>○ 전저점</span></div>
+          <div class="cc-tip" data-cctip></div>
+          <div class="m-chips" style="margin-top:6px">${yrChips}</div></div>
+        <div class="cc-list">${rows}</div>
+        <button class="m-btn ghost block" data-ccclear>비교 모두 비우기</button>`
+        : `<div class="m-card"><b>아직 담은 단지가 없어요</b><p class="m-note" style="margin:6px 0 0">지도에서 단지 라벨을 누르거나 검색해서 단지 창을 연 뒤 <b>[📈 비교 담기]</b>를 누르면 여기에 모여요. 최대 ${CMP_MAX}개까지 담을 수 있어요.</p></div>`}</div>`;
+      tipAt(null);
+    }
+    function pick(ev) {
+      const svg = body.querySelector('[data-ccsvg]'); if (!svg || !st.yms || !st.yms.length) return;
+      const r = svg.getBoundingClientRect(), f = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+      tipAt(st.yms[Math.round(f * (st.yms.length - 1))]);
+    }
+    body.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-ccsvg]')) { st.drag = true; pick(e); } });
+    body.addEventListener('pointermove', (e) => { if (st.drag && e.target.closest('[data-ccsvg]')) pick(e); });
+    body.addEventListener('pointerup', () => { st.drag = false; });
+    body.addEventListener('click', (e) => {
+      const t = e.target; let b;
+      if ((b = t.closest('[data-ck]'))) { st.k = b.dataset.ck; saveUi(); return paint(); }
+      if ((b = t.closest('[data-cy]'))) { st.yrs = +b.dataset.cy; saveUi(); return paint(); }
+      if ((b = t.closest('[data-ccx]'))) { const l = cmpList(); l.splice(+b.dataset.ccx, 1); cmpSet(l); st.data.splice(+b.dataset.ccx, 1); return paint(); }
+      if ((b = t.closest('[data-cco]'))) { const d = st.data[+b.dataset.cco]; if (d) openComplex(Object.assign({}, d.c, { g: d.g })); return; }
+      if (t.closest('[data-ccclear]')) { if (confirm('비교에 담은 단지를 모두 뺄까요?')) { cmpSet([]); st.data = []; paint(); } }
+    });
+    body.addEventListener('change', (e) => {
+      const s = e.target.closest('[data-ccg]'); if (!s) return;
+      const i = +s.dataset.ccg, l = cmpList(); if (!l[i]) return;
+      l[i].g = +s.value; cmpSet(l); load();
+    });
+    load();
   }
 
   /* ── 동기화 상태 (autosync.js 가 #btnAutoSync 글자를 바꾸면 화면의 [data-syncpill] 에 옮겨 적음) ── */
@@ -479,5 +710,5 @@ const M = (() => {
   }
   boot().catch((e) => { console.error(e); const b = $('#mBoot'); if (b) b.innerHTML = `<p style="padding:20px;color:#f88">시작하지 못했어요: ${esc(e.message || e)}<br><a href="index.html?pc=t">PC 화면으로 열기</a></p>`; });
 
-  return { paintPills, go, show, register, ui, setUi, applyAccent, buildNav, markNav, SCREENS, MID, POOL, DEF_SLOTS, pool, poolItem, navSlots, setNavSlots, acts, runAct, openItem, refresh, sheet, close, openSearch, openComplex, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking, chartSvg, typing, cur: () => cur, stackOpen: () => stack.length > 0 };
+  return { paintPills, go, show, register, ui, setUi, applyAccent, buildNav, markNav, SCREENS, MID, POOL, DEF_SLOTS, pool, poolItem, navSlots, setNavSlots, acts, runAct, openItem, refresh, sheet, close, openSearch, openComplex, openCompare, cmpList, cmpAdd, cmpHas, CMP_MAX, quoteInfo, won, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking, chartSvg, typing, cur: () => cur, stackOpen: () => stack.length > 0 };
 })();

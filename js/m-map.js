@@ -201,6 +201,7 @@
     hint('📍 내 위치 찾는 중… (위치 허용을 물으면 "허용")');
     navigator.geolocation.getCurrentPosition((p) => {
       const ll = new kakao.maps.LatLng(p.coords.latitude, p.coords.longitude);
+      M.lastPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };   // 단지 창의 "내 위치에서 ○m" · 주변 단지가 씀 (30분 동안)
       map.setLevel(Math.min(map.getLevel(), 4)); map.setCenter(ll);
       if (!myDot) { const el = document.createElement('div'); el.className = 'me-dot'; myDot = new kakao.maps.CustomOverlay({ position: ll, content: el, zIndex: 9 }); }
       myDot.setPosition(ll); myDot.setMap(map); hint('');
@@ -287,5 +288,8 @@
     },
   });
   function onResize() { if (map) { map.relayout(); declutter(); } }
-  M.mapApi = () => (map ? { map, root, myLocation, openCx, hint } : null);       // 임장 모드(M3-2)가 같은 지도를 씀
+  M.mapApi = () => (map ? { map, root, myLocation, openCx, hint, openFind, openFilter,
+    filterOk: (x) => passes(x, `${x.code}|${x.key}`),                              // 지도 필터(세대수·연식·종류)에 맞는지 — 주변 단지 목록이 씀
+    mineMap: () => { refreshMine(); return mine; },                                  // 단지별 내 호가(트래킹·한판 최근 매매 호가) — "코드|키" → { s, ym, g, src }
+  } : null);       // 임장 모드(M3-2)가 같은 지도를 씀
 })();

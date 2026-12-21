@@ -259,6 +259,77 @@ body.m-imj #mNav { display: none; }
 .ij-danger { color: #FF8A80; }
 body.m-imj #toast { bottom: calc(var(--safe-b) + 200px); }
 
+/* ── 임장 모드 하단 개편 (2026.12.21) — 평소: 검색·주변·내 위치·비교·도구 / 그리기: ✓ 완료 / 거리 재기 ── */
+.imj-on.imj-browse .map-tools [data-filt] { display: flex; }          /* 평소엔 필터 버튼 보이기 (주변 단지도 필터를 따름) */
+.imj-on.imj-browse .map-tools [data-me] { display: none; }            /* 내 위치는 하단 가운데 큰 버튼으로 */
+.ij-top.slim { border-color: var(--line2); padding: 2px 4px; }
+.ij-top.slim .ij-tot { font-size: 13.5px; font-weight: 700; color: var(--text); }
+.ij-top.slim .ij-tot small { font-weight: 400; }
+.ij-done { flex: none; display: flex; align-items: center; gap: 4px; height: 44px; padding: 0 14px; border-radius: 12px; border: 0;
+  background: var(--acc); color: var(--acc-ink); font-weight: 700; font-size: 14px; font-family: inherit; cursor: pointer; }
+.ij-add.ij-me { gap: 3px; font-size: 12px; }
+.ij-b { position: relative; }
+.ij-badge { position: absolute; top: 4px; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--acc);
+  color: var(--acc-ink); font-size: 11px; font-style: normal; font-weight: 700; line-height: 18px; text-align: center; }
+.ij-ms { width: 14px; height: 14px; border-radius: 50%; background: #F5B942; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+.mo-it:disabled { opacity: .4; }
+.mo-it small { font-size: 11.5px; margin-top: 1px; }
+/* 주변 단지 목록 */
+.nb-it { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 11px 4px; border: 0; border-bottom: 1px solid var(--line);
+  background: none; color: inherit; cursor: pointer; font-family: inherit; }
+.nb-it b { font-size: 15px; }
+.nb-r { flex: none; text-align: right; max-width: 48%; }
+.nb-r b { font-size: 15px; }
+
+/* ── 단지 창 개편 (2026.12.21) — 길찾기 · 호가 카드 · 버튼 2×2 · 실거래 목록 ── */
+a.m-icon { color: var(--text2); text-decoration: none; }
+.cx-acts .m-btn { min-width: 0; padding: 0 10px; font-size: 13.5px; }
+.m-btn.done { background: transparent; border-style: dashed; color: var(--sub); cursor: default; }
+button.m-btn.done { cursor: pointer; color: var(--acc-text); border-color: var(--acc-line); }
+.cx-qc { display: block; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--gold-line); border-radius: 12px; padding: 9px 11px;
+  color: inherit; font-family: inherit; cursor: pointer; }
+div.cx-qc { cursor: default; border-color: var(--line); }
+.cx-qc-h { display: flex; justify-content: space-between; gap: 8px; }
+.cx-qc-v { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 3px; }
+.cx-qc-v b { font-size: 16px; color: var(--gold); margin-left: 2px; }
+.cx-qsrc { display: block; font-size: 11px; }
+.cx-qc-rows { margin-top: 8px; border-top: 1px dashed var(--line2); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.cx-qc-rows > div { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cx-qc-rows small { margin-left: 2px; font-size: 10.5px; }
+.cx-tlbox { margin-top: 6px; }
+.cx-tl-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.cx-tl-head b { font-size: 16px; }
+.cx-tl-seg { margin-bottom: 6px; }
+.cx-tl { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); margin-bottom: 8px; }
+.cx-tr { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line);
+  background: none; color: var(--text); font-family: inherit; font-size: 14px; text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
+.cx-tr:last-child { border-bottom: 0; }
+.cx-tr.on { background: var(--acc-soft); }
+.cx-trd { flex: none; width: 66px; color: var(--sub); font-size: 13px; }
+.cx-trk { flex: none; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--gold-soft); color: var(--gold); }
+.cx-tr.r .cx-trk { background: rgba(108, 180, 255, .14); color: var(--down); }
+.cx-trf { flex: none; width: 36px; color: var(--sub); font-size: 12.5px; text-align: right; }
+.cx-tr b { flex: 1; text-align: right; color: var(--gold); font-weight: 700; }
+.cx-tr.r b { color: var(--down); }
+.cx-trt { flex: none; display: flex; gap: 4px; min-width: 0; }
+.cx-trt:empty { display: none; }
+.cx-trt i { font-style: normal; font-size: 10.5px; padding: 1px 5px; border-radius: 6px; border: 1px solid var(--line2); color: var(--sub); white-space: nowrap; }
+.cx-trt i.hot { border-color: rgba(255, 122, 122, .5); color: var(--up); }
+
+/* ── 📈 단지 그래프 비교 ── */
+.cc-chart svg { display: block; width: 100%; height: 172px; touch-action: none; }
+.cc-tip { margin-top: 6px; font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; min-height: 20px; }
+.cc-tip > div { display: flex; align-items: center; gap: 6px; }
+.cc-tip i, .cc-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.cc-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.cc-row { display: flex; align-items: center; gap: 8px; padding: 8px 4px 8px 12px; border-bottom: 1px solid var(--line); }
+.cc-row:last-child { border-bottom: 0; }
+.cc-name { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 14.5px; font-weight: 700;
+  text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-sel { margin-top: 3px; height: 30px; max-width: 100%; border-radius: 8px; background: var(--input); border: 1px solid var(--line2); color: var(--text2); font-size: 12.5px; padding: 0 6px; }
+.cc-val { flex: none; text-align: right; font-size: 13.5px; line-height: 1.35; }
+.cc-x { flex: none; width: 36px; height: 36px; }
+
 /* ── 기록 (M4) ── */
 .rc-wrap { padding: 0 12px 110px; }
 .rc-seg { margin-bottom: 10px; }

@@ -1,14 +1,16 @@
 /* ─────────────────────────────────────────────────────────
-   m-imjang.js — 휴대폰 [지도] 위의 임장 모드 (2026.12 · M3-2)
-   · 점 찍기: 화면 가운데 십자(+)를 원하는 곳에 맞추고 [여기 찍기]
-       → 손가락이 가리는 곳이나 눌린 위치가 어긋나는 문제 없이 정확히 찍힘
-       → 더보기에서 "지도를 눌러 찍기"를 켜면 PC 처럼 누른 곳에 바로 찍을 수도 있음
-   · [내 위치 찍기]: 지금 서 있는 곳(GPS)을 점으로 추가 (자동 기록은 하지 않음)
-   · 점을 누르면: 이 점 옮기기(십자에 맞추고 [여기로 옮기기]) · 이 점 지우기
-   · 총거리(직선 거리의 합) 늘 위에 표시 · 거리 표시 0.5/1/2/5km 마다 번호 원 (처음 1km) · 구간 거리 켜고 끄기
-   · 되돌리기·다시 실행 · 선 모두 지우기 · GPX 열기(불러오면 지금 선이 교체됨)·저장 · 지도 종류(일반·위성)
+   m-imjang.js — 휴대폰 [지도] 위의 임장 모드 (2026.12 · M3-2 → 2026.12.21 하단 메뉴 개편)
+   · 평소(browse) 하단: [🔍 검색] [🏢 주변] [⊙ 내 위치] [📈 비교] [⋯ 도구]
+       - 검색: 단지 이름으로 찾아 그 단지로 이동 + 단지 창
+       - 주변: 내 위치(30분 안에 누른 것) 또는 지도 가운데에서 가까운 단지 — 거리 · 최근 매매 실거래 · 내 호가 · 거리순/가격순
+       - 비교: 단지 창에서 [비교 담기]로 모은 최대 4개 단지의 실거래 그래프 비교 (js/m-shell.js 의 M.openCompare)
+       - 도구: GPX 그리기 · 거리 재기 · GPX 불러오기/내보내기 · 선 전체 보기 · 선 지우기 · 지도 종류 · 임장 모드 끝내기
+   · GPX 그리기(draw): 예전 메뉴 그대로 — [되돌리기] [다시] [＋ 여기 찍기] [내 위치 찍기] [선 전체] + 위쪽 [✓ 완료]
+       점 찍기: 화면 가운데 십자(+)를 원하는 곳에 맞추고 [여기 찍기] (설정에서 "지도를 눌러 찍기"를 켜면 누른 곳에 바로)
+       점을 누르면: 이 점 옮기기 · 이 점 지우기 · 총거리 · 거리 번호 원 · 구간 거리
+   · 거리 재기(measure): 가운데 + 로 두 점 → 직선거리 (저장하지 않음)
    저장: 그린 선은 PC 임장지도와 같은 자리(apt.imjangMap.v1 의 line) → PC·휴대폰이 같은 선을 쓰고, 구글 동기화로 오감
-         휴대폰 화면 설정은 apt.m.imj (이 기기)
+         휴대폰 화면 설정은 apt.m.imj (이 기기 · 주변 범위 nr · 정렬 ns 포함)
    좌표 원칙: 직접 그린 선만 저장 · GPX 에도 그린 선만 담음
    ───────────────────────────────────────────────────────── */
 (() => {
@@ -17,7 +19,7 @@
   const toast = (t) => U.toast(t);
   const SK = 'apt.imjangMap.v1', MK = 'apt.m.imj', MAX_PTS = 2000;
   const DEF = { open: 0, km: '1', seg: 0, tap: 0, mt: 'road' };
-  let o = null, api = null, map = null, bar = null, cross = null, tapFn = null, moving = -1;
+  let o = null, api = null, map = null, bar = null, cross = null, tapFn = null, moving = -1, mode = 'browse';
   let ln = { pl: null, dots: [], segs: [], kms: [] };
   const hist = { u: [], r: [] };
 
@@ -76,7 +78,7 @@
       const el = document.createElement('div');
       el.className = 'ij-vd' + (first ? ' s' : last ? ' e' : '') + (i === moving ? ' mv' : '');
       if (first || last) el.innerHTML = `<span>${first && last ? '시작' : first ? '시작' : '끝'}</span>`;
-      if (!many) el.addEventListener('click', (e) => { e.stopPropagation(); pointMenu(i); });
+      if (!many) el.addEventListener('click', (e) => { if (mode !== 'draw') return; e.stopPropagation(); pointMenu(i); });   // 점 고치기는 GPX 그리기 중에만
       const ov = new kakao.maps.CustomOverlay({ position: LL(p), content: el, yAnchor: 0.5, xAnchor: 0.5, zIndex: 12, clickable: true });
       ov.setMap(map); ln.dots.push(ov);
     });
@@ -89,7 +91,7 @@
     paintBar();
   }
   function paintBar() {
-    if (!bar) return;
+    if (!bar || mode !== 'draw' || !$('[data-tot]', bar)) return;
     const P = pts();
     $('[data-tot]', bar).innerHTML = P.length >= 2 ? `총 <b>${fmtDist(totalM())}</b><small>점 ${P.length.toLocaleString()}개</small>` : P.length ? '점 1개<small>하나 더 찍으면 거리가 나와요</small>' : '선 없음<small>가운데 + 를 맞추고 [여기 찍기]</small>';
     $('[data-undo]', bar).disabled = !hist.u.length;
@@ -221,19 +223,15 @@
   }
   function fitLine() { const P = pts(); if (P.length >= 2) KMap.fit(map, P.map(p => ({ lat: p[0], lng: p[1] }))); else if (P.length) map.setCenter(LL(P[0])); }
 
-  /* ── 더보기 창 ── */
+  /* ── 선 표시 설정 (그리기 중 ⚙) ── */
   function more() {
     const body = M.sheet('<div id="ijMore"></div>');
     const draw = () => {
-      $('#ijMore', body).innerHTML = `<div class="cx-head"><div class="cx-name">임장 모드 설정</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+      $('#ijMore', body).innerHTML = `<div class="cx-head"><div class="cx-name">선 표시 설정</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
         <p class="m-label" style="margin-top:12px">거리 표시 (선 위 번호 원)</p>
         <div class="m-chips">${[['0', '끄기'], ['0.5', '0.5km'], ['1', '1km'], ['2', '2km'], ['5', '5km']].map(([v, t]) => `<button class="m-chip${o.km === v ? ' on' : ''}" data-km="${v}">${t}</button>`).join('')}</div>
         <div class="ij-opt"><span>구간마다 거리 보이기</span><button class="m-chip${o.seg ? ' on' : ''}" data-seg>${o.seg ? '켜짐' : '꺼짐'}</button></div>
-        <div class="ij-opt"><span>지도를 눌러서 바로 찍기<small>꺼 두면 [여기 찍기]로만 찍혀 실수가 없어요</small></span><button class="m-chip${o.tap ? ' on' : ''}" data-tap>${o.tap ? '켜짐' : '꺼짐'}</button></div>
-        <div class="ij-opt"><span>지도 종류</span><span class="seg"><button class="${o.mt === 'road' ? 'on' : ''}" data-mt="road">일반</button><button class="${o.mt === 'sky' ? 'on' : ''}" data-mt="sky">위성</button></span></div>
-        <p class="m-label" style="margin-top:14px">GPX 파일</p>
-        <div class="m-row"><button class="m-btn" data-gin>📂 GPX 열기</button><button class="m-btn" data-gout>💾 GPX 저장</button></div>
-        <div class="m-row" style="margin-top:8px"><button class="m-btn" data-fit>선 전체 보기</button><button class="m-btn ij-danger" data-clear>🗑 선 모두 지우기</button></div>
+        <div class="ij-opt"><span>지도를 눌러서 바로 찍기<small>꺼 두면 [여기 찍기]로만 찍혀 실수가 없어요 (그리기 중에만)</small></span><button class="m-chip${o.tap ? ' on' : ''}" data-tap>${o.tap ? '켜짐' : '꺼짐'}</button></div>
         <p class="m-note" style="margin-top:10px">그린 선은 PC [임장지도] 탭과 같은 선이에요. 구글 동기화가 켜져 있으면 PC 에서도 그대로 보여요.</p>`;
     };
     draw();
@@ -242,19 +240,165 @@
       if ((b = t.closest('[data-km]'))) { o.km = b.dataset.km; saveO(); render(); draw(); }
       else if (t.closest('[data-seg]')) { o.seg = o.seg ? 0 : 1; saveO(); render(); draw(); }
       else if (t.closest('[data-tap]')) { o.tap = o.tap ? 0 : 1; saveO(); bindTap(); draw(); }
-      else if ((b = t.closest('[data-mt]'))) { o.mt = b.dataset.mt; saveO(); applyMt(); draw(); }
-      else if (t.closest('[data-gin]')) { M.close(); openGpx(); }
-      else if (t.closest('[data-gout]')) saveGpx();
-      else if (t.closest('[data-fit]')) { M.close(); fitLine(); }
-      else if (t.closest('[data-clear]')) { M.close(); clearAll(); }
     });
   }
   function applyMt() { try { map.setMapTypeId(o.mt === 'sky' ? kakao.maps.MapTypeId.HYBRID : kakao.maps.MapTypeId.ROADMAP); } catch (e) { /* 무시 */ } }
   function bindTap() {
     if (tapFn) { try { kakao.maps.event.removeListener(map, 'click', tapFn); } catch (e) { /* 무시 */ } tapFn = null; }
-    if (o.tap && map) { tapFn = (ev) => { if (ev && ev.latLng) addAt(ev.latLng.getLat(), ev.latLng.getLng()); }; kakao.maps.event.addListener(map, 'click', tapFn); }
-    if (cross) cross.classList.toggle('tap', !!o.tap);
+    if (o.tap && map && mode === 'draw') { tapFn = (ev) => { if (ev && ev.latLng) addAt(ev.latLng.getLat(), ev.latLng.getLng()); }; kakao.maps.event.addListener(map, 'click', tapFn); }
+    if (cross) cross.classList.toggle('tap', !!o.tap && mode === 'draw');
   }
+
+  /* ── ⋯ 도구 창 (GPX 그리기 · 거리 재기 · GPX 파일 · 지도 종류 · 끝내기) ── */
+  function tools() {
+    const n = pts().length;
+    const body = M.sheet(`<div class="cx-head"><div><div class="cx-name">도구</div><div class="m-sub">${n >= 2 ? `그린 선 ${fmtDist(totalM())} · 점 ${n.toLocaleString()}개` : n ? '그린 점 1개' : '그린 선 없음'}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+      <div class="mo-grp" style="margin-top:12px">
+        <button class="mo-it" data-t="draw"><span class="mo-ic">✏️</span><span class="m-grow">GPX 그리기<small class="m-sub" style="display:block">${n ? '그린 선 이어 그리기 · 점 옮기기·지우기' : '가운데 + 를 맞추고 점을 찍어 선 그리기'}</small></span><span class="m-sub">›</span></button>
+        <button class="mo-it" data-t="measure"><span class="mo-ic">📏</span><span class="m-grow">거리 재기<small class="m-sub" style="display:block">두 점 사이 직선거리 (저장 안 함)</small></span><span class="m-sub">›</span></button></div>
+      <p class="mo-gt">GPX 파일</p>
+      <div class="mo-grp">
+        <button class="mo-it" data-t="gin"><span class="mo-ic">📂</span><span class="m-grow">GPX 불러오기<small class="m-sub" style="display:block">트랭글·램블러 등에서 기록한 길도 OK · 지금 선은 바뀜</small></span></button>
+        <button class="mo-it" data-t="gout"><span class="mo-ic">💾</span><span class="m-grow">GPX 내보내기</span></button>
+        <button class="mo-it" data-t="fit"${n ? '' : ' disabled'}><span class="mo-ic">🔲</span><span class="m-grow">선 전체 보기</span></button>
+        <button class="mo-it ij-danger" data-t="clear"${n ? '' : ' disabled'}><span class="mo-ic">🗑</span><span class="m-grow">선 모두 지우기</span></button></div>
+      <div class="ij-opt"><span>지도 종류</span><span class="seg" style="width:150px"><button class="${o.mt === 'road' ? 'on' : ''}" data-mt="road">일반</button><button class="${o.mt === 'sky' ? 'on' : ''}" data-mt="sky">위성</button></span></div>
+      <button class="m-btn block" style="margin-top:16px" data-t="end">${I.back} 임장 모드 끝내기</button>`);
+    body.addEventListener('click', (e) => {
+      const t = e.target, mt = t.closest('[data-mt]');
+      if (mt) { o.mt = mt.dataset.mt; saveO(); applyMt(); body.querySelectorAll('[data-mt]').forEach(b => b.classList.toggle('on', b === mt)); return; }
+      const b = t.closest('[data-t]'); if (!b || b.disabled) return;
+      const k = b.dataset.t;
+      M.close();
+      setTimeout(() => {
+        if (k === 'draw') setMode('draw');
+        else if (k === 'measure') setMode('measure');
+        else if (k === 'gin') openGpx();
+        else if (k === 'gout') saveGpx();
+        else if (k === 'fit') fitLine();
+        else if (k === 'clear') clearAll();
+        else if (k === 'end') close();
+      }, 30);
+    });
+  }
+
+  /* ── 📏 거리 재기 (가운데 + 로 두 점 · 저장하지 않음) ── */
+  let ms = { pts: [], ovs: [], fn: null };
+  function msClear() { ms.ovs.forEach(x => x.setMap(null)); ms.ovs = []; }
+  function msDraw() {
+    if (!map) return;
+    msClear();
+    const P = ms.pts.slice();
+    if (P.length === 1) { const c = map.getCenter(); P.push([c.getLat(), c.getLng()]); }
+    if (P.length >= 2) { const pl = new kakao.maps.Polyline({ path: P.map(LL), strokeWeight: 4, strokeColor: '#F5B942', strokeOpacity: 0.95, strokeStyle: ms.pts.length >= 2 ? 'solid' : 'shortdash', zIndex: 13 }); pl.setMap(map); ms.ovs.push(pl); }
+    ms.pts.forEach((p) => { const el = document.createElement('div'); el.className = 'ij-ms'; const ov = new kakao.maps.CustomOverlay({ position: LL(p), content: el, yAnchor: 0.5, xAnchor: 0.5, zIndex: 14 }); ov.setMap(map); ms.ovs.push(ov); });
+    if (bar) { const t = $('[data-mst]', bar); if (t) t.innerHTML = !ms.pts.length ? '거리 재기<small>+ 를 시작점에 맞추고 [점 찍기]</small>' : ms.pts.length === 1 ? `지금 + 까지 <b>${fmtDist(kmOf(P[0], P[1]) * 1000)}</b><small>끝점에 + 를 맞추고 [점 찍기]</small>` : `직선거리 <b>${fmtDist(kmOf(P[0], P[1]) * 1000)}</b><small>[점 찍기]를 누르면 새로 재요</small>`; }
+  }
+  function msAdd() { const c = map.getCenter(), p = [c.getLat(), c.getLng()]; ms.pts = ms.pts.length >= 2 ? [p] : ms.pts.concat([p]); msDraw(); if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) { /* 무시 */ } }
+
+  /* ── 🏢 주변 단지 (내 위치 또는 지도 가운데 기준 · 거리순/가격순) ── */
+  function nearby() {
+    if (!api) return;
+    const me = M.lastPos && Date.now() - M.lastPos.t < 30 * 60000 ? M.lastPos : null;
+    const cc = map.getCenter(), c = me ? { lat: me.lat, lng: me.lng } : { lat: cc.getLat(), lng: cc.getLng() };
+    const body = M.sheet('<div id="ijNb"><p class="m-empty">주변 단지를 찾는 중…</p></div>');
+    const box = () => $('#ijNb', body);
+    let rows = [], tok = 0;
+    const R = () => +(o.nr || 1000), SORT = () => o.ns || 'dist', rLab = (v) => (v < 1000 ? `${v}m` : `${v / 1000}km`);
+    async function build() {
+      const my = ++tok;
+      try { await Finder.load(); } catch (e) { box().innerHTML = '<p class="m-empty">단지 목록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</p>'; return; }
+      if (my !== tok || !body.isConnected) return;
+      const r = R(), dLat = r / 111000, dLng = r / (111000 * Math.cos(c.lat * Math.PI / 180));
+      const mine = api.mineMap ? api.mineMap() : new Map();
+      rows = Finder.all().filter(x => x.nlat && Math.abs(+x.nlat - c.lat) <= dLat && Math.abs(+x.nlng - c.lng) <= dLng)
+        .map(x => ({ x, km: KMap.km(c, { lat: +x.nlat, lng: +x.nlng }), my: mine.get(`${x.code}|${x.key}`) || null }))
+        .filter(v => v.km * 1000 <= r && (v.my || !api.filterOk || api.filterOk(v.x)))
+        .sort((a, b) => a.km - b.km).slice(0, 40);
+      paint();
+      const y = new Date().getFullYear();
+      for (const v of rows) {                                                // 최근 매매 실거래 (같은 지역 자료는 한 번만 받음)
+        if (my !== tok || !body.isConnected) return;
+        if (v.x.nvOnly) v.last = null;                                         // 네이버 목록에만 있는 단지(실거래 없음)
+        else try { const tr = await Data.complexTrades(v.x.code, v.x.key, null, y - 3, y); const sl = tr.sale.filter(t => !t.direct); v.last = (v.my && v.my.g ? sl.filter(t => t.g === v.my.g).slice(-1)[0] : null) || sl.slice(-1)[0] || null; } catch (e) { v.last = null; }   // 내 호가가 있으면 그 평형의 최근 매매
+        v.done = 1;
+        const el = body.querySelector(`[data-nbl="${rows.indexOf(v)}"]`); if (el) el.innerHTML = lastHtml(v);
+      }
+      if (my === tok && SORT() === 'price') paint();
+    }
+    const lastHtml = (v) => (!v.done ? '<span class="m-sub">…</span>' : v.last ? `<b>${M.won(v.last.price)}</b><small class="m-sub"> ${v.last.g}㎡ · ${U.date(v.last.d).slice(0, 5)}</small>` : '<span class="m-sub">최근 3년 매매 없음</span>');
+    function paint() {
+      const list = SORT() === 'price' ? rows.slice().sort((a, b) => ((b.last && b.last.price) || 0) - ((a.last && a.last.price) || 0)) : rows;
+      box().innerHTML = `<div class="cx-head"><div><div class="cx-name">주변 단지</div><div class="m-sub">${me ? '📍 내 위치' : '✛ 지도 가운데'} 기준 · ${rLab(R())} 안 ${rows.length}곳${rows.length >= 40 ? '(가까운 40곳)' : ''}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+        <div class="m-row" style="margin:10px 0 4px;gap:8px;flex-wrap:wrap"><div class="m-chips">${[500, 1000, 2000].map(v => `<button class="m-chip${R() === v ? ' on' : ''}" data-nr="${v}">${rLab(v)}</button>`).join('')}</div>
+          <span class="seg" style="margin-left:auto"><button class="${SORT() === 'dist' ? 'on' : ''}" data-ns="dist">거리순</button><button class="${SORT() === 'price' ? 'on' : ''}" data-ns="price">가격순</button></span></div>
+        ${list.length ? list.map(v => `<button class="nb-it" data-nb="${rows.indexOf(v)}"><div class="m-grow" style="min-width:0"><b>${esc(v.x.nvName || v.x.name)}</b>${v.x.kind === 'B01' ? '<span class="sr-tag">분양권</span>' : v.x.kind === 'A04' ? '<span class="sr-tag">재건축</span>' : ''}
+            <div class="m-sub">${[v.x.yr ? `'${String(v.x.yr).slice(2)}` : '', v.x.hh ? `${(+v.x.hh).toLocaleString()}세대` : '', fmtDist(v.km * 1000)].filter(Boolean).join(' · ')}</div></div>
+            <div class="nb-r"><div data-nbl="${rows.indexOf(v)}">${lastHtml(v)}</div>${v.my ? `<div class="m-gold" style="font-size:12px">호가 ${eokS(v.my.s)} <small class="m-sub">${v.my.src} ${v.my.ym % 100}월</small></div>` : ''}</div></button>`).join('')
+          : `<p class="m-empty">${rLab(R())} 안에 필터에 맞는 단지가 없어요. 범위를 넓히거나 오른쪽 필터를 바꿔 보세요.</p>`}
+        <p class="m-note" style="margin-top:8px">${me ? '' : '내 위치를 기준으로 보려면 아래 [⊙ 내 위치]를 먼저 누르세요. '}지도 필터(세대수·연식·종류)를 따르고, 트래킹·내 호가 단지는 늘 보여요.</p>`;
+    }
+    body.addEventListener('click', (e) => {
+      const t = e.target; let b;
+      if ((b = t.closest('[data-nr]'))) { o.nr = +b.dataset.nr; saveO(); return build(); }
+      if ((b = t.closest('[data-ns]'))) { o.ns = b.dataset.ns; saveO(); return paint(); }
+      if ((b = t.closest('[data-nb]'))) { const v = rows[+b.dataset.nb]; if (!v) return; try { map.panTo(new kakao.maps.LatLng(+v.x.nlat, +v.x.nlng)); } catch (err) { /* 무시 */ } api.openCx(v.x); }
+    });
+    build();
+  }
+  const eokS = (v) => (v == null ? '' : `${+(v / 10000).toFixed(2)}억`);
+
+  /* ── 모드 바꾸기 · 하단 메뉴 ──
+     browse  : [🔍 검색] [🏢 주변] [⊙ 내 위치] [📈 비교] [⋯ 도구]      (평소 · 십자 없음)
+     draw    : [되돌리기] [다시] [＋ 여기 찍기] [내 위치 찍기] [선 전체] + 위 [✓ 완료] (GPX 그리기)
+     measure : [처음부터] [＋ 점 찍기] [닫기]                            (거리 재기) */
+  const SV = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const IC = {
+    undo: SV('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>'), redo: SV('<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/>'),
+    gps: SV('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'), fit: SV('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+    search: SV('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'), near: SV('<rect x="4" y="9" width="6" height="12" rx="1"/><rect x="13" y="4" width="7" height="17" rx="1"/><path d="M6.5 13h1M6.5 17h1M15.5 8h2M15.5 12h2M15.5 16h2"/>'),
+    cmp: SV('<path d="M3 20h18"/><path d="M4 16l5-6 4 3 7-8"/><path d="M4 12l5-2 4 1 7-4" stroke-dasharray="2 3"/>'), dots: SV('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'),
+    me: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+    check: SV('<path d="M5 12.5l4.5 4.5L19 7"/>'), x: SV('<path d="M6 6l12 12M18 6L6 18"/>'), gear: SV('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>'),
+  };
+  function barHtml() {
+    if (mode === 'draw') return `<div class="ij-top"><button class="ij-done" data-done>${IC.check}<span>완료</span></button>
+        <div class="ij-tot" data-tot></div><button class="m-icon" data-more aria-label="선 표시 설정">${IC.gear}</button></div>
+      <div class="ij-bot"><button class="ij-cancel" data-cancelmv hidden>옮기기 취소</button>
+        <div class="ij-row"><button class="ij-b" data-undo aria-label="되돌리기">${IC.undo}<span>되돌리기</span></button>
+          <button class="ij-b" data-redo aria-label="다시 실행">${IC.redo}<span>다시</span></button>
+          <button class="ij-add" data-add></button>
+          <button class="ij-b" data-gps aria-label="내 위치 찍기">${IC.gps}<span>내 위치<br>찍기</span></button>
+          <button class="ij-b" data-fit aria-label="선 전체 보기">${IC.fit}<span>선 전체</span></button></div></div>`;
+    if (mode === 'measure') return `<div class="ij-top"><button class="m-icon" data-msend aria-label="거리 재기 끝내기">${IC.x}</button>
+        <div class="ij-tot" data-mst></div><span style="width:44px"></span></div>
+      <div class="ij-bot"><div class="ij-row"><button class="ij-b" data-msreset>${IC.undo}<span>처음부터</span></button>
+          <button class="ij-add" data-msadd><b>＋</b><span>점 찍기</span></button>
+          <button class="ij-b" data-msend>${IC.x}<span>닫기</span></button></div></div>`;
+    const n = M.cmpList ? M.cmpList().length : 0, P = pts();
+    return `<div class="ij-top slim"><button class="m-icon" data-end aria-label="임장 모드 끝내기">${I.back}</button>
+        <div class="ij-tot">임장 모드${P.length >= 2 ? `<small>그린 선 ${fmtDist(totalM())} · 고치려면 ⋯ 도구 › GPX 그리기</small>` : '<small>단지 라벨을 누르면 실거래·호가가 보여요</small>'}</div><span style="width:44px"></span></div>
+      <div class="ij-bot"><div class="ij-row">
+          <button class="ij-b" data-find aria-label="단지 검색">${IC.search}<span>검색</span></button>
+          <button class="ij-b" data-near aria-label="주변 단지">${IC.near}<span>주변</span></button>
+          <button class="ij-add ij-me" data-me aria-label="내 위치">${IC.me}<span>내 위치</span></button>
+          <button class="ij-b" data-cmp aria-label="단지 그래프 비교">${IC.cmp}<span>비교</span><em class="ij-badge" data-cmpn${n ? '' : ' hidden'}>${n}</em></button>
+          <button class="ij-b" data-tools aria-label="도구">${IC.dots}<span>도구</span></button></div></div>`;
+  }
+  function setMode(m) {
+    if (!bar) return;
+    if (mode === 'measure' && m !== 'measure') { msClear(); ms.pts = []; if (ms.fn) { try { kakao.maps.event.removeListener(map, 'center_changed', ms.fn); } catch (e) { /* 무시 */ } ms.fn = null; } }
+    if (m !== 'draw') moving = -1;
+    mode = m;
+    bar.innerHTML = barHtml();
+    cross.hidden = m === 'browse';
+    api.root.classList.toggle('imj-browse', m === 'browse');
+    api.root.classList.toggle('imj-draw', m === 'draw');
+    bindTap(); render();
+    if (m === 'measure') { ms.fn = () => { if (ms.pts.length === 1) msDraw(); }; kakao.maps.event.addListener(map, 'center_changed', ms.fn); msDraw(); }
+    if (m === 'draw' && !pts().length) toast('지도를 움직여 가운데 + 를 맞추고 [여기 찍기]를 누르세요.');
+  }
+  const onCmp = (e) => { const b = bar && $('[data-cmpn]', bar); if (!b) return; const n = (e && e.detail) ?? (M.cmpList ? M.cmpList().length : 0); b.textContent = n; b.hidden = !n; };
 
   /* ── 켜기·끄기 ── */
   function open(fromReady) {
@@ -266,43 +410,51 @@
     root.classList.add('imj-on'); document.body.classList.add('m-imj');
     cross = document.createElement('div'); cross.className = 'ij-cross'; cross.innerHTML = '<i></i><b></b>';
     bar = document.createElement('div'); bar.className = 'ij-ui';
-    bar.innerHTML = `<div class="ij-top"><button class="m-icon" data-end aria-label="임장 모드 끝내기">${I.back}</button>
-        <div class="ij-tot" data-tot></div><button class="m-icon" data-more aria-label="임장 설정">${I.menu}</button></div>
-      <div class="ij-bot"><button class="ij-cancel" data-cancelmv hidden>옮기기 취소</button>
-        <div class="ij-row"><button class="ij-b" data-undo aria-label="되돌리기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg><span>되돌리기</span></button>
-          <button class="ij-b" data-redo aria-label="다시 실행"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg><span>다시</span></button>
-          <button class="ij-add" data-add></button>
-          <button class="ij-b" data-gps aria-label="내 위치 찍기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>내 위치<br>찍기</span></button>
-          <button class="ij-b" data-fit aria-label="선 전체 보기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>선 전체</span></button></div></div>`;
     root.querySelector('.map-wrap').append(cross, bar);
     bar.addEventListener('click', (e) => {
       const t = e.target;
-      if (t.closest('[data-end]')) close();
-      else if (t.closest('[data-more]')) more();
-      else if (t.closest('[data-add]')) addCenter();
-      else if (t.closest('[data-cancelmv]')) { moving = -1; render(); }
-      else if (t.closest('[data-undo]')) undo();
-      else if (t.closest('[data-redo]')) redo();
-      else if (t.closest("[data-gps]")) addMe();
-      else if (t.closest('[data-fit]')) fitLine();
+      if (t.closest('[data-end]')) return close();
+      // 평소 (browse)
+      if (t.closest('[data-find]')) return api.openFind();
+      if (t.closest('[data-near]')) return nearby();
+      if (t.closest('[data-me]')) return api.myLocation();
+      if (t.closest('[data-cmp]')) return M.openCompare();
+      if (t.closest('[data-tools]')) return tools();
+      // 그리기 (draw)
+      if (t.closest('[data-done]')) return setMode('browse');
+      if (t.closest('[data-more]')) return more();
+      if (t.closest('[data-add]')) return addCenter();
+      if (t.closest('[data-cancelmv]')) { moving = -1; return render(); }
+      if (t.closest('[data-undo]')) return undo();
+      if (t.closest('[data-redo]')) return redo();
+      if (t.closest('[data-gps]')) return addMe();
+      if (t.closest('[data-fit]')) return fitLine();
+      // 거리 재기 (measure)
+      if (t.closest('[data-msadd]')) return msAdd();
+      if (t.closest('[data-msreset]')) { ms.pts = []; return msDraw(); }
+      if (t.closest('[data-msend]')) return setMode('browse');
     });
-    applyMt(); bindTap(); render();
+    document.addEventListener('atlas:cmp', onCmp);
+    applyMt();
+    setMode('browse');
     // 선이 지금 화면 밖에 있으면 선으로 이동 (PC 에서 그린 선을 처음 볼 때)
     const P = pts();
-    if (P.length) {
+    if (P.length && !fromReady) {
       const b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast();
       if (!P.some(p => p[0] >= sw.getLat() && p[0] <= ne.getLat() && p[1] >= sw.getLng() && p[1] <= ne.getLng())) fitLine();
     }
-    if (!fromReady && !P.length) toast('지도를 움직여 가운데 + 를 맞추고 [여기 찍기]를 누르세요.');
   }
   function teardown() {
     if (tapFn && map) { try { kakao.maps.event.removeListener(map, 'click', tapFn); } catch (e) { /* 무시 */ } }
+    if (ms.fn && map) { try { kakao.maps.event.removeListener(map, 'center_changed', ms.fn); } catch (e) { /* 무시 */ } }
+    ms.fn = null; msClear(); ms.pts = [];
+    document.removeEventListener('atlas:cmp', onCmp);
     tapFn = null; clear();
     if (bar) bar.remove(); if (cross) cross.remove(); bar = cross = null;
-    if (api && api.root) api.root.classList.remove('imj-on');
+    if (api && api.root) api.root.classList.remove('imj-on', 'imj-browse', 'imj-draw');
     document.body.classList.remove('m-imj');
     try { if (map && o.mt !== 'road') map.setMapTypeId(kakao.maps.MapTypeId.ROADMAP); } catch (e) { /* 무시 */ }
-    moving = -1; map = null; api = null;
+    moving = -1; mode = 'browse'; map = null; api = null;
   }
   function close() { teardown(); loadO(); o.open = 0; saveO(); }
 
