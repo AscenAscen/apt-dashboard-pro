@@ -32,7 +32,8 @@ const AutoSync = (() => {
   const SUP = ['apt.supply.v1', 'apt.supplyPins.v1', 'apt.supplyStyles.v1'];                   // 공급지도 탭: 올린 입주물량 자료 · 직접 찍은 위치 · 내 스타일 (js/supplymap.js)
   const SUPO = 'apt.supplyOpts.v1';                                                             // 공급지도 설정: 라벨 모양(label)·적정 수요 비율(ratio)만 맞춤 — 지역·보기·지도 높이·정렬은 기기마다 따로
   const SMP = ['apt.smap.v1', 'apt.smapStyle.v1', 'apt.smapPos.v1', 'apt.smapAdd.v1', 'apt.smapHide.v1'];                                                                  // 새 시세지도: 단지별·달별 호가 (js/sisemap2.js) — 화면 설정(apt.smapOpts.v1)은 기기마다 따로
-  const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM, ...SUP, SUPO, ...OPN, ...SMP];
+  const LOC = ['apt.m.loc.v1'];                                                                 // 2026.12.21 휴대폰 "내 위치" 표시 모양·색·크기·옵션 (js/m-locate.js)
+  const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM, ...SUP, SUPO, ...OPN, ...SMP, ...LOC];
   const CV = 4;                                                                                  // 이 코드의 동기화 버전 (저장소 파일에 같이 적음 — 더 큰 값이 보이면 "새로고침하세요")
   const LEGACY = [...TRK, ...TRK_ETC, ...YARD.filter(k => k !== 'apt.yardRank.v1'), ...YM, ...LBL];   // (5분위 순위는 새 항목이라 예전 기기 몫이 아님)                                  // 항목 목록(keys)이 없는 예전 기기가 맡았던 것 — 나머지는 "모르는 항목"으로 취급
   const SNAP = 'autosync.snap', SNAP_N = 3;
@@ -139,6 +140,7 @@ const AutoSync = (() => {
     if (chg(OPN)) { OPN.forEach(put); if (typeof OnePan !== 'undefined' && OnePan.reload) OnePan.reload(); n++; }
     if (chg(SMP)) { SMP.forEach(put); if (typeof SiseMap2 !== 'undefined' && SiseMap2.reload) SiseMap2.reload(); n++; }
     if (chg(LBL)) { LBL.forEach(put); if (typeof LabelKit !== 'undefined') LabelKit.reload(); n++; }
+    if (chg(LOC)) { LOC.forEach(put); if (typeof M !== 'undefined' && M.Loc && M.Loc.reload) M.Loc.reload(); n++; }   // 내 위치 표시 설정 (휴대폰)
     if (chg(OPC)) {                                 // 원페이지 글 · 비교 탭
       OPC.forEach(put);
       if (typeof OnePage !== 'undefined' && OnePage.reload) OnePage.reload();

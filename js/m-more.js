@@ -244,6 +244,7 @@
             <div class="seg mo-seg">${[['green', '그린'], ['blue', '블루']].map(([k, n]) => `<button data-acc="${k}" class="${a === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
           ${item('nav', I.menu, '하단 메뉴', '가운데 3칸 고르기')}
           ${item('home', I.home, '홈 카드', '켜고 끄기 · 순서')}
+          ${item('loc', I.pin, '내 위치 표시', '모양·색 · 화면 켜 두기 · 절전')}
           <button class="mo-it" data-act="sync"><span class="mo-ic">${I.cloud}</span><span class="m-grow">동기화 · 백업</span><span data-syncpill="in"></span></button>
           ${standalone() ? '' : item('install', I.home, '앱으로 설치', '홈 화면 아이콘 · 주소창 없이')}</div>
         <div class="mo-gt">PC에서만 쓰는 기능</div><div class="mo-grp" style="padding:12px 14px">
@@ -266,6 +267,7 @@
         if (act === 'alerts') return (typeof Access === 'undefined' || Access.isOwner()) ? openAlerts() : null;   // 🔔 알림은 주인만 (js/access.js)
         if (act === 'nav') return openNav();
         if (act === 'home') return M.homeManage ? M.homeManage() : M.go('home');
+        if (act === 'loc') return M.Loc ? M.Loc.openSettings() : null;
         if (act === 'sync') return M.openSync();
         if (act === 'install') return install();
       });

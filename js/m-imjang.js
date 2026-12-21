@@ -116,6 +116,8 @@
   }
   function addCenter() { const c = map.getCenter(); addAt(c.getLat(), c.getLng()); }
   function addMe() {
+    const lp = M.Loc && M.Loc.last();                                          // 실시간 위치를 받고 있으면 그 최신 위치를 바로 씀
+    if (lp && Date.now() - lp.t < 15000) { moving = -1; addAt(lp.lat, lp.lng); toast(lp.acc > 50 ? `내 위치를 찍었어요. 다만 오차가 약 ${Math.round(lp.acc)}m 라 조금 어긋날 수 있어요.` : '내 위치를 찍었어요.'); return; }
     if (!navigator.geolocation) return toast('이 브라우저는 위치 찾기를 지원하지 않아요.');
     toast('📍 지금 위치를 찾는 중…');
     navigator.geolocation.getCurrentPosition((p) => {
@@ -255,7 +257,8 @@
     const body = M.sheet(`<div class="cx-head"><div><div class="cx-name">도구</div><div class="m-sub">${n >= 2 ? `그린 선 ${fmtDist(totalM())} · 점 ${n.toLocaleString()}개` : n ? '그린 점 1개' : '그린 선 없음'}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
       <div class="mo-grp" style="margin-top:12px">
         <button class="mo-it" data-t="draw"><span class="mo-ic">✏️</span><span class="m-grow">GPX 그리기<small class="m-sub" style="display:block">${n ? '그린 선 이어 그리기 · 점 옮기기·지우기' : '가운데 + 를 맞추고 점을 찍어 선 그리기'}</small></span><span class="m-sub">›</span></button>
-        <button class="mo-it" data-t="measure"><span class="mo-ic">📏</span><span class="m-grow">거리 재기<small class="m-sub" style="display:block">두 점 사이 직선거리 (저장 안 함)</small></span><span class="m-sub">›</span></button></div>
+        <button class="mo-it" data-t="measure"><span class="mo-ic">📏</span><span class="m-grow">거리 재기<small class="m-sub" style="display:block">두 점 사이 직선거리 (저장 안 함)</small></span><span class="m-sub">›</span></button>
+        <button class="mo-it" data-t="loc"><span class="mo-ic">📍</span><span class="m-grow">내 위치 표시 설정<small class="m-sub" style="display:block">모양·캐릭터·색 · 화면 켜 두기 · 절전 모드</small></span><span class="m-sub">›</span></button></div>
       <p class="mo-gt">GPX 파일</p>
       <div class="mo-grp">
         <button class="mo-it" data-t="gin"><span class="mo-ic">📂</span><span class="m-grow">GPX 불러오기<small class="m-sub" style="display:block">트랭글·램블러 등에서 기록한 길도 OK · 지금 선은 바뀜</small></span></button>
@@ -273,6 +276,7 @@
       setTimeout(() => {
         if (k === 'draw') setMode('draw');
         else if (k === 'measure') setMode('measure');
+        else if (k === 'loc') { if (M.Loc) M.Loc.openSettings(); }
         else if (k === 'gin') openGpx();
         else if (k === 'gout') saveGpx();
         else if (k === 'fit') fitLine();
@@ -391,6 +395,7 @@
     if (m !== 'draw') moving = -1;
     mode = m;
     bar.innerHTML = barHtml();
+    if (M.Loc) M.Loc.paint();                                                   // ⊙ 버튼 색 (따라가기·표시만·끔)
     cross.hidden = m === 'browse';
     api.root.classList.toggle('imj-browse', m === 'browse');
     api.root.classList.toggle('imj-draw', m === 'draw');

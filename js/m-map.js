@@ -6,7 +6,7 @@
        (네이버 목록이 없는 지역의 트래킹 단지만 카카오로 위치를 찾음 · 좌표는 저장하지 않음 — 카카오 약관)
      - 내 호가: 시세트래킹·한판정리에 적은 가장 최근 매매 호가를 라벨 아래 금색으로
      - 겹치는 라벨은 작은 점으로 (트래킹 단지 · 세대수 큰 단지가 먼저)
-   · 오른쪽 도구: 내 위치 · 필터(세대수·연식·종류) · 임장 모드(M3-2)
+   · 오른쪽 도구: 내 위치(실시간 · js/m-locate.js) · 필터(세대수·연식·종류) · 임장 모드(M3-2)
    · 라벨을 누르면 단지 상세 창 (실거래 그래프·전고점·내 호가 입력)
    저장: apt.m.map (지도 위치·겹·필터 — 이 기기)
    ───────────────────────────────────────────────────────── */
@@ -20,7 +20,7 @@
   const KIND = { A04: '재건축', B01: '분양권' };
   const NOW_Y = new Date().getFullYear(), NOW_YM = NOW_Y * 100 + new Date().getMonth() + 1;
   const CX_LV = 6, POI_LV = 4, SUP_LV = 8, MAX_LABELS = 260;
-  let st = null, root = null, map = null, geocoder = null, places = null, idleT = null, seq = 0, myDot = null;
+  let st = null, root = null, map = null, geocoder = null, places = null, idleT = null, seq = 0;
   const ovs = new Map();          // id → { ov, el, x }
   const geoPos = new Map();       // 네이버 좌표 없는 트래킹 단지의 위치 (이번 접속 동안만)
   const lyOvs = { sup: new Map(), sch: new Map(), mart: new Map() };
@@ -62,6 +62,7 @@
     kakao.maps.event.addListener(map, 'zoom_changed', () => { if (root) root.dataset.lv = map.getLevel(); });
     root.dataset.lv = map.getLevel();
     onIdle();
+    if (M.Loc) M.Loc.attach(map);                           // 내 위치 실시간 표시 (js/m-locate.js)
     if (M.imjMapReady) M.imjMapReady();                     // 임장 모드가 켜져 있던 채로 왔으면 다시 켬
   }
   function onIdle() {
@@ -196,16 +197,10 @@
   }
 
   /* ── 내 위치 · 찾기 · 필터 ── */
+  /** ⊙ 내 위치 — 2026.12.21 실시간 표시로 바뀜 (js/m-locate.js): 누르면 따라가기 · 지도를 끌면 표시만 · 길게 누르면 끄기 */
   function myLocation() {
-    if (!navigator.geolocation) return toast('이 브라우저는 위치 찾기를 지원하지 않아요.');
-    hint('📍 내 위치 찾는 중… (위치 허용을 물으면 "허용")');
-    navigator.geolocation.getCurrentPosition((p) => {
-      const ll = new kakao.maps.LatLng(p.coords.latitude, p.coords.longitude);
-      M.lastPos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };   // 단지 창의 "내 위치에서 ○m" · 주변 단지가 씀 (30분 동안)
-      map.setLevel(Math.min(map.getLevel(), 4)); map.setCenter(ll);
-      if (!myDot) { const el = document.createElement('div'); el.className = 'me-dot'; myDot = new kakao.maps.CustomOverlay({ position: ll, content: el, zIndex: 9 }); }
-      myDot.setPosition(ll); myDot.setMap(map); hint('');
-    }, () => { hint(''); toast('위치를 가져오지 못했어요. 휴대폰 설정에서 위치 허용을 확인해 주세요.'); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+    if (M.Loc) return M.Loc.press();
+    toast('내 위치 파일(js/m-locate.js)이 없어요. 파일이 모두 올라갔는지 확인해 주세요.');
   }
   function openFind() {
     const body = M.sheet(`<div class="sr-bar"><button class="m-icon" data-x aria-label="닫기">${I.back}</button><input class="m-input" id="mfQ" type="search" placeholder="지도에서 찾을 단지 이름" autocomplete="off"></div><div id="mfR" style="padding:0 4px"></div>`, { full: true });
@@ -283,7 +278,7 @@
       window.removeEventListener('resize', onResize);
       for (const o of ovs.values()) o.ov.setMap(null); ovs.clear();
       Object.keys(lyOvs).forEach(k => lyClear(k));
-      if (myDot) myDot.setMap(null); myDot = null;
+      if (M.Loc) M.Loc.detach();
       map = null; root = null; seq++;
     },
   });
