@@ -21,6 +21,10 @@
               · 라벨·점에 마우스를 올리면(휴대폰은 누르면) 그 단지 선·점만 진하게, 나머지 선은 흐리게
               · 🏘 지역별 보기: 시군구 칩 눌러 켜기/끄기 + 법정동 체크 창 · 숨긴 지역 단지는 작은 회색 점
                 (목록 표·엑셀 받기·한판정리 호가 넣기에서도 빠짐 · apt.smapHide.v1 에 "r:시군구코드"·"d:법정동코드"로 저장 → 기기 간 동기화)
+   2026-12-22② 라벨 배치 새 규칙 (layout): ① 라벨끼리 절대 안 겹침 ② 선이 라벨을 지나가거나 라벨이 점을 덮는 자리는 먼저 빼고 찾음
+              (자리가 정말 없을 때만 ② 양보 → 위쪽 "선 겹침 n곳" 알림) ③ 라벨은 숨기지 않음
+              · 단지마다 지도 위 2층: 라벨 층 + 선·점 층(모든 라벨 밑) · ✨ 메뉴는 "라벨 정리" 하나만 (②줄 세우기 ③격자 ④가격순 뺌)
+              · 🖼 크게 그려 PDF로 저장: 같은 지역을 2배·4배 큰 지도에 그려 라벨 자리를 넓히고 인쇄(PDF로 저장)로 한 장에 담음
 
    원칙: 다른 탭과 완전히 독립. 네이버 단지 목록은 읽기만 하고, 저장은 이 탭 자기 공간만 씁니다.
    저장: apt.smap.v1     = { 네이버번호: { nm, code, h: { 평형(전용㎡ 정수): { YYYYMM: { s, r, inv, memo, at } } } } }   (금액 = 만원)
@@ -53,9 +57,10 @@ const SiseMap2 = (() => {
   const regFiles = new Map();                                     // 지역코드 → Promise<[단지…]>
   const loaded = new Map();                                       // 지역코드 → [단지…]
   const ovs = new Map();                                          // 단지 id → { ov, el, mode, sig, cx }
-  const memPos = new Map(); const arrIds = new Set();   // arrIds = ✨ 정렬이 놓은 라벨 (선 교차 풀 때 옮겨도 됨)
+  const memPos = new Map(); const arrIds = new Set();   // arrIds = ✨ 정리가 놓은 라벨 ("✨ 누를 때만"일 때만 그 자리를 지킴)
                                         // 옮긴 라벨 위치 (이번 화면 동안) 단지id → [dx, dy]
   let cur = null, ed = null, myDot = null, idleT = null, autoBusy = false, layT = null;
+  let big = null;                                                 // 🖼 크게 그리기 중: { k, d(단계 차), lv, c(가운데) }
 
   /* ── 저장값 ── */
   function loadOpts() {
@@ -64,7 +69,7 @@ const SiseMap2 = (() => {
     if (!Array.isArray(st.codes)) st.codes = [];
     if (!Array.isArray(st.f.kinds)) st.f.kinds = DEF_F.kinds.slice();
     if (!SS || !SS.LIST.some(d => d.id === st.sh.design)) st.sh.design = 'S1';
-    if (o.sh && o.sh.auto === false && !o.sh.autoWhen) st.sh.autoWhen = 'off';
+    if ((o.sh && o.sh.auto === false && !o.sh.autoWhen) || st.sh.autoWhen === 'off') st.sh.autoWhen = 'btn';      // 2026-12-22 "끄기" 없앰 (라벨 겹침 금지)
     if (!st.ls) st.ls = { k: 'nm', d: 1, all: true, q: '' };
     loadStyle(o.sh);
   }
@@ -322,6 +327,15 @@ const SiseMap2 = (() => {
 #tab-smap .sm2box.cap .sm2float,#tab-smap .sm2box.cap .sm2pop{display:none!important}
 #tab-smap .sm2capx{position:absolute;z-index:30;top:8px;right:8px;opacity:.28;border-radius:8px;font-size:12px;padding:3px 8px;background:#fff;color:#222;border:1px solid #ccc}
 #tab-smap .sm2capx:hover{opacity:1}
+#tab-smap .sm2warn{position:absolute;z-index:25;top:8px;left:50%;transform:translateX(-50%);background:rgba(245,158,11,.95);color:#111;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;box-shadow:0 1px 4px rgba(0,0,0,.3);pointer-events:none;white-space:nowrap}
+#tab-smap .sm2warn[hidden],#tab-smap .sm2box.cap .sm2warn,#tab-smap .sm2box.big .sm2warn{display:none}
+/* 🖼 크게 그리기 */
+#tab-smap .sm2box.fs.big{overflow:auto}
+#tab-smap .sm2box.fs.big .sm2map{width:var(--bw)!important;height:var(--bh)!important;min-height:0}
+#tab-smap .sm2box.big .sm2float,#tab-smap .sm2box.big .sm2pop{display:none!important}
+#tab-smap .sm2bigbar{position:fixed;z-index:450;top:10px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:8px 12px;box-shadow:0 6px 20px rgba(0,0,0,.45);font-size:13px;max-width:calc(100vw - 20px)}
+#tab-smap .sm2bigbar[hidden]{display:none}
+#tab-smap .sm2bigbar .w{color:#f59e0b}#tab-smap .sm2bigbar .ok{color:#16a34a}
 /* 디자인 고르기 창 */
 #tab-smap .sm2gal{position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px}
 #tab-smap .sm2gal[hidden]{display:none}
@@ -473,8 +487,10 @@ const SiseMap2 = (() => {
     <button id="sm2XlOut" class="mini" title="불러온 지역의 호가 기록을 엑셀로">⬇ 엑셀 받기</button><button id="sm2XlIn" class="mini" title="엑셀로 고친 호가를 올리기 (미리보기 후 반영)">⬆ 엑셀 올리기</button><input type="file" id="sm2XlFile" accept=".xlsx,.xls,.csv" hidden></div>
   <div class="sm2wrap" id="sm2Wrap"><div class="sm2box">
     <div class="sm2map" id="sm2Map"></div>
-    <div class="sm2float"><button id="sm2Me" title="내 위치로">📍</button><button id="sm2Fit" title="불러온 지역 전체 보기">⤢</button><button id="sm2Fs" title="지도 크게 보기 (Esc = 돌아가기)">⛶</button><button id="sm2Cap" title="📷 캡처 모드 — 버튼을 숨기고 지도·라벨·범례만 (Esc = 끝내기)">📷</button><button id="sm2Arr" title="✨ 라벨 정렬 — 펼치기 · 줄 세우기 · 격자 · 가격순">✨</button><button id="sm2Rst" title="옮긴·정렬한 라벨을 모두 원위치로">↺</button></div>
+    <div class="sm2float"><button id="sm2Me" title="내 위치로">📍</button><button id="sm2Fit" title="불러온 지역 전체 보기">⤢</button><button id="sm2Fs" title="지도 크게 보기 (Esc = 돌아가기)">⛶</button><button id="sm2Cap" title="📷 캡처 모드 — 버튼을 숨기고 지도·라벨·범례만 (Esc = 끝내기)">📷</button><button id="sm2Big" title="🖼 크게 그려 PDF로 저장 — 구 전체처럼 단지가 많을 때, 화면보다 큰 그림에 라벨을 겹침 없이 다 놓아요">🖼</button><button id="sm2Arr" title="✨ 라벨 정렬 — 펼치기 · 줄 세우기 · 격자 · 가격순">✨</button><button id="sm2Rst" title="옮긴·정렬한 라벨을 모두 원위치로">↺</button></div>
     <button class="sm2capx" id="sm2CapX" hidden>캡처 끝내기 ✕</button>
+    <div class="sm2warn" id="sm2Warn" hidden></div>
+    <div class="sm2bigbar" id="sm2BigBar" hidden></div>
     <div class="sm2lv" id="sm2Lv"></div>
     <div class="sm2pop" id="sm2Pop" hidden></div>
     <div class="sm2arrpop" id="sm2ArrPop" hidden></div>
@@ -540,7 +556,7 @@ const SiseMap2 = (() => {
     return true;
   }
   function dropRegion(code) {
-    for (const cx of loaded.get(code) || []) { const o = ovs.get(cx.id); if (o) { if (o === hovO) hover(o, false); o.ov.setMap(null); ovs.delete(cx.id); } }
+    for (const cx of loaded.get(code) || []) { const o = ovs.get(cx.id); if (o) { if (o === hovO) hover(o, false); ovMap(o, null); ovs.delete(cx.id); } }
     if (cur && cur.code === code && !cur.custom) closePop(true);
   }
   /** 지역으로 이동: 불러온 뒤 그 지역 단지가 다 보이게 */
@@ -617,7 +633,7 @@ const SiseMap2 = (() => {
 
   /* ── 지도 그리기 ── */
   function say(t) { const m = $('sm2Msg'); if (m) m.textContent = t || ''; }
-  const modeOf = (lv) => (lv >= LV_DOT ? 'dot' : lv >= LV_NAME ? 'name' : 'full');
+  const modeOf = (lv0) => { const lv = lv0 + (big ? big.d : 0); return lv >= LV_DOT ? 'dot' : lv >= LV_NAME ? 'name' : 'full'; };     // 🖼 크게 그리기 중에는 원래 단계의 라벨 모양 그대로
   const AGE = [['#16a34a', '5년↓'], ['#2563eb', '10년↓'], ['#1e3a8a', '20년↓'], ['#64748b', '30년↓'], ['#8b5e3c', '30년↑'], ['#7c3aed', '분양권']];
   function ageColor(cx) {                       // 연식 색 (분양권 보라 · 5년 이내 초록 · 10년 파랑 · 20년 남색 · 30년 회색 · 그 이상 갈색)
     if (cx.kind === 'B01' || cx.yr == null) return AGE[5][0];
@@ -667,26 +683,37 @@ const SiseMap2 = (() => {
     el.classList.toggle('pn', !!rep && !!stl.col.tgt.name); el.classList.toggle('pb', !!rep && !!stl.col.tgt.bd);
     el.style.setProperty('--d', dotSize(cx) + 'px');
     el.style.setProperty('--c', st.sh.dot === 'age' ? ageColor(cx) : rep ? pc : '#cbd5e1');
-    el.title = o.ar ? `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''} — 🏘 숨긴 지역 (누르면 호가 창)` : `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''}${rows.length ? '' : ' — 누르면 호가를 적어요'} (끌면 옮기기 · 두 번 누르면 원위치)`;
+    o.el2.title = el.title = o.ar ? `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''} — 🏘 숨긴 지역 (누르면 호가 창)` : `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''}${rows.length ? '' : ' — 누르면 호가를 적어요'} (끌면 옮기기 · 두 번 누르면 원위치)`;
     o.size = null;
+    sync(o);
   }
+  /* 단지 하나 = 지도 위 2층: 라벨 층(el · 위) + 선·점 층(el2 · 모든 라벨 밑) → 선·점이 다른 라벨 글씨를 가리지 않음 (2026-12-22) */
+  const Z_DOT = 1, Z_LAB = 20, Z_HOV = 60;
+  /** 라벨 층의 모양 표시(class·색)를 선·점 층에 그대로 옮김 */
+  function sync(o) {
+    o.el2.className = o.el.className.replace(/\b(drag|flash)\b/g, '');
+    for (const v of ['--lc', '--c', '--d']) o.el2.style.setProperty(v, o.el.style.getPropertyValue(v));
+  }
+  function zOf(o) { o.ov.setZIndex(o.hv ? Z_HOV : Z_LAB + o.z); o.ov2.setZIndex(o.hv ? Z_HOV - 1 : o.ar ? 0 : Z_DOT); }
+  function ovMap(o, m) { o.ov.setMap(m); o.ov2.setMap(m); }
   function build(cx) {
-    const el = document.createElement('div');
-    el.className = `sm2w k-${cx.kind}`;
-    el.innerHTML = '<div class="bx"></div><i class="ln"></i><i class="pt"></i>';
-    const o = { ov: null, el, bx: el.firstChild, ln: el.children[1], mode: '', sig: '', cx, off: [0, 0], size: null, z: 3, hv: false, ar: false };
+    const el = document.createElement('div'), el2 = document.createElement('div');
+    el.className = el2.className = `sm2w k-${cx.kind}`;
+    el.innerHTML = '<div class="bx"></div>';
+    el2.innerHTML = '<i class="ln"></i><i class="pt"></i>';
+    const o = { ov: null, ov2: null, el, el2, bx: el.firstChild, ln: el2.firstChild, mode: '', sig: '', cx, off: [0, 0], size: null, z: 3, hv: false, ar: false };
     wireDrag(o);
-    el.addEventListener('mouseenter', () => hover(o, true));
-    el.addEventListener('mouseleave', () => hover(o, false));
-    o.ov = new kakao.maps.CustomOverlay({ position: KMap.LL(cx), content: el, xAnchor: 0.5, yAnchor: 1, zIndex: 3, clickable: true });
+    [el, el2].forEach(x => { x.addEventListener('mouseenter', () => hover(o, true)); x.addEventListener('mouseleave', () => hover(o, false)); });
+    o.ov = new kakao.maps.CustomOverlay({ position: KMap.LL(cx), content: el, xAnchor: 0.5, yAnchor: 1, zIndex: Z_LAB, clickable: true });
+    o.ov2 = new kakao.maps.CustomOverlay({ position: KMap.LL(cx), content: el2, xAnchor: 0.5, yAnchor: 1, zIndex: Z_DOT, clickable: true });
     return o;
   }
   /** 마우스를 올린 단지: 그 선·점만 진하게 + 맨 위로, 다른 선은 흐리게 (휴대폰은 누르면 .sel 로 같은 효과) */
   let hovO = null;
   function hover(o, on) {
     if (on && hovO && hovO !== o) hover(hovO, false);
-    o.hv = on; o.el.classList.toggle('hv', on);
-    if (o.ov) o.ov.setZIndex(on ? 12 : o.z);
+    o.hv = on; o.el.classList.toggle('hv', on); o.el2.classList.toggle('hv', on);
+    if (o.ov) zOf(o);
     hovO = on ? o : (hovO === o ? null : hovO);
     const m = $('sm2Map'); if (m) m.classList.toggle('hv', !!hovO && hovO.mode !== 'dot' && !hovO.ar);
   }
@@ -701,7 +728,7 @@ const SiseMap2 = (() => {
     let mode = modeOf(lv);
     if (mode === 'full' && vis.length > MAX_FULL) mode = 'name';
     const want = new Set([...vis, ...gray].map(cx => cx.id));
-    for (const [id, o] of ovs) if (!want.has(id)) { if (o === hovO) hover(o, false); o.ov.setMap(null); ovs.delete(id); }
+    for (const [id, o] of ovs) if (!want.has(id)) { if (o === hovO) hover(o, false); ovMap(o, null); ovs.delete(id); }
     let priced = 0;
     const put = (cx, m, ar) => {
       let o = ovs.get(cx.id), fresh = false;
@@ -709,11 +736,11 @@ const SiseMap2 = (() => {
       if (o.mode !== m) { o.el.classList.remove('m-dot', 'm-name', 'm-full'); o.el.classList.add('m-' + m); o.mode = m; }
       if (o.ar !== ar) { o.ar = ar; o.el.classList.toggle('ar', ar); o.sig = ''; }
       fill(o, cx);
-      if (fresh) o.ov.setMap(map);
-      o.el.classList.toggle('sel', !!cur && cur.id === cx.id);
+      if (fresh) ovMap(o, map);
+      o.el.classList.toggle('sel', !!cur && cur.id === cx.id); sync(o);
       const hp = !ar && o.el.classList.contains('has'); if (hp) priced++;
       o.z = (cur && cur.id === cx.id) ? 9 : ar ? 1 : memPos.has(cx.id) ? 8 : hp ? 6 : m === 'dot' ? 2 : (cx.hh || 0) >= 1000 ? 4 : 3;     // 시세 있는 단지가 위로
-      o.ov.setZIndex(o.hv ? 12 : o.z);
+      zOf(o);
     };
     for (const cx of vis) put(cx, mode, false);
     for (const cx of gray) put(cx, 'dot', true);
@@ -768,144 +795,119 @@ const SiseMap2 = (() => {
     const e = [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
     return e.some(([a, b, c, d]) => segX(s, { x1: a, y1: b, x2: c, y2: d }));
   }
-  /** opt.deep = ✨ 펼치기(더 넓게 찾고 옮긴 위치는 무시) · opt.ret = 위치만 돌려줌
-   *  자리 고르는 기준: 라벨끼리 겹침 · 다른 점 가림 · 버튼·범례 자리 · 화면 밖 · 선끼리 교차 · 선이 다른 라벨을 지나감 · 점에서 먼 거리 */
+  /** 라벨 자리 정하기 (2026-12-22 새 규칙)
+   *  ① 라벨끼리는 절대 안 겹침 (여백 3px) — 빈자리가 나올 때까지 점 둘레를 점점 넓게 찾음
+   *  ② 선이 다른 라벨을 지나가거나, 라벨이 다른 단지 점을 덮는 자리는 먼저 빼고 찾음
+   *     → 화면에 자리가 정말 없을 때만 ②를 양보 (그 선은 라벨 밑으로 지나가 글씨는 안 가림 · 위쪽에 "선 겹침 n곳" 알림)
+   *  ③ 라벨은 하나도 숨기지 않음
+   *  나머지(선 길이·선끼리 교차·화면 밖·버튼 자리)는 되도록 적게.
+   *  opt.deep = ✨ 라벨 정리(옮긴 위치는 무시하고 더 넓게) · opt.ret = 위치만 돌려줌 */
+  let lastClash = 0;
   function layout(opt = {}) {
     if (!map || !map.getProjection) return new Map();
     const res = new Map();
     const proj = map.getProjection(), mapEl = $('sm2Map'), W = mapEl.clientWidth, Hh = mapEl.clientHeight;
     const sc = +st.sh.sc || 1, items = [];
     for (const o of ovs.values()) {
-      if (o.mode === 'dot') { if (!opt.ret) setOff(o, [0, 0]); continue; }
-      const p = proj.containerPointFromCoords(KMap.LL(o.cx));
-      const man = memPos.get(o.cx.id);
-      if (!man && (p.x < -200 || p.y < -200 || p.x > W + 200 || p.y > Hh + 200)) { if (!opt.ret) setOff(o, [0, 0]); continue; }     // 멀리 화면 밖: 선 없이
+      if (o.mode === 'dot' || o.ar) { if (!opt.ret) setOff(o, [0, 0]); continue; }
+      const p = proj.containerPointFromCoords(KMap.LL(o.cx)), man = opt.deep || (st.sh.autoWhen === 'move' && arrIds.has(o.cx.id)) ? null : memPos.get(o.cx.id) || null;
+      if (p.x < -260 || p.y < -260 || p.x > W + 260 || p.y > Hh + 260) { if (!opt.ret) setOff(o, man || [0, 0]); continue; }     // 멀리 화면 밖
       const w = o.bx.offsetWidth * sc, h = o.bx.offsetHeight * sc;
-      items.push({ o, p, dp: { x: p.x, y: p.y - 9 }, w, h, man, pri: (cur && cur.id === o.cx.id ? 1e7 : 0) + (man ? 5e6 : 0) + (o.el.classList.contains('has') ? 1e6 : 0) + (o.cx.hh || 0) });
+      items.push({ o, p, w, h, man, pri: (cur && cur.id === o.cx.id ? 1e7 : 0) + (man ? 5e6 : 0) + (o.el.classList.contains('has') ? 1e6 : 0) + (o.cx.hh || 0) });
     }
     items.sort((a, b) => b.pri - a.pri);
+    const M = 3, XP = st.sh.noX === false ? 0 : 900, CL = 5000;
+    const LM = Math.max(60, +st.sh.lmax || 140);
     const obst = zones(W, Hh);
-    const pts = items.map(it => ({ x0: it.dp.x - 5, y0: it.dp.y - 5, x1: it.dp.x + 5, y1: it.dp.y + 5, it }));
+    const dots = items.map(it => ({ x0: it.p.x - 6, y0: it.p.y - 6, x1: it.p.x + 6, y1: it.p.y + 6, it }));
     const rectAt = (it, d) => { const x0 = it.p.x - it.w / 2 + d[0], y1 = it.p.y - 9 + d[1]; return { x0, x1: x0 + it.w, y0: y1 - it.h, y1 }; };
-    const many = !opt.deep && items.length > 220, autoOn = opt.deep || st.sh.autoWhen === 'move';
-    const XP = 1000, RP = 400, DP = 260;                           // 선 교차 · 선이 라벨을 지나감 · 선이 다른 단지 점을 지나감 벌점 (라벨 겹침 넓이와 같은 단위)
-    const LM = Math.max(60, +st.sh.lmax || 140) * (opt.deep ? 1.4 : 1);      // 선 길이 한도 (🏷 표시 → 선 길이) — 이보다 먼 자리는 안 씀 (직접 옮긴 자리는 예외)
+    const inf = (r) => ({ x0: r.x0 - M, y0: r.y0 - M, x1: r.x1 + M, y1: r.y1 + M });
     const sLen = (s) => (s ? Math.hypot(s.x2 - s.x1, s.y2 - s.y1) : 0);
-    const tooFar = (s) => !!s && sLen(s) > LM;
-    /** 선 길이 벌점: 선이 생기는 것 자체에 조금, 길수록 빠르게 늘어남 (짧은 선 · 점 바로 위를 좋아함) */
-    const lenC = (s, d) => { if (!s) return Math.hypot(d[0], d[1]) * 0.02; const L = sLen(s); return 6 + L * 0.45 + Math.max(0, L - 45) ** 2 * 0.03; };
-    /** 점 둘레 가까운 자리 (16방향 × 거리 몇 단계, 선 길이 한도 안) — 빽빽한 곳에서 멀리 가지 않고 틈을 찾음 */
-    const ringC = (it) => { const out = [], w = it.w, h = it.h;
-      for (const rad of [8, 22, 38, 56, 76, 98, 122, 150, 180]) { if (rad > LM) break;
-        for (let a = 0; a < 16; a++) { const t = a * Math.PI / 8; out.push([Math.round((w / 2 + rad) * Math.cos(t)), Math.round((h / 2 + rad) * Math.sin(t) + h / 2)]); } }
-      return out; };
-    /** 선이 다른 단지 점(q)을 스치는지 (6px 안) */
-    const nearDot = (s, x, y) => { const vx = s.x2 - s.x1, vy = s.y2 - s.y1, L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((x - s.x1) * vx + (y - s.y1) * vy) / L2));
-      return t > 0.02 && t < 0.98 && Math.hypot(s.x1 + t * vx - x, s.y1 + t * vy - y) < 6; };
-    const done = [];                                                // 놓은 것: { it, r, s }
-    /** 한 라벨을 r 자리에 둘 때의 벌점 (skip = 비교에서 뺄 라벨들) */
-    const costAt = (it, d, r, s, skip, bestC = Infinity) => {
-      let c = 0;
-      c += (Math.max(0, 4 - r.x0) * it.h + Math.max(0, r.x1 - (W - 4)) * it.h + Math.max(0, 4 - r.y0) * it.w + Math.max(0, r.y1 - (Hh - 4)) * it.w) * 3;
-      for (const z of obst) c += ovl(r, z) * 4;
-      for (const q of done) {
-        if (skip && skip.has(q.it)) continue;
-        c += ovl(r, q.r) * 2;
-        if (s && q.s && segX(s, q.s)) c += XP;
-        if (s && segR(s, q.r)) c += RP;
-        if (q.s && segR(q.s, r)) c += RP;
-        if (c >= bestC) return c;
-      }
-      for (const q of pts) if (q.it !== it) { c += ovl(r, q) * 6; if (s && nearDot(s, q.it.dp.x, q.it.dp.y)) c += DP; if (c >= bestC) return c; }
-      return c + lenC(s, d);                                         // 선이 생기면 짧을수록 좋게
+    const done = [];                                                  // 놓은 라벨: { it, d, r, R(여백 포함), s(선), bad }
+    /* 빠른 겹침 검사용 칸 나누기 (화면을 80px 칸으로) */
+    const G = 80, grid = new Map(), gk = (i, j) => i * 100003 + j;
+    const cells = (r, fn) => { for (let i = Math.floor(r.x0 / G); i <= Math.floor(r.x1 / G); i++) for (let j = Math.floor(r.y0 / G); j <= Math.floor(r.y1 / G); j++) fn(gk(i, j)); };
+    const put = (g, r, v) => cells(r, (k) => { const a = g.get(k); if (a) a.push(v); else g.set(k, [v]); });
+    const lgrid = new Map(), dgrid = new Map();                      // 선 · 점도 칸에 넣어 가까운 것만 비교
+    const sBox = (s) => ({ x0: Math.min(s.x1, s.x2), y0: Math.min(s.y1, s.y2), x1: Math.max(s.x1, s.x2), y1: Math.max(s.y1, s.y2) });
+    const addG = (q) => { put(grid, q.R, q); if (q.s) put(lgrid, sBox(q.s), q); };
+    dots.forEach(d => put(dgrid, d, d));
+    const near = (g, r) => { const out = new Set(); cells(r, (k) => { const a = g.get(k); if (a) a.forEach(v => out.add(v)); }); return out; };
+    /** ① 라벨끼리 겹침 */
+    const hitLab = (r) => { let hit = false; cells(r, (k) => { if (hit) return; const a = grid.get(k); if (a) for (const q of a) if (r.x0 < q.R.x1 && r.x1 > q.R.x0 && r.y0 < q.R.y1 && r.y1 > q.R.y0) { hit = true; return; } }); return hit; };
+    /** ② 선 ↔ 라벨 · 라벨이 다른 점을 덮음 — 어긴 개수 */
+    const clash = (it, R, s, stop) => {
+      let n = 0;
+      for (const q of near(dgrid, R)) if (q.it !== it && ovl(R, q) > 0) { n++; if (stop) return n; }
+      for (const q of near(lgrid, R)) if (segR(q.s, R)) { n++; if (stop) return n; }
+      if (s) for (const q of near(grid, sBox(s))) if (segR(s, q.R)) { n++; if (stop) return n; }
+      return n;
     };
+    /** 나머지 벌점: 화면 밖 · 버튼 자리 · 선 길이 · 선끼리 교차 · 선이 다른 점을 지나감 */
+    const soft = (it, d, r, s) => {
+      let c = (Math.max(0, 4 - r.x0) * it.h + Math.max(0, r.x1 - (W - 4)) * it.h + Math.max(0, 4 - r.y0) * it.w + Math.max(0, r.y1 - (Hh - 4)) * it.w) * 3;
+      for (const z of obst) c += ovl(r, z) * 4;
+      if (s) {
+        const L = sLen(s); c += 6 + L * 0.45 + Math.max(0, L - 45) ** 2 * 0.03 + Math.max(0, L - LM) * 4;
+        if (XP) for (const q of done) if (q.s && segX(s, q.s)) c += XP;
+      } else c += Math.hypot(d[0], d[1]) * 0.02;
+      return c;
+    };
+    /** 점 둘레 자리: 고리(ri)마다 점점 넓게 · 라벨 가운데가 점을 둘러싸는 타원 위 */
+    const ring = (it, ri, base) => { if (ri === 0) return [base || [0, 0]]; const rad = ri * 10, n = Math.min(48, 16 + ri), out = [];
+      for (let a = 0; a < n; a++) { const t = 2 * Math.PI * a / n + (ri % 2 ? Math.PI / n : 0);
+        out.push(base ? [Math.round(base[0] + rad * Math.cos(t)), Math.round(base[1] + rad * Math.sin(t))] : [Math.round((it.w / 2 + rad) * Math.cos(t)), Math.round((it.h / 2 + rad) * Math.sin(t) + it.h / 2)]); }
+      return out; };
+    /** 고리를 넓혀 가며 찾기: strict = ②까지 지키는 자리만 · 처음 찾은 고리 + more 고리까지 보고 가장 좋은 자리 */
+    const search = (it, strict, maxR, base, more = 3) => {
+      let best = null, bestC = Infinity, at = -1; const own = { x0: it.p.x - 5, y0: it.p.y - 5, x1: it.p.x + 5, y1: it.p.y + 5 };
+      for (let ri = 0; ri <= maxR; ri++) {
+        for (const d of ring(it, ri, base)) {
+          const r = rectAt(it, d), R = inf(r); if (hitLab(R) || ovl(R, own) > 0) continue;      // 다른 라벨과 겹침 · 제 점을 덮음 = 안 됨
+          const s = segOf(it.p, r);
+          const nc = clash(it, R, s, strict); if (strict && nc) continue;
+          const c = soft(it, d, r, s) + nc * CL; if (c < bestC) { bestC = c; best = { d, r, R, s, bad: nc }; }
+        }
+        if (best && at < 0) at = ri;
+        if (at >= 0 && ri >= at + more) break;
+      }
+      return best;
+    };
+    let nBad = 0; const later = [];
     for (const it of items) {
-      let best = null, bestC = Infinity;
-      if (it.man && !opt.deep) best = it.man;
-      else if (!autoOn) best = [0, 0];
-      else {
-        const w = it.w, h = it.h, cands = [[0, 0], [w / 2 + 12, 9 + h / 2], [-(w / 2 + 12), 9 + h / 2], [0, h + 18], [w / 2 + 8, 0], [-(w / 2 + 8), 0], [w / 2 + 8, h + 18], [-(w / 2 + 8), h + 18]];
-        if (!many) { for (let k = 1; k <= (opt.deep ? 6 : 3); k += (opt.deep ? 0.5 : 1)) for (const [a, b] of [[0, -1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, 1]]) cands.push([a * (w * 0.55 + 10) * k, b * (h + 8) * k]); cands.push(...ringC(it)); }
-        for (const d of cands) {
-          const r = rectAt(it, d), sg = segOf(it.dp, r); if (tooFar(sg)) continue;
-          const c = costAt(it, d, r, sg, null, bestC);
-          if (c < bestC) { bestC = c; best = d; }
-          if (c < 1) break;
-        }
+      let pick = null;
+      if (it.man) {                                                  // 직접 옮긴 라벨: 그 자리 그대로 (다른 라벨과 겹치면 가장 가까운 빈자리로 살짝)
+        const r = rectAt(it, it.man), R = inf(r);
+        if (!hitLab(R)) { const s = segOf(it.p, r); pick = { d: it.man, r, R, s, bad: clash(it, R, s, false) }; }
+        else { pick = search(it, false, 80, it.man, 0); if (pick && !opt.ret) memPos.set(it.o.cx.id, pick.d); }
       }
-      const r = rectAt(it, best);
-      done.push({ it, d: best, r, s: segOf(it.dp, r) });
+      if (!pick) pick = search(it, true, opt.deep ? 70 : 45);
+      if (!pick) { later.push(it); continue; }                       // ②까지 지킬 자리가 없으면 → 다른 라벨이 다 자리 잡은 뒤에 놓음
+      const q = { it, ...pick }; done.push(q); addG(q); if (q.bad) nBad++;
     }
-    /* 풀기: 선이 서로 교차하는 두 라벨은 자리를 맞바꿔 보고, 벌점이 줄면 바꿈 (몇 번 반복) */
-    if (autoOn) {
-      const at = (q, d) => { const r = rectAt(q.it, d); return { d, r, s: segOf(q.it.dp, r) }; };
-      for (let pass = 0; pass < 3; pass++) {
-        let changed = false;
-        for (let i = 0; i < done.length; i++) for (let j = i + 1; j < done.length; j++) {
-          const A = done[i], B = done[j];
-          if (!A.s || !B.s || !segX(A.s, B.s) || (A.it.man && !opt.deep) || (B.it.man && !opt.deep)) continue;
-          // A를 B 라벨 자리로, B를 A 라벨 자리로 (상자 왼쪽 위를 맞춤)
-          const dA = [B.r.x0 + A.it.w / 2 - A.it.p.x, B.r.y1 - (A.it.p.y - 9)], dB = [A.r.x0 + B.it.w / 2 - B.it.p.x, A.r.y1 - (B.it.p.y - 9)];
-          const skip = new Set([A.it, B.it]);
-          const before = costAt(A.it, A.d, A.r, A.s, skip) + costAt(B.it, B.d, B.r, B.s, skip) + XP;
-          const nA = at(A, dA), nB = at(B, dB);
-          if (tooFar(nA.s) || tooFar(nB.s)) continue;
-          const after = costAt(A.it, dA, nA.r, nA.s, skip) + costAt(B.it, dB, nB.r, nB.s, skip) + ovl(nA.r, nB.r) * 2 + (nA.s && nB.s && segX(nA.s, nB.s) ? XP : 0);
-          const ovB = done.reduce((t, q) => t + (skip.has(q.it) ? 0 : ovl(A.r, q.r) + ovl(B.r, q.r)), ovl(A.r, B.r)), ovA = done.reduce((t, q) => t + (skip.has(q.it) ? 0 : ovl(nA.r, q.r) + ovl(nB.r, q.r)), ovl(nA.r, nB.r));
-          if (after < before && ovA <= ovB + 1) { Object.assign(A, nA); Object.assign(B, nB); changed = true; }
-        }
-        if (!changed) break;
-      }
+    for (const it of later) {                                        // 남은 라벨: 한 번 더 넓게 ②까지 지켜 보고, 그래도 없으면 ①③만 지키는 자리
+      let pick = search(it, true, 70, null, 2) || search(it, false, 160, null, 2);
+      if (!pick) { const r = rectAt(it, [0, 0]); pick = { d: [0, 0], r, R: inf(r), s: null, bad: 1 }; }   // (화면보다 훨씬 넓게 찾아도 없을 때만 — 사실상 없음)
+      const q = { it, ...pick }; done.push(q); addG(q); if (q.bad) nBad++;
     }
-    /* 끝까지 풀기 (선 교차 없애기): 아직 교차하는 두 선 중 하나를, 다른 선과 전혀 교차하지 않는 자리로 옮김.
-       (2026-12-22) 예전엔 교차를 0으로 만들려고 라벨을 700px 넘게 멀리 보내서 긴 선이 지도를 가로질렀음
-       → 이제는 선 길이 한도(LM) 안의 자리만 쓰고, 옮기면 크게 나빠지는 교차는 그대로 둠.
-       직접 끌어 옮긴 라벨은 그대로 두고 상대 라벨을 옮김 */
-    if (st.sh.noX !== false && done.length > 1) {
-      const movable = (q) => !q.it.man || opt.deep || arrIds.has(q.it.o.cx.id);
-      const candsOf = (it) => { const w = it.w, h = it.h, out = [[0, 0], [w / 2 + 12, 9 + h / 2], [-(w / 2 + 12), 9 + h / 2], [0, h + 18], [w / 2 + 8, 0], [-(w / 2 + 8), 0], [w / 2 + 8, h + 18], [-(w / 2 + 8), h + 18]];
-        for (let k = 1; k <= 4; k += 0.5) for (const [a, b] of [[0, -1], [1, -1], [-1, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [0, 1]]) out.push([a * (w * 0.55 + 10) * k, b * (h + 8) * k]);
-        out.push(...ringC(it));
-        if (it.man) out.push(it.man); return out; };
-      /* 교차를 없애려고 라벨을 멀리(선 길이 한도 밖) 보내거나 다른 라벨과 크게 겹치게 하지는 않음 — 그럴 바엔 그 교차는 남겨 둠 */
-      const SLACK = 350;
-      const stuck = new Set(); let memChg = false;
-      for (let guard = 0; guard < 600; guard++) {
-        let A = null, B = null, key = '';
-        for (let i = 0; i < done.length && !A; i++) { const a = done[i]; if (!a.s) continue;
-          for (let j = i + 1; j < done.length; j++) { const b = done[j]; if (!b.s || stuck.has(i + ':' + j) || !segX(a.s, b.s)) continue;
-            if (!movable(a) && !movable(b)) { stuck.add(i + ':' + j); continue; }
-            A = a; B = b; key = i + ':' + j; break; } }
-        if (!A) break;
-        let pick = null, pickC = Infinity;
-        for (const V of [A, B]) {
-          if (!movable(V)) continue;
-          const skip = new Set([V.it]), bias = V.it.pri >= (V === A ? B : A).it.pri ? 300 : 0;      // 시세 있는·큰 단지는 되도록 그대로
-          const curC = costAt(V.it, V.d, V.r, V.s, skip);                                          // 지금 자리 벌점 (교차 벌점 포함)
-          for (const d of candsOf(V.it)) {
-            const r = rectAt(V.it, d), sg = segOf(V.it.dp, r);
-            if (d !== V.it.man && tooFar(sg)) continue;
-            if (sg && done.some(q => q !== V && q.s && segX(sg, q.s))) continue;
-            const c = costAt(V.it, d, r, sg, skip, Math.min(pickC - bias, curC + SLACK + 1));
-            if (c > curC + SLACK) continue;
-            if (c + bias < pickC) { pickC = c + bias; pick = { V, d, r, s: sg }; }
-          }
-        }
-        if (!pick) { stuck.add(key); continue; }
-        Object.assign(pick.V, { d: pick.d, r: pick.r, s: pick.s });
-        if (pick.V.it.man && !opt.deep) { memPos.set(pick.V.it.o.cx.id, pick.d); memChg = true; }
-      }
-      if (memChg && !opt.ret) savePos();
-    }
+    lastClash = nBad;
+    if (!opt.ret) clashMsg();
     for (const q of done) { if (opt.ret) res.set(q.it.o.cx.id, q.d); else setOff(q.it.o, q.d); }
     return res;
+  }
+  /** 위쪽 알림: ②를 못 지킨 라벨 수 */
+  function clashMsg() {
+    const b = $('sm2Warn'); if (!b) return;
+    b.hidden = !lastClash;
+    b.textContent = `⚠ 자리가 모자라 선이 라벨과 겹친 곳 ${lastClash} — 확대하면 사라져요 (구 전체는 🖼 크게 그리기)`;
+    if (big) bigBar();
   }
   /** 라벨을 점에서 (dx, dy)만큼 옮겨 그리고, 멀어지면 점과 라벨을 가는 선으로 이음 */
   function setOff(o, d) {
     o.off = d;
     o.el.style.setProperty('--dx', d[0] + 'px'); o.el.style.setProperty('--dy', d[1] + 'px');
     const sc = +st.sh.sc || 1, w = o.bx.offsetWidth * sc, h = o.bx.offsetHeight * sc;
-    const x0 = d[0] - w / 2, x1 = d[0] + w / 2, y1 = d[1], y0 = y1 - h;                          // 점 기준 라벨 상자 (라벨 아래 여백 9px 은 점 위치에 이미 들어 있음)
+    const x0 = d[0] - w / 2, x1 = d[0] + w / 2, y1 = d[1] - 9, y0 = y1 - h;                      // 점 기준 라벨 상자 (라벨은 점보다 9px 위)
     const tx = Math.max(x0, Math.min(0, x1)), ty = Math.max(y0, Math.min(0, y1)), L = Math.hypot(tx, ty);
     if (o.mode === 'dot' || L < 12) { o.ln.style.display = 'none'; return; }
     o.ln.style.display = 'block'; o.ln.style.width = L + 'px'; o.ln.style.transform = `rotate(${Math.atan2(ty, tx)}rad)`;
@@ -926,14 +928,14 @@ const SiseMap2 = (() => {
       if (!st0) return;
       const dx = e.clientX - st0.x, dy = e.clientY - st0.y;
       if (!moved && Math.hypot(dx, dy) < 5) return;
-      if (!moved) { moved = true; if (map) map.setDraggable(false); o.el.classList.add('drag'); o.ov.setZIndex(10); }
+      if (!moved) { moved = true; if (map) map.setDraggable(false); o.el.classList.add('drag'); o.ov.setZIndex(Z_HOV + 1); }
       setOff(o, [st0.d[0] + dx, st0.d[1] + dy]);
     });
     const up = (e) => {
       if (!st0) return;
       const was = moved; st0 = null; moved = false;
       if (map) map.setDraggable(true);
-      o.el.classList.remove('drag');
+      o.el.classList.remove('drag'); zOf(o);
       if (was) { memPos.set(o.cx.id, o.off.slice()); arrIds.delete(o.cx.id); savePos(); queueLayout(); return; }
       const now = Date.now();
       if (now - lastTap < 320 && memPos.has(o.cx.id)) { memPos.delete(o.cx.id); arrIds.delete(o.cx.id); savePos(); queueLayout(); lastTap = 0; U.toast('라벨을 원위치로 돌렸어요.'); return; }
@@ -942,7 +944,7 @@ const SiseMap2 = (() => {
     };
     o.bx.addEventListener('pointerup', up);
     o.bx.addEventListener('pointercancel', () => { st0 = null; moved = false; if (map) map.setDraggable(true); o.el.classList.remove('drag'); });
-    o.el.querySelector('.pt').addEventListener('click', (e) => { e.stopPropagation(); openPop(o.cx); });
+    o.el2.querySelector('.pt').addEventListener('click', (e) => { e.stopPropagation(); openPop(o.cx); });
   }
   function resetPos() { memPos.clear(); arrIds.clear(); Store.set(PKEY, {}); queueLayout(); U.toast('모든 라벨을 원위치(자동 정렬)로 돌렸어요.'); }
 
@@ -1133,7 +1135,7 @@ const SiseMap2 = (() => {
       <div class="row"><b>긴 이름</b><select data-sel="cut">${[[0, '줄이지 않음'], [8, '8글자 넘으면 …'], [10, '10글자 넘으면 …'], [12, '12글자 넘으면 …']].map(([v, t]) => `<option value="${v}" ${+s.cut === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="row"><b>멀리 볼 때 점</b>${r('dot', 'price', '가격 색')}${r('dot', 'age', '연식 색')}</div>
       <div class="row"><b>기타</b>${ck('old', `${OLD_M}개월 넘은 호가 흐리게`)}${ck('legend', '범례 보이기')}</div>
-      <div class="row"><b>라벨 위치</b>${ck('auto', '자동 정렬', '라벨끼리·점·버튼 자리와 겹치지 않게 놓아요')}${ck('noX', '선 교차 없애기', '선끼리 X자로 엇갈리지 않게 해요. 가까운 곳에 자리가 없으면 그 교차는 남겨 둬요 (멀리 보내지 않음)')}${ck('keep', '위치 기억하기', '끌어 옮긴 위치를 저장해 새로고침·다른 기기에서도 그대로')}<button class="mini" data-act="rst">↺ 모두 원위치</button></div>
+      <div class="row"><b>라벨 위치</b>${ck('noX', '선 엇갈림 줄이기', '선끼리 X자로 엇갈리는 자리를 되도록 피해요 (라벨끼리는 이 설정과 상관없이 절대 안 겹쳐요)')}${ck('keep', '위치 기억하기', '끌어 옮긴 위치를 저장해 새로고침·다른 기기에서도 그대로')}<button class="mini" data-act="rst">↺ 모두 원위치</button></div>
       <div class="row" title="자동 정렬이 라벨을 점에서 얼마나 멀리까지 보낼지 (짧을수록 선이 덜 엉키고, 길수록 라벨이 덜 겹쳐요)"><b>선 길이</b><select data-sel="lmax">${[[90, '짧게'], [140, '보통 (기본)'], [220, '길게']].map(([v, t]) => `<option value="${v}" ${+s.lmax === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <details id="sm2ColD" ${p.dataset.col ? 'open' : ''}><summary>🎨 가격 색</summary><div class="sm2col">${colHtml()}</div></details>`;
     placePop(p, $('sm2ShBtn'));
@@ -1245,6 +1247,92 @@ const SiseMap2 = (() => {
     else { if (map && map._zc) map.addControl(map._zc, kakao.maps.ControlPosition.RIGHT); if (b.dataset.capfs) { delete b.dataset.capfs; setFs(false); } }
     queueLayout();
   }
+  /* ── 🖼 크게 그려 PDF로 저장 (2026-12-22) ──
+     구 전체처럼 단지가 많으면 화면 한 장에는 라벨을 겹침 없이 다 놓을 빈자리가 모자람
+     → 같은 지역을 화면보다 2배·4배 큰 지도에 그려(지도 단계를 1·2단계 확대) 라벨 자리를 넓히고, 브라우저 인쇄의 "PDF로 저장"으로 한 장에 담음 */
+  function bigAsk() {
+    if (!map) return;
+    const lv = map.getLevel();
+    if (lv >= LV_DOT) return U.toast('라벨이 보이는 단계에서 써 주세요. (지금은 멀어서 점만 보여요 — 조금 확대해 주세요)');
+    const opt = [[2, 1], [4, 2]].filter(([, d]) => lv - d >= 1);
+    dlg(`<h3>🖼 크게 그려 PDF로 저장</h3>
+      <ul class="sm"><li>지금 보이는 지역을 <b>화면보다 큰 지도</b>에 그려요. 라벨 자리가 넓어져서 라벨끼리 겹치지 않고, 선이 라벨과 겹치는 곳도 거의 없어져요.</li>
+        <li>다 그려지면 위쪽 <b>🖨 PDF로 저장</b>을 누르고, 인쇄 창에서 대상(프린터)을 <b>"PDF로 저장"</b>으로 골라 저장해요.</li>
+        <li>PDF는 글씨가 선명해서 크게 확대해도 깨지지 않아요. 원페이지·임보에 넣을 땐 PDF를 열어 필요한 부분을 캡처하면 돼요.</li></ul>
+      ${opt.length ? '' : '<p class="hint">지금 단계에서는 더 크게 그릴 수 없어요. 지도를 조금 멀리 본 뒤 다시 눌러 주세요.</p>'}
+      <div class="bar">${opt.map(([k]) => `<button class="${k === 2 ? 'primary' : ''}" data-dlg="k${k}">${k}배로 그리기${k === 2 ? ' (추천)' : ' (단지가 아주 많을 때)'}</button>`).join('')}<button data-dlg="x">취소</button></div>`, (act) => {
+      if (act === 'k2') bigOn(2); else if (act === 'k4') bigOn(4);
+      return true;
+    });
+  }
+  function bigOn(k) {
+    if (!map || big) return;
+    if (cur) closePop(true);
+    const box = root.querySelector('.sm2box'), m = $('sm2Map'), d = Math.round(Math.log2(k));
+    const w0 = m.clientWidth, h0 = m.clientHeight;                    // 지금 보던 지도 크기 × k = 같은 지역을 k배 큰 그림으로
+    big = { k, d, lv: map.getLevel(), c: map.getCenter(), fs: box.classList.contains('fs') };
+    box.style.setProperty('--bw', w0 * k + 'px'); box.style.setProperty('--bh', h0 * k + 'px');
+    box.classList.add('fs', 'big');
+    if (map._zc) map.removeControl(map._zc);
+    setTimeout(() => { map.relayout(); map.setLevel(big.lv - d); map.setCenter(big.c); box.scrollTop = 0; box.scrollLeft = 0; bigBar('그리는 중…'); }, 60);
+    bigBar('그리는 중…');
+  }
+  function bigOff() {
+    if (!big) return;
+    const box = root.querySelector('.sm2box'), b = big; big = null;
+    box.classList.remove('big'); if (!b.fs) box.classList.remove('fs');
+    box.style.removeProperty('--bw'); box.style.removeProperty('--bh');
+    $('sm2BigBar').hidden = true;
+    if (map._zc) map.addControl(map._zc, kakao.maps.ControlPosition.RIGHT);
+    setTimeout(() => { map.relayout(); map.setLevel(b.lv); map.setCenter(b.c); redraw(); }, 60);
+  }
+  function bigBar(msg) {
+    const bar = $('sm2BigBar'); if (!bar || !big) return;
+    const m = $('sm2Map');
+    bar.hidden = false;
+    bar.innerHTML = `<b>🖼 ${big.k}배로 그림</b><small>${m.clientWidth.toLocaleString()} × ${m.clientHeight.toLocaleString()}px · 스크롤로 둘러보기</small>
+      ${msg ? `<span>${esc(msg)}</span>` : lastClash ? `<span class="w">선이 라벨과 겹친 곳 ${lastClash}${big.k < 4 && big.lv - 2 >= 1 ? ' — 4배로 그리면 줄어요' : ''}</span>` : '<span class="ok">라벨 겹침 0 · 선 겹침 0</span>'}
+      <button class="primary" data-big="pdf">🖨 PDF로 저장</button>${big.k < 4 && big.lv - 2 >= 1 ? '<button data-big="k4">4배로</button>' : ''}<button data-big="x">끝내기 ✕</button>`;
+  }
+  /** 큰 지도를 복사해 인쇄 전용 판에 올려 인쇄 → "PDF로 저장" (지금 지도는 그대로) */
+  async function bigPrint() {
+    const m = $('sm2Map'); if (!m || !big) return;
+    const MW = m.offsetWidth, MH = m.offsetHeight, mr = m.getBoundingClientRect();
+    /* 라벨·점이 있는 곳만 잘라서 한 장에 (빈 바깥은 뺌 · 둘레 여백 60px) */
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    m.querySelectorAll('.sm2w:not(.ar)').forEach(w => {
+      const t = w.querySelector(':scope > .bx') ? (w.querySelector('.bdx') || w.querySelector('.bx')) : w.querySelector('.pt'); if (!t) return;
+      const r = t.getBoundingClientRect(); if (!r.width) return;
+      x0 = Math.min(x0, r.left - mr.left); y0 = Math.min(y0, r.top - mr.top); x1 = Math.max(x1, r.right - mr.left); y1 = Math.max(y1, r.bottom - mr.top);
+    });
+    if (!isFinite(x0)) { x0 = 0; y0 = 0; x1 = MW; y1 = MH; }
+    x0 = Math.max(0, Math.floor(x0 - 60)); y0 = Math.max(0, Math.floor(y0 - 60)); x1 = Math.min(MW, Math.ceil(x1 + 60)); y1 = Math.min(MH, Math.ceil(y1 + 60));
+    const W = x1 - x0, H = y1 - y0;
+    const host = document.createElement('div'); host.id = 'sm2PrintHost';
+    host.style.cssText = `position:relative;width:${W}px;height:${H}px;overflow:hidden;background:#e9edf2`;
+    const cl = m.cloneNode(true); cl.removeAttribute('id'); cl.id = 'sm2Map';                     // 라벨 모양 규칙(#sm2Map …)이 그대로 먹게 같은 이름
+    cl.style.cssText += `;width:${MW}px;height:${MH}px;position:absolute;left:${-x0}px;top:${-y0}px`;
+    const src = m.querySelectorAll('canvas'), dst = cl.querySelectorAll('canvas');           // 지도 그림이 canvas 면 내용도 옮겨 그림
+    src.forEach((c, i) => { try { const g = dst[i].getContext('2d'); dst[i].width = c.width; dst[i].height = c.height; g.drawImage(c, 0, 0); } catch (er) { /* 무시 */ } });
+    host.appendChild(cl);
+    const lg = $('sm2Lv'); if (lg && !lg.hidden) { const l2 = lg.cloneNode(true); l2.removeAttribute('id'); l2.style.cssText += ';position:absolute;left:10px;bottom:10px;z-index:9999;background:rgba(255,255,255,.95);color:#333;border:1px solid #d5dae1;border-radius:8px;padding:4px 8px;font-size:11.5px;line-height:1.7'; host.appendChild(l2); }
+    const css = document.createElement('style'); css.id = 'sm2PrintCss';
+    css.textContent = `@page{size:${W}px ${H}px;margin:0}
+@media print{html,body{margin:0!important;padding:0!important;background:#fff!important;width:${W}px!important;height:${H}px!important;overflow:hidden!important}
+body>*:not(#sm2PrintHost){display:none!important}
+#sm2PrintHost{display:block!important}
+#sm2PrintHost .sm2lv i{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 2px 0 6px;vertical-align:-1px}
+*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}
+@media screen{#sm2PrintHost{position:fixed!important;left:-100000px!important;top:0!important}}`;
+    document.head.appendChild(css); document.body.appendChild(host);
+    bigBar('지도 그림 준비 중…');
+    await Promise.all([...host.querySelectorAll('img')].map(im => (im.complete ? Promise.resolve() : new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 4000); })).then(() => (im.decode ? im.decode().catch(() => {}) : null))));
+    if (document.fonts && document.fonts.ready) await document.fonts.ready.catch(() => {});
+    const clean = () => { host.remove(); css.remove(); bigBar(); window.removeEventListener('afterprint', clean); };
+    window.addEventListener('afterprint', clean);
+    U.toast('인쇄 창에서 대상(프린터)을 "PDF로 저장"으로 고르고 저장을 누르세요.');
+    setTimeout(() => { window.print(); setTimeout(() => { if (document.getElementById('sm2PrintHost')) clean(); }, 1500); }, 100);
+  }
   const isNarrow = () => window.matchMedia && window.matchMedia('(max-width:700px)').matches;
   function foldTxt() {
     const b = $('sm2FoldBtn'); if (!b) return;
@@ -1323,90 +1411,22 @@ const SiseMap2 = (() => {
     }, 700);
   }
 
-  /* ═════════ ✨ 라벨 정렬 ═════════ */
+  /* ═════════ ✨ 라벨 정리 (2026-12-22: ①만 남김 — 예전 ②줄 세우기 ③격자 ④가격순은 선이 길게 엉켜서 뺌) ═════════ */
   function arrPop() {
-    const p = $('sm2ArrPop'), s = st.sh, r = (v, t) => `<label><input type="radio" name="sm2_aw" data-aw="${v}" ${s.autoWhen === v ? 'checked' : ''}> ${t}</label>`;
-    p.innerHTML = `<div class="sm2bar" style="margin:0"><b>✨ 라벨 정렬</b><span class="grow"></span><button class="mini" data-arrx="1">✕</button></div>
-      <div class="ab"><button data-arr="spread"><b>① 주변으로 펼치기</b><small>점 가까이 · 안 겹치게 넓게 찾아요</small></button>
-      <button data-arr="col"><b>② 가지런히 줄 세우기</b><small>양쪽 가장자리에 세로로 · 선으로 이어요</small></button>
-      <button data-arr="grid"><b>③ 격자 맞추기</b><small>가로·세로 줄을 반듯하게</small></button>
-      <div class="pr"><button data-arr="price"><b>④ 가격순 줄 세우기</b><small>②를 값 순서대로</small></button>
-        <select id="sm2ArrK">${[['s-', '매매 높은 순'], ['s+', '매매 낮은 순'], ['inv+', '투자금 적은 순'], ['inv-', '투자금 많은 순'], ['ratio-', '전세가율 높은 순']].map(([v, t]) => `<option value="${v}" ${s.arrK === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
-      <div class="row"><b>자동 정렬</b>${r('move', '지도를 움직일 때마다')}${r('btn', '버튼 누를 때만')}${r('off', '끄기')}</div>
-      <p class="hint" style="margin:4px 0 0">정렬한 배치는 ↺ 로 되돌려요. 🏷 표시 → ☐ 위치 기억하기를 켜면 저장돼요.</p>`;
+    const p = $('sm2ArrPop'), s = st.sh, r = (v, t, tip) => `<label title="${esc(tip)}"><input type="radio" name="sm2_aw" data-aw="${v}" ${s.autoWhen === v ? 'checked' : ''}> ${t}</label>`;
+    p.innerHTML = `<div class="sm2bar" style="margin:0"><b>✨ 라벨 정리</b><span class="grow"></span><button class="mini" data-arrx="1">✕</button></div>
+      <div class="ab"><button data-arr="spread"><b>✨ 지금 화면 라벨 다시 정리</b><small>끌어 옮긴 라벨도 모두 풀고, 겹치지 않게 점 가까이 다시 놓아요</small></button></div>
+      <div class="row"><b>자동 정리</b>${r('move', '지도를 움직일 때마다', '움직일 때마다 새로 놓아요')}${r('btn', '✨ 누를 때만', '정리한 배치를 그대로 두고, 새로 보이는 라벨만 빈자리에 놓아요')}</div>
+      <p class="hint" style="margin:4px 0 0">어느 쪽이든 라벨끼리는 절대 겹치지 않고, 라벨을 숨기지도 않아요. 끈 라벨은 두 번 누르면 원위치 · ↺ 모두 원위치.</p>`;
     p.hidden = false;
   }
-  /** 지금 화면 라벨들의 점 위치·크기 */
-  function liveItems() {
-    if (!map || !map.getProjection) return [];
-    const proj = map.getProjection(), mapEl = $('sm2Map'), W = mapEl.clientWidth, Hh = mapEl.clientHeight, sc = +st.sh.sc || 1, out = [];
-    for (const o of ovs.values()) {
-      if (o.mode === 'dot') continue;
-      const p = proj.containerPointFromCoords(KMap.LL(o.cx));
-      if (p.x < -W * 0.3 || p.y < -Hh * 0.3 || p.x > W * 1.3 || p.y > Hh * 1.3) continue;   // 화면 가장자리 바로 밖의 단지 라벨도 함께 정리
-      out.push({ o, p, w: o.bx.offsetWidth * sc, h: o.bx.offsetHeight * sc });
-    }
-    return out;
-  }
-  /** 라벨 왼쪽 위(tx, ty)에 놓으려면 점에서 얼마나 옮길지 */
-  const offFor = (it, tx, ty) => [tx + it.w / 2 - it.p.x, ty + it.h - (it.p.y - 9)];
-  function arrange(kind) {
+  function arrange() {
     $('sm2ArrPop').hidden = true;
     if (map.getLevel() >= LV_DOT) return U.toast('지도를 조금 더 확대해서 라벨이 보일 때 써 주세요.');
-    const items = liveItems(); if (!items.length) return U.toast('정렬할 라벨이 화면에 없어요.');
     memPos.clear(); arrIds.clear();
-    if (kind === 'spread' || kind === 'grid') {
-      const res = layout({ deep: true, ret: true });
-      res.forEach((d, id) => memPos.set(id, d));
-      if (kind === 'grid') {
-        const G = 12;
-        for (const it of items) { const d = memPos.get(it.o.cx.id) || [0, 0]; const tx = Math.round((it.p.x - it.w / 2 + d[0]) / G) * G, ty = Math.round((it.p.y - 9 - it.h + d[1]) / G) * G; memPos.set(it.o.cx.id, offFor(it, tx, ty)); }
-      }
-    } else {
-      const mapEl = $('sm2Map'), W = mapEl.clientWidth, Hh = mapEl.clientHeight, zs = zones(W, Hh), gap = 4;
-      const left = items.filter(it => it.p.x < W / 2), right = items.filter(it => it.p.x >= W / 2);
-      const k = st.sh.arrK || 's-', key = k.replace(/[+-]$/, ''), dir = k.endsWith('-') ? -1 : 1;
-      const val = (it) => { const rows = shownRows(it.o.cx), rp = repOf(rows); if (!rp) return null; const q = rp.q; return key === 'inv' ? (invOf(q) || {}).v ?? null : key === 'ratio' ? (q.s && q.r != null ? q.r / q.s : null) : q.s; };
-      const sortF = kind === 'price' ? (a, b) => { const x = val(a), y = val(b); if (x == null && y == null) return a.p.y - b.p.y; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); } : (a, b) => a.p.y - b.p.y;
-      const lg = zs.find(z => z.x0 < 60 && z.y1 > Hh - 20), botL = lg ? lg.y0 - 6 : Hh - 10, top0 = 8;      // 왼쪽 줄은 버튼 오른쪽에서 시작 · 범례 위에서 끝
-      const cols = [];                                                   // 칸: { L, x, list }
-      const place = (list, side) => {
-        if (kind === 'col') {                                             // 가장자리에 가까운 단지부터 바깥 칸에 · 칸 안은 위→아래 (선이 덜 엇갈림)
-          list.sort((a, b) => side === 'L' ? a.p.x - b.p.x : b.p.x - a.p.x);
-          const lim = (side === 'L' ? botL - top0 : Hh - 18), out = []; let buf = [], hs = 0;
-          for (const it of list) { if (hs + it.h > lim && buf.length) { out.push(...buf.sort((a, b) => a.p.y - b.p.y)); buf = []; hs = 0; } buf.push(it); hs += it.h + gap; }
-          out.push(...buf.sort((a, b) => a.p.y - b.p.y)); list.length = 0; list.push(...out);
-        } else list.sort(sortF);
-        let y = side === 'L' ? top0 : 8, colX = side === 'L' ? 60 : W - 50, colW = 0, c = { L: side === 'L', x: colX, list: [] }; cols.push(c);
-        for (const it of list) {
-          if (y + it.h > (side === 'L' ? botL : Hh - 10)) { y = side === 'L' ? top0 : 8; colX += side === 'L' ? colW + 8 : -(colW + 8); colW = 0; c = { L: side === 'L', x: colX, list: [] }; cols.push(c); }
-          colW = Math.max(colW, it.w); c.list.push(it); y += it.h + gap;
-        }
-      };
-      place(left, 'L'); place(right, 'R');
-      const pos = new Map();
-      const stack = (c) => { let y = c.L ? top0 : 8; for (const it of c.list) { const tx = c.L ? c.x : c.x - it.w; pos.set(it, { x0: tx, x1: tx + it.w, y0: y, y1: y + it.h }); y += it.h + gap; } };
-      cols.forEach(stack);
-      if (kind === 'col') {                                               // 같은 칸 안에서 순서를 바꿔 선 교차를 풂 (가격순은 순서를 지킴)
-        const dpo = (it) => ({ x: it.p.x, y: it.p.y - 9 }), segs = () => items.map(it => segOf(dpo(it), pos.get(it)));
-        const cross = () => { const s = segs(); let n = 0; for (let i = 0; i < s.length; i++) if (s[i]) for (let j = i + 1; j < s.length; j++) if (s[j] && segX(s[i], s[j])) n++; return n; };
-        let now = cross();
-        for (let it = 0; it < 120 && now > 0; it++) {
-          let better = false;
-          for (const c of cols) for (let i = 0; i < c.list.length && !better; i++) for (let j = i + 1; j < c.list.length && !better; j++) {
-            const a = c.list[i], b = c.list[j], sa = segOf(dpo(a), pos.get(a)), sb = segOf(dpo(b), pos.get(b));
-            if (!sa || !sb || !segX(sa, sb)) continue;
-            c.list[i] = b; c.list[j] = a; stack(c);
-            const n = cross(); if (n < now) { now = n; better = true; } else { c.list[i] = a; c.list[j] = b; stack(c); }
-          }
-          if (!better) break;
-        }
-      }
-      for (const it of items) { const r = pos.get(it); if (r) memPos.set(it.o.cx.id, offFor(it, r.x0, r.y0)); }
-    }
-    memPos.forEach((v, k) => arrIds.add(k));
+    if (st.sh.autoWhen === 'btn') { const res = layout({ deep: true, ret: true }); res.forEach((d, id) => { memPos.set(id, d); arrIds.add(id); }); }
     savePos(); layout();
-    U.toast({ spread: '라벨을 주변으로 펼쳤어요.', col: '라벨을 양쪽에 줄 세웠어요.', grid: '라벨을 격자에 맞췄어요.', price: '라벨을 가격순으로 줄 세웠어요.' }[kind] + ' (↺ = 되돌리기)');
+    U.toast(`라벨을 다시 정리했어요.${lastClash ? ` (자리가 모자라 선이 라벨과 겹친 곳 ${lastClash} — 확대하면 사라져요)` : ''}`);
   }
 
   /* ═════════ 직접 추가한 단지 · 숨긴 단지 (기기 간 동기화) ═════════ */
@@ -1778,8 +1798,8 @@ const SiseMap2 = (() => {
   /* ═════════ 연결 ═════════ */
   function wireExtra() {
     $('sm2Arr').onclick = () => { const p = $('sm2ArrPop'); if (!p.hidden) { p.hidden = true; return; } arrPop(); };
-    $('sm2ArrPop').onclick = (e) => { if (e.target.closest('[data-arrx]')) { $('sm2ArrPop').hidden = true; return; } const b = e.target.closest('[data-arr]'); if (b) arrange(b.dataset.arr); };
-    $('sm2ArrPop').onchange = (e) => { if (e.target.dataset.aw) { st.sh.autoWhen = e.target.value; save(); layout(); } if (e.target.id === 'sm2ArrK') { st.sh.arrK = e.target.value; save(); } };
+    $('sm2ArrPop').onclick = (e) => { if (e.target.closest('[data-arrx]')) { $('sm2ArrPop').hidden = true; return; } const b = e.target.closest('[data-arr]'); if (b) arrange(); };
+    $('sm2ArrPop').onchange = (e) => { if (e.target.dataset.aw) { st.sh.autoWhen = e.target.value; if (e.target.value === 'move') { arrIds.forEach(id => memPos.delete(id)); arrIds.clear(); savePos(); } save(); layout(); } };
     $('sm2OpBtn').onclick = () => onepanFill().catch(er => { console.error(er); U.toast('한판정리 호가를 넣지 못했어요: ' + (er.message || er)); });
     $('sm2AddBtn').onclick = startAdd;
     $('sm2HidBtn').onclick = hidList;
@@ -1877,6 +1897,8 @@ const SiseMap2 = (() => {
     $('sm2Fs').onclick = () => setFs(!root.querySelector('.sm2box').classList.contains('fs'));
     $('sm2Cap').onclick = () => setCap(true);
     $('sm2CapX').onclick = () => setCap(false);
+    $('sm2Big').onclick = bigAsk;
+    $('sm2BigBar').onclick = (e) => { const b = e.target.closest('[data-big]'); if (!b) return; const a = b.dataset.big; if (a === 'pdf') bigPrint(); else if (a === 'x') bigOff(); else if (a === 'k4') { const lv = big.lv, c = big.c; bigOff(); setTimeout(() => { map.setLevel(lv); map.setCenter(c); setTimeout(() => bigOn(4), 120); }, 120); } };
     $('sm2Rst').onclick = resetPos;
     $('sm2FoldBtn').onclick = () => setFold(!$('sm2Filt').classList.contains('fold'), true);
     let rzT = null; window.addEventListener('resize', () => { if (root.hidden) return; clearTimeout(rzT); rzT = setTimeout(() => { if (map) { map.relayout(); queueLayout(); } }, 200); });
@@ -1903,6 +1925,7 @@ const SiseMap2 = (() => {
       if (e.key !== 'Escape' || root.hidden) return;
       const box = root.querySelector('.sm2box');
       if (addMode) startAdd();
+      else if (big && $('sm2Dlg').hidden) bigOff();
       else if (!$('sm2Dlg').hidden) dlgClose();
       else if (!$('sm2ArrPop').hidden) $('sm2ArrPop').hidden = true;
       else if (!$('sm2FDrop').hidden) $('sm2FDrop').hidden = true;
