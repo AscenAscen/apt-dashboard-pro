@@ -311,6 +311,7 @@
 
   M.Loc = {
     attach, detach, press, start, openSettings, mode: () => mode, paint: paintButtons,
+    unfollow: () => { if (mode === 'follow') { mode = 'show'; paintButtons(); } },   // 검색으로 다른 단지에 갈 때 (따라가기만 멈춤)
     last: () => (last ? { lat: last.lat, lng: last.lng, acc: last.acc, t: last.t } : null),
     reload: () => { load(); restyle(); },                                     // 구글 동기화로 설정이 바뀌었을 때 (autosync.js 가 부름)
     shapeSvg,

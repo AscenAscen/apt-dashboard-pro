@@ -8,7 +8,7 @@
            조사 이름·메모·완료 표시는 PC 에서 적은 것을 보여 줌 · 단지를 누르면 단지 상세
    · 알림: 텔레그램 실거래 알림 상태와 최근 보낸 알림 (Google 로그인 · 보기 전용, 단지 등록은 PC)
    설정
-   · 화면 밝기 (어둡게 · 밝게 · 기기 설정 따라) · 색 (그린 · 블루) · 하단 메뉴 (가운데 3칸 고르기) · 홈 카드
+   · 화면 밝기 (어둡게 · 밝게 · 기기 설정 따라) · 색 (그린 · 블루) · 글씨 크기 (보통 · 크게 — 2026.12.21) · 하단 메뉴 (가운데 3칸 고르기) · 홈 카드
    · 찾아보기에는 하단 메뉴에 없는 메뉴만 나옵니다 (예: 기록을 하단에서 빼면 여기에 '기록'이 생김)
    · 동기화 · 백업 · PC 화면
    저장: apt.m.ui (밝기·색·하단 메뉴) · apt.m.sup (공급에서 고른 지역) — 이 기기
@@ -242,6 +242,8 @@
             <div class="seg mo-seg">${[['dark', '어둡게'], ['light', '밝게'], ['auto', '자동']].map(([k, n]) => `<button data-thm="${k}" class="${th === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
           <div class="mo-it" style="cursor:default"><span class="mo-ic">${I.gear}</span><span class="m-grow">색</span>
             <div class="seg mo-seg">${[['green', '그린'], ['blue', '블루']].map(([k, n]) => `<button data-acc="${k}" class="${a === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+          <div class="mo-it" style="cursor:default"><span class="mo-ic">${I.gear}</span><span class="m-grow">글씨 크기</span>
+            <div class="seg mo-seg">${[['m', '보통'], ['l', '크게']].map(([k, n]) => `<button data-fnt="${k}" class="${(u.font || 'm') === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
           ${item('nav', I.menu, '하단 메뉴', '가운데 3칸 고르기')}
           ${item('home', I.home, '홈 카드', '켜고 끄기 · 순서')}
           ${item('loc', I.pin, '내 위치 표시', '모양·색 · 화면 켜 두기 · 절전')}
@@ -256,6 +258,7 @@
       el.addEventListener('click', (e) => {
         const t = e.target;
         const th2 = t.closest("[data-thm]"); if (th2) { M.setUi({ theme: th2.dataset.thm }); M.applyAccent(); return M.show('more', true); }
+        const fn = t.closest('[data-fnt]'); if (fn) { M.setUi({ font: fn.dataset.fnt }); M.applyAccent(); return M.show('more', true); }   // 글씨 크기 (이 기기에만)
         const ac = t.closest('[data-acc]'); if (ac) { M.setUi({ accent: ac.dataset.acc }); M.applyAccent(ac.dataset.acc); return M.show('more', true); }
         if (t.closest('[data-topc]')) { if (confirm('PC 화면으로 바꿀까요?\n다시 휴대폰 화면을 쓰려면 주소를 …/m.html 로 열면 돼요.')) M.toPc('', true); return; }
         const b = t.closest('[data-act]'); if (!b) return;

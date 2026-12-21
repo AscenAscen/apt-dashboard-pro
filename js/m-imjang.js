@@ -315,20 +315,21 @@
       if (my !== tok || !body.isConnected) return;
       const r = R(), dLat = r / 111000, dLng = r / (111000 * Math.cos(c.lat * Math.PI / 180));
       const mine = api.mineMap ? api.mineMap() : new Map();
-      rows = Finder.all().filter(x => x.nlat && Math.abs(+x.nlat - c.lat) <= dLat && Math.abs(+x.nlng - c.lng) <= dLng)
+      let cand = Finder.all().filter(x => x.nlat && Math.abs(+x.nlat - c.lat) <= dLat && Math.abs(+x.nlng - c.lng) <= dLng)
         .map(x => ({ x, km: KMap.km(c, { lat: +x.nlat, lng: +x.nlng }), my: mine.get(`${x.code}|${x.key}`) || null }))
-        .filter(v => v.km * 1000 <= r && (v.my || !api.filterOk || api.filterOk(v.x)))
-        .sort((a, b) => a.km - b.km).slice(0, 40);
-      paint();
-      const y = new Date().getFullYear();
-      for (const v of rows) {                                                // 최근 매매 실거래 (같은 지역 자료는 한 번만 받음)
-        if (my !== tok || !body.isConnected) return;
-        if (v.x.nvOnly) v.last = null;                                         // 네이버 목록에만 있는 단지(실거래 없음)
-        else try { const tr = await Data.complexTrades(v.x.code, v.x.key, null, y - 3, y); const sl = tr.sale.filter(t => !t.direct); v.last = (v.my && v.my.g ? sl.filter(t => t.g === v.my.g).slice(-1)[0] : null) || sl.slice(-1)[0] || null; } catch (e) { v.last = null; }   // 내 호가가 있으면 그 평형의 최근 매매
-        v.done = 1;
-        const el = body.querySelector(`[data-nbl="${rows.indexOf(v)}"]`); if (el) el.innerHTML = lastHtml(v);
+        .filter(v => v.km * 1000 <= r && (v.my || !api.filterOk || api.filterOk(v.x)));
+      // 2026.12.21 3차: 실거래를 단지마다 하나씩이 아니라 지역별로 한 번에 (지도 라벨 가격과 같은 자료 · 한 번 받은 지역은 다시 안 받음)
+      box().innerHTML = '<p class="m-empty">주변 단지 실거래를 불러오는 중…</p>';
+      await Promise.all([...new Set(cand.map(v => v.x.code))].map(cd => M.regionPrices(cd).catch(() => null)));
+      if (my !== tok || !body.isConnected) return;
+      const rg = api.priceRange ? api.priceRange() : null;
+      for (const v of cand) {
+        const pr = M.priceNow(v.x.code, v.x.key), gm = v.my && v.my.g && pr && pr.gs[v.my.g] && pr.gs[v.my.g].sale;   // 내 호가가 있으면 그 평형의 최근 매매
+        v.last = gm || (pr && pr.sale) || null; v.done = 1;
       }
-      if (my === tok && SORT() === 'price') paint();
+      if (rg) cand = cand.filter(v => v.my || (v.last && v.last.price >= rg[0] && v.last.price <= rg[1]));   // 지도 필터의 매매가 범위
+      rows = cand.sort((a, b) => a.km - b.km).slice(0, 40);
+      paint();
     }
     const lastHtml = (v) => (!v.done ? '<span class="m-sub">…</span>' : v.last ? `<b>${M.won(v.last.price)}</b><small class="m-sub"> ${v.last.g}㎡ · ${U.date(v.last.d).slice(0, 5)}</small>` : '<span class="m-sub">최근 3년 매매 없음</span>');
     function paint() {
@@ -346,7 +347,7 @@
       const t = e.target; let b;
       if ((b = t.closest('[data-nr]'))) { o.nr = +b.dataset.nr; saveO(); return build(); }
       if ((b = t.closest('[data-ns]'))) { o.ns = b.dataset.ns; saveO(); return paint(); }
-      if ((b = t.closest('[data-nb]'))) { const v = rows[+b.dataset.nb]; if (!v) return; try { map.panTo(new kakao.maps.LatLng(+v.x.nlat, +v.x.nlng)); } catch (err) { /* 무시 */ } api.openCx(v.x); }
+      if ((b = t.closest('[data-nb]'))) { const v = rows[+b.dataset.nb]; if (!v) return; try { map.panTo(new kakao.maps.LatLng(+v.x.nlat, +v.x.nlng)); } catch (err) { /* 무시 */ } M.openComplex(Object.assign({}, v.x, { g: v.last ? v.last.g : (v.my && v.my.g) || null })); }
     });
     build();
   }

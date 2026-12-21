@@ -7,7 +7,8 @@
      - 내 호가: 시세트래킹·한판정리에 적은 가장 최근 매매 호가를 라벨 아래 금색으로
      - 겹치는 라벨은 작은 점으로 (트래킹 단지 · 세대수 큰 단지가 먼저)
    · 오른쪽 도구: 내 위치(실시간 · js/m-locate.js) · 필터(세대수·연식·종류) · 임장 모드(M3-2)
-   · 라벨을 누르면 단지 상세 창 (실거래 그래프·전고점·내 호가 입력)
+   · 라벨을 누르면 아래 요약 카드(2026.12.21 3차) → 위로 올리면 단지 상세 창 (실거래 그래프·전고점·내 호가 입력)
+   · [가격] 칩: 확대했을 때 라벨에 최근 매매·전세 실거래 + 전고점 대비 % · 필터에 매매가(1억 단위) 범위
    저장: apt.m.map (지도 위치·겹·필터 — 이 기기)
    ───────────────────────────────────────────────────────── */
 (() => {
@@ -15,20 +16,22 @@
   const $ = (s, r = document) => r.querySelector(s);
   const toast = (t) => U.toast(t);
   const SK = 'apt.m.map';
-  const DEF = { view: null, ly: { cx: 1, my: 1, trk: 1, sup: 0, sch: 0, mart: 0 }, f: { hh: 300, age: 0, kinds: ['A01', 'A04', 'B01'] } };
-  const LAYERS = [['cx', '단지'], ['my', '내 호가'], ['trk', '트래킹'], ['sup', '공급'], ['sch', '학교'], ['mart', '마트']];
+  const DEF = { view: null, ly: { cx: 1, pr: 1, my: 1, trk: 1, sup: 0, sch: 0, mart: 0 }, f: { hh: 300, age: 0, kinds: ['A01', 'A04', 'B01'], pmin: 0, pmax: 0 } };
+  const LAYERS = [['cx', '단지'], ['pr', '가격'], ['my', '내 호가'], ['trk', '트래킹'], ['sup', '공급'], ['sch', '학교'], ['mart', '마트']];
   const KIND = { A04: '재건축', B01: '분양권' };
   const NOW_Y = new Date().getFullYear(), NOW_YM = NOW_Y * 100 + new Date().getMonth() + 1;
-  const CX_LV = 6, POI_LV = 4, SUP_LV = 8, MAX_LABELS = 260;
+  const CX_LV = 6, POI_LV = 4, SUP_LV = 8, MAX_LABELS = 260, PR_LV = 4;   // PR_LV: 이만큼 확대했을 때만 라벨에 가격 (2026.12.21)
   let st = null, root = null, map = null, geocoder = null, places = null, idleT = null, seq = 0;
   const ovs = new Map();          // id → { ov, el, x }
   const geoPos = new Map();       // 네이버 좌표 없는 트래킹 단지의 위치 (이번 접속 동안만)
   const lyOvs = { sup: new Map(), sch: new Map(), mart: new Map() };
-  let supItems = null; const supPos = new Map();
+  let supItems = null; const supPos = new Map(); const prDone = new Set();   // 가격을 받아 둔 지역
 
   const load = () => { const v = Store.get(SK, null) || {}; st = { view: v.view || null, ly: Object.assign({}, DEF.ly, v.ly || {}), f: Object.assign({}, DEF.f, v.f || {}) }; };
   const save = () => Store.set(SK, st);
   const eok = (v) => (v == null ? '' : `${+(v / 10000).toFixed(2)}억`);
+  const eokS = (v) => (v == null ? '' : `${+(v / 10000).toFixed(1)}억`);              // 라벨용 짧게 (9.2억)
+  const pRange = () => (st.f.pmin || st.f.pmax ? [(st.f.pmin || 0) * 10000, st.f.pmax ? st.f.pmax * 10000 : Infinity] : null);   // 가격대 필터 (만원)
 
   /* ── 내 기록 (트래킹 · 한판정리) → 단지별 가장 최근 매매 호가 ── */
   let mine = new Map(), trkSet = new Set();
@@ -59,11 +62,13 @@
     geocoder = new kakao.maps.services.Geocoder();
     places = new kakao.maps.services.Places(map);
     kakao.maps.event.addListener(map, 'idle', onIdle);
+    kakao.maps.event.addListener(map, 'click', () => { if (M.closePeek) M.closePeek(); });   // 지도 빈 곳을 누르면 요약 카드 닫기
     kakao.maps.event.addListener(map, 'zoom_changed', () => { if (root) root.dataset.lv = map.getLevel(); });
     root.dataset.lv = map.getLevel();
     onIdle();
     if (M.Loc) M.Loc.attach(map);                           // 내 위치 실시간 표시 (js/m-locate.js)
-    if (M.imjMapReady) M.imjMapReady();                     // 임장 모드가 켜져 있던 채로 왔으면 다시 켬
+    if (M.imjMapReady) M.imjMapReady();
+    if (M.pendingFocus) { const f = M.pendingFocus; M.pendingFocus = null; setTimeout(() => focus(f), 50); }   // 검색에서 [지도]로 왔을 때                     // 임장 모드가 켜져 있던 채로 왔으면 다시 켬
   }
   function onIdle() {
     if (!map) return;
@@ -85,7 +90,9 @@
   function labelHtml(x, id) {
     const my = st.ly.my ? mine.get(id) : null, trk = st.ly.trk && trkSet.has(id);
     const yy = x.yr ? `'${String(x.yr).slice(2)}` : '', hh = x.hh ? (+x.hh).toLocaleString() : '';
-    return `<div class="mk${trk ? ' trk' : ''}${my ? ' my' : ''}"><b>${trk ? '★ ' : ''}${esc(x.nvName || x.name)}</b><span>${[yy, hh].filter(Boolean).join(' · ')}${KIND[x.kind] ? ` · ${KIND[x.kind]}` : ''}</span>${my ? `<i>${eok(my.s)}<small> ${my.ym % 100}월</small></i>` : ''}</div>`;
+    const pr = st.ly.pr && map && map.getLevel() <= PR_LV ? M.priceNow(x.code, x.key) : null;
+    const pl = pr && (pr.sale || pr.rent) ? `<em class="mk-p">${pr.sale ? `<b class="s">매 ${eokS(pr.sale.price)}</b>` : ''}${pr.rent ? `<b class="r">전 ${eokS(pr.rent.price)}</b>` : ''}</em>${pr.drop != null && pr.sale ? `<em class="mk-d ${pr.drop >= 0.05 ? 'up' : pr.drop <= -0.05 ? 'dn' : ''}">전고 ${pr.drop > 0 ? '+' : ''}${pr.drop.toFixed(0)}%</em>` : ''}` : '';
+    return `<div class="mk${trk ? ' trk' : ''}${my ? ' my' : ''}${pl ? ' hasp' : ''}"><b>${trk ? '★ ' : ''}${esc(x.nvName || x.name)}</b><span>${[yy, hh].filter(Boolean).join(' · ')}${KIND[x.kind] ? ` · ${KIND[x.kind]}` : ''}</span>${pl}${my ? `<i>${eok(my.s)}<small> ${my.ym % 100}월 호가</small></i>` : ''}</div>`;
   }
   async function drawCx() {
     const my = ++seq, lv = map.getLevel(), b = bounds();
@@ -114,6 +121,18 @@
         if (p && inB(b, p.lat, p.lng, pad)) want.set(id, { x: { code: it.code, key: it.key, name: it.name, sido: it.sido, sgg: it.sgg, dong: it.dong, jibun: it.jibun, yr: +it.buildYear || null, hh: +it.households || null }, lat: p.lat, lng: p.lng });
       }
     }
+    // 가격대 필터 (최근 매매 실거래 · 트래킹·내 호가 단지는 늘 보임) — 이 화면의 지역 실거래를 한 번에 받아 거름
+    const rg = pRange();
+    if (rg && want.size) {
+      const codes = [...new Set([...want.values()].map(w => w.x.code))];
+      try { await Promise.all(codes.map(c => M.regionPrices(c))); } catch (e) { /* 무시 */ }
+      if (my !== seq) return;
+      for (const [id, w] of want) {
+        if ((st.ly.trk && trkSet.has(id)) || (st.ly.my && mine.has(id))) continue;
+        const pr = M.priceNow(w.x.code, w.x.key), v = pr && pr.sale ? pr.sale.price : null;
+        if (v == null || v < rg[0] || v > rg[1]) want.delete(id);
+      }
+    }
     // 너무 많으면 세대수 큰 순으로 자름 (특별 단지는 늘 포함)
     let ids = [...want.keys()];
     if (ids.length > MAX_LABELS) ids = ids.sort((a, b2) => prio(want.get(b2).x, b2) - prio(want.get(a).x, a)).slice(0, MAX_LABELS);
@@ -128,6 +147,14 @@
         ov.setMap(map); o = { ov, el, x: w.x }; ovs.set(id, o);
       }
       o.el.innerHTML = labelHtml(w.x, id);
+    }
+    if (st.ly.pr && lv <= PR_LV && ids.length) {                       // 라벨 가격: 이 화면의 지역 실거래를 한 번에 받아 라벨을 다시 그림
+      const codes = [...new Set(ids.map(id => ovs.get(id) && ovs.get(id).x.code).filter(Boolean))].filter(c => !prDone.has(c));
+      if (codes.length) Promise.all(codes.map(c => M.regionPrices(c).then(() => prDone.add(c)).catch(() => {}))).then(() => {
+        if (my !== seq || !map) return;
+        for (const [id, o] of ovs) o.el.innerHTML = labelHtml(o.x, id);
+        declutter();
+      });
     }
     hint(!st.ly.cx ? '' : lv > CX_LV ? (ids.length ? '확대하면 모든 단지 라벨이 보여요' : '지도를 확대하면 단지가 보여요') : !ids.length ? '이 근처는 네이버 단지 목록이 없거나 필터에 맞는 단지가 없어요' : '');
     declutter();
@@ -146,7 +173,9 @@
       o.ov.setZIndex(hit ? 1 : trkSet.has(id) ? 6 : mine.has(id) ? 5 : 3);
     }
   }
+  /** 라벨 누르기 → 아래 요약 카드 (2026.12.21 3차 · 위로 올리면 전체 창) */
   function openCx(x) {
+    if (M.peekComplex) return M.peekComplex({ code: x.code, key: x.key, name: x.name, nvName: x.nvName, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, yr: x.yr, hh: x.hh, nv: x.nv, kind: x.kind, nlat: x.nlat, nlng: x.nlng, g: (mine.get(`${x.code}|${x.key}`) || {}).g });
     M.openComplex({ code: x.code, key: x.key, name: x.name, nvName: x.nvName, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, yr: x.yr, hh: x.hh, nv: x.nv, kind: x.kind, g: (mine.get(`${x.code}|${x.key}`) || {}).g });
   }
 
@@ -202,24 +231,18 @@
     if (M.Loc) return M.Loc.press();
     toast('내 위치 파일(js/m-locate.js)이 없어요. 파일이 모두 올라갔는지 확인해 주세요.');
   }
-  function openFind() {
-    const body = M.sheet(`<div class="sr-bar"><button class="m-icon" data-x aria-label="닫기">${I.back}</button><input class="m-input" id="mfQ" type="search" placeholder="지도에서 찾을 단지 이름" autocomplete="off"></div><div id="mfR" style="padding:0 4px"></div>`, { full: true });
-    const q = $('#mfQ', body), res = $('#mfR', body); let hits = [], t = null;
-    q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
-      const s = q.value.trim(); if (s.length < 2) { res.innerHTML = ''; return; }
-      try { await Finder.load(); } catch (e) { return; }
-      hits = Finder.find(s, 30);
-      res.innerHTML = hits.map((x, i) => `<button class="sr-item" data-i="${i}"><b>${esc(x.nvName || x.name)}</b><div class="m-sub">${esc([x.sido, x.sgg, x.dong].join(' '))}${x.nlat ? '' : ' · 지도 위치 없음'}</div></button>`).join('') || '<p class="m-empty">찾는 단지가 없어요.</p>';
-    }, 180); });
-    res.addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-i]'); if (!b) return; const x = hits[+b.dataset.i];
-      let p = x.nlat ? { lat: +x.nlat, lng: +x.nlng } : await KMap.geocode(x).catch(() => null);
-      M.close();
-      if (!p) return toast('이 단지의 위치를 찾지 못했어요.');
-      map.setLevel(3); map.setCenter(new kakao.maps.LatLng(p.lat, p.lng));
-      setTimeout(() => openCx(x), 400);
-    });
-    setTimeout(() => q.focus(), 60);
+  /** 검색 (2026.12.21 3차: 하단 검색과 같은 창 — js/m-shell.js 의 M.openSearch) */
+  function openFind() { M.openSearch(); }
+  /** 단지로 이동 + 요약 카드 (검색의 [지도]) */
+  async function focus(x) {
+    if (!map) return;
+    let p = x.nlat ? { lat: +x.nlat, lng: +x.nlng } : null;
+    if (!p) { try { await Finder.load(); const f = Finder.all().find(v => v.code === x.code && v.key === x.key); if (f && f.nlat) p = { lat: +f.nlat, lng: +f.nlng }; } catch (e) { /* 무시 */ } }
+    if (!p) p = await KMap.geocode(x).catch(() => null);
+    if (!p) return toast('이 단지의 위치를 찾지 못했어요.');
+    if (M.Loc && M.Loc.unfollow) M.Loc.unfollow();                   // 내 위치 따라가기 중이면 멈춤 (안 그러면 다시 내 위치로 돌아감)
+    map.setLevel(Math.min(map.getLevel(), 3)); map.setCenter(new kakao.maps.LatLng(p.lat, p.lng));
+    setTimeout(() => openCx(Object.assign({}, x, { nlat: p.lat, nlng: p.lng })), 300);
   }
   function openFilter() {
     const body = M.sheet('<div id="mfF"></div>');
@@ -228,24 +251,36 @@
       $('#mfF', body).innerHTML = `<div class="cx-head"><div class="cx-name">지도 필터</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
         <p class="m-label" style="margin-top:12px">세대수</p><div class="m-chips">${[0, 200, 300, 500, 1000].map(v => `<button class="m-chip${f.hh === v ? ' on' : ''}" data-hh="${v}">${v ? v + '세대+' : '전체'}</button>`).join('')}</div>
         <p class="m-label" style="margin-top:12px">연식</p><div class="m-chips">${[[0, '전체'], [5, '5년 이내'], [10, '10년 이내'], [20, '20년 이내'], [30, '30년 이내']].map(([v, t]) => `<button class="m-chip${f.age === v ? ' on' : ''}" data-age="${v}">${t}</button>`).join('')}</div>
+        <p class="m-label" style="margin-top:12px">매매가 <span class="m-sub">최근 매매 실거래 · 1억 단위</span></p>
+        <div class="m-row"><select class="m-input" data-pmin aria-label="최저">${PSTEPS.map(v => `<option value="${v}"${(f.pmin || 0) === v ? ' selected' : ''}>${v ? v + '억부터' : '처음부터'}</option>`).join('')}</select><span class="m-sub">~</span>
+          <select class="m-input" data-pmax aria-label="최고">${PSTEPS.map(v => `<option value="${v}"${(f.pmax || 0) === v ? ' selected' : ''}>${v ? v + '억까지' : '끝까지'}</option>`).join('')}</select></div>
+        ${f.pmin || f.pmax ? '<p class="m-note" style="margin:4px 0 0">켜 두면 실거래가 없는 단지(분양권·신축)는 숨겨져요. <button class="m-chip" data-pclear style="min-height:28px">가격대 끄기</button></p>' : ''}
         <p class="m-label" style="margin-top:12px">종류</p><div class="m-chips">${[['A01', '아파트'], ['A04', '재건축'], ['B01', '분양권']].map(([k, t]) => `<button class="m-chip${f.kinds.includes(k) ? ' on' : ''}" data-kind="${k}">${t}</button>`).join('')}</div>
         <p class="m-note" style="margin-top:12px">트래킹 단지와 내 호가가 있는 단지는 필터와 상관없이 늘 보여요.</p>`;
     };
     drawF();
+    body.addEventListener('change', (e) => {
+      const a = e.target.closest('[data-pmin],[data-pmax]'); if (!a) return;
+      st.f[a.dataset.pmin != null ? 'pmin' : 'pmax'] = +a.value;
+      if (st.f.pmin && st.f.pmax && st.f.pmax < st.f.pmin) [st.f.pmin, st.f.pmax] = [st.f.pmax, st.f.pmin];
+      save(); drawF(); drawCx(); paintTop();
+    });
     body.addEventListener('click', (e) => {
       const t = e.target; let b;
       if ((b = t.closest('[data-hh]'))) st.f.hh = +b.dataset.hh;
       else if ((b = t.closest('[data-age]'))) st.f.age = +b.dataset.age;
       else if ((b = t.closest('[data-kind]'))) { const k = b.dataset.kind, s = new Set(st.f.kinds); if (s.has(k)) s.delete(k); else s.add(k); st.f.kinds = [...s]; }
+      else if (t.closest('[data-pclear]')) { st.f.pmin = 0; st.f.pmax = 0; }
       else return;
       save(); drawF(); drawCx(); paintTop();
     });
   }
+  const PSTEPS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20, 25, 30, 40, 50];
   function hint(t) { const h = $('#mMapHint'); if (!h) return; h.textContent = t || ''; h.hidden = !t; }
   function paintTop() {
     const c = $('#mMapLy'); if (!c) return;
     c.innerHTML = LAYERS.map(([k, n]) => `<button class="m-chip${st.ly[k] ? ' on' : ''}" data-ly="${k}">${n}</button>`).join('');
-    const f = st.f, n = (f.hh ? 1 : 0) + (f.age ? 1 : 0) + (f.kinds.length < 3 ? 1 : 0), fb = $('#mMapFilt');
+    const f = st.f, n = (f.hh ? 1 : 0) + (f.age ? 1 : 0) + (f.kinds.length < 3 ? 1 : 0) + (f.pmin || f.pmax ? 1 : 0), fb = $('#mMapFilt');
     if (fb) { fb.classList.toggle('on', !!n); fb.dataset.n = n || ''; }
   }
 
@@ -263,7 +298,7 @@
       el.addEventListener('click', (e) => {
         const t = e.target; let b;
         if (t.closest('[data-find]')) return openFind();
-        if ((b = t.closest('[data-ly]'))) { const k = b.dataset.ly; st.ly[k] = st.ly[k] ? 0 : 1; save(); paintTop(); if (map) { drawCx(); drawLayers(); if ((k === 'sch' || k === 'mart') && st.ly[k] && map.getLevel() > POI_LV) toast('학교·마트는 더 확대하면 보여요'); } return; }
+        if ((b = t.closest('[data-ly]'))) { const k = b.dataset.ly; st.ly[k] = st.ly[k] ? 0 : 1; save(); paintTop(); if (map) { drawCx(); drawLayers(); if ((k === 'sch' || k === 'mart') && st.ly[k] && map.getLevel() > POI_LV) toast('학교·마트는 더 확대하면 보여요'); if (k === 'pr' && st.ly.pr && map.getLevel() > PR_LV) toast('가격은 지도를 조금 더 확대하면 라벨에 보여요'); } return; }
         if (t.closest('[data-me]')) return map ? myLocation() : null;
         if (t.closest('[data-filt]')) return openFilter();
         if (t.closest('[data-imjang]')) return map && M.openImjang ? M.openImjang() : toast('지도를 불러온 뒤에 눌러 주세요.');
@@ -279,11 +314,12 @@
       for (const o of ovs.values()) o.ov.setMap(null); ovs.clear();
       Object.keys(lyOvs).forEach(k => lyClear(k));
       if (M.Loc) M.Loc.detach();
+      if (M.closePeek) M.closePeek();
       map = null; root = null; seq++;
     },
   });
   function onResize() { if (map) { map.relayout(); declutter(); } }
-  M.mapApi = () => (map ? { map, root, myLocation, openCx, hint, openFind, openFilter,
+  M.mapApi = () => (map ? { map, root, myLocation, openCx, hint, openFind, openFilter, focus, priceRange: pRange,
     filterOk: (x) => passes(x, `${x.code}|${x.key}`),                              // 지도 필터(세대수·연식·종류)에 맞는지 — 주변 단지 목록이 씀
     mineMap: () => { refreshMine(); return mine; },                                  // 단지별 내 호가(트래킹·한판 최근 매매 호가) — "코드|키" → { s, ym, g, src }
   } : null);       // 임장 모드(M3-2)가 같은 지도를 씀

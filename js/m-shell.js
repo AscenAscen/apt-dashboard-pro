@@ -2,6 +2,7 @@
    m-shell.js — 휴대폰 새 화면(m.html)의 틀 (2026.12 · M0 바탕)
    · 하단 메뉴 5칸(홈 · 가운데 3칸 직접 고르기 · 더보기 — 기본: 한판·지도·검색)과 화면 바꾸기(주소 #/home …)
    · 아래에서 올라오는 창(M.sheet) · 단지 검색(M.openSearch) · 단지 상세 창(M.openComplex)
+   · 2026.12.21 3차: 검색 하나로 통일([지도]/[정보]) · 지역 실거래 요약(M.regionPrices — 라벨 가격·가격대 필터·주변 단지) · 지도 요약 카드(M.peekComplex)
    · 2026.12.21 단지 창 개편: 호가 카드(트래킹·한판·수집 중 최신 + 출처별) · 버튼 2×2 · 실거래 목록(10건씩) · 길찾기 · 내 위치 거리
      + 📈 단지 그래프 비교(M.openCompare · 최대 4개 · 이 기기에만 apt.m.cmp)
    · 동기화 상태 표시와 Google 로그인 창, 색(그린·블루) 설정, PC 화면으로 가기
@@ -63,6 +64,7 @@ const M = (() => {
     const light = isLight();
     document.documentElement.setAttribute('data-accent', a);
     document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
+    if (ui().font === 'l') document.documentElement.setAttribute('data-font', 'l'); else document.documentElement.removeAttribute('data-font');   // 글씨 크기 (더보기 › 설정)
     const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', (light ? LIGHT : THEME)[a]);
   }
   if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', () => { if ((ui().theme || 'dark') === 'auto') applyAccent(); });
@@ -133,6 +135,7 @@ const M = (() => {
     const s = SCREENS.find(x => x.id === id) || SCREENS[0];
     const v = $('#mView'), top = keepScroll ? v.scrollTop : 0;
     if (cur && screens[cur] && screens[cur].leave) { try { screens[cur].leave(); } catch (e) { console.error(e); } }
+    closePeek();
     cur = s.id;
     document.body.classList.toggle('m-full', !!(s.full && screens[s.id]));
     v.innerHTML = '';
@@ -195,6 +198,7 @@ const M = (() => {
     }
     if (st.mSheet || st.mTop || st.mlcap) return;              // 창 사이 이동 · 지도 라벨 옮기기 등은 그대로
     if (typeof NvChip !== 'undefined' && NvChip.isOn()) { NvChip.off(); arm(); return; }
+    if (peekEl) { closePeek(); arm(); return; }                    // 지도 요약 카드가 떠 있으면 먼저 닫기
     if (cur && cur !== 'home') { arm(); show('home'); fixHash(); return; }
     if (!exitArmed) {                                           // 지금은 바탕에 있음 → 2초 안에 또 누르면 휴대폰이 앱을 닫음
       exitArmed = true; toast('뒤로 한 번 더 누르면 나가요');
@@ -202,20 +206,31 @@ const M = (() => {
     }
   }
 
-  /* ── 단지 검색 ── */
+  /* ── 단지 검색 (2026.12.21 3차: 지도 위 검색창 · 하단 검색 · 임장 모드 검색을 이 창 하나로) ──
+     · 줄마다 [지도] [정보] — 지도: 지도 화면으로 가서 그 단지로 이동 + 요약 카드 / 정보: 전체 단지 창
+     · 줄 자체를 누르면: 지도 화면에서 열었으면 [지도], 다른 화면이면 [정보] 처럼 */
   const RKEY = 'apt.m.recent';
   const KIND = { A04: '재건축', B01: '분양권' };
   function fromTracking(it) {
     return { code: it.code, key: it.key, name: it.name, sido: it.sido, sgg: it.sgg, dong: it.dong, jibun: it.jibun, g: it.g, nv: it.nv, yr: it.buildYear, hh: it.households };
   }
+  const keepOf = (x) => ({ code: x.code, key: x.key, name: x.name, nvName: x.nvName, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, yr: x.yr, hh: x.hh, nv: x.nv, kind: x.kind, g: x.g, nlat: x.nlat, nlng: x.nlng });
+  /** 지도 화면으로 가서 그 단지를 가운데에 두고 요약 카드 띄우기 */
+  function showOnMap(x) {
+    M.pendingFocus = keepOf(x);
+    if (cur === 'map' && M.mapApi && M.mapApi()) { const f = M.pendingFocus; M.pendingFocus = null; M.mapApi().focus(f); }
+    else go('map');                                                    // 지도를 다 만들면 m-map.js 가 pendingFocus 를 보고 이동
+  }
   function openSearch() {
+    const onMap = cur === 'map';
     const body = sheet(`<div class="sr-bar"><button class="m-icon" data-x aria-label="닫기">${I.back}</button>
         <input class="m-input" id="mSrQ" type="search" placeholder="단지·지역 이름 (예: 평촌 향촌롯데)" autocomplete="off" enterkeyhint="search"></div>
       <div id="mSrList" style="padding:0 4px"></div>`, { full: true });
     const q = $('#mSrQ', body), list = $('#mSrList', body);
     let hits = [], timer = null;
-    const row = (x, i) => `<button class="sr-item" data-i="${i}"><b>${esc(x.nvName || x.name)}</b>${KIND[x.kind] ? `<span class="sr-tag">${KIND[x.kind]}</span>` : ''}
-      <div class="m-sub">${esc([x.sido, x.sgg, x.dong].filter(Boolean).join(' '))}${x.hh ? ` · ${(+x.hh).toLocaleString()}세대` : ''}${x.yr ? ` · ${x.yr}년` : ''}</div></button>`;
+    const row = (x, i) => `<div class="sr-row"><button class="sr-item" data-i="${i}"><b>${esc(x.nvName || x.name)}</b>${KIND[x.kind] ? `<span class="sr-tag">${KIND[x.kind]}</span>` : ''}
+      <div class="m-sub">${esc([x.sido, x.sgg, x.dong].filter(Boolean).join(' '))}${x.hh ? ` · ${(+x.hh).toLocaleString()}세대` : ''}${x.yr ? ` · ${x.yr}년` : ''}</div></button>
+      <span class="sr-acts"><button class="sr-a${onMap ? ' on' : ''}" data-sm="${i}" aria-label="지도에서 보기">${I.pin}<small>지도</small></button><button class="sr-a${onMap ? '' : ' on'}" data-si="${i}" aria-label="단지 정보">${I.nChart}<small>정보</small></button></span></div>`;
     function idle() {
       const seen = new Set(), mine = [];
       for (const it of Tracking.all()) { const k = it.code + '|' + it.key; if (!seen.has(k)) { seen.add(k); mine.push(fromTracking(it)); } }
@@ -236,15 +251,107 @@ const M = (() => {
     }
     q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 180); });
     list.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-i]'); if (!b) return;
-      const x = hits[+b.dataset.i]; if (!x) return;
-      const keep = { code: x.code, key: x.key, name: x.name, nvName: x.nvName, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, yr: x.yr, hh: x.hh, nv: x.nv, kind: x.kind };
+      const b = e.target.closest('[data-sm],[data-si],[data-i]'); if (!b) return;
+      const i = +(b.dataset.sm ?? b.dataset.si ?? b.dataset.i), x = hits[i]; if (!x) return;
+      const keep = keepOf(x);
       Store.set(RKEY, [keep, ...(Store.get(RKEY, []) || []).filter(r => !(r.code === x.code && r.key === x.key))].slice(0, 8));
-      openComplex(keep, { replace: true });
+      const toMap = b.dataset.sm != null || (b.dataset.i != null && onMap);
+      if (toMap) { close(); setTimeout(() => showOnMap(keep), 120); }
+      else openComplex(keep, { replace: true });
     });
     idle();
     setTimeout(() => q.focus(), 60);
     Finder.load().catch(() => {});
+  }
+
+  /* ── 지역 실거래 요약 (2026.12.21 3차) — 지도 라벨 가격 · 가격대 필터 · 요약 카드 · 주변 단지가 함께 씀
+     · 한 지역(시군구)의 최근 몇 해 실거래를 한 번에 읽어 단지마다 요약 → 이번 접속 동안 기억 (다시 받지 않음)
+     · 단지 요약 = { g(84㎡에 가장 가까운 평형), sale(최근 매매·3년 안), rent(최근 전세·3년 안), drop(전고점 대비 %), gs: {평형: {sale, rent}} }
+     · 직거래는 빼고 계산 (전고점·전저점 기준과 같음) */
+  const RP = new Map();
+  function regionPrices(code) {
+    if (RP.has(code)) return RP.get(code);
+    const p = (async () => {
+      const y = new Date().getFullYear(), from = Math.min(Math.floor((CONFIG.PEAK_RANGE || [202101])[0] / 100) - 1, y - 6);
+      const data = await Data.loadYears(code, from, y);
+      const by = new Map();                                       // 단지키 → { s: Map(평형→[거래]), r: Map }
+      const put = (kind) => (k, t) => { let o = by.get(k); if (!o) by.set(k, o = { s: new Map(), r: new Map() }); const m = o[kind]; if (!m.has(t.g)) m.set(t.g, []); m.get(t.g).push(t); };
+      Data.eachTrade(data.sale || {}, null, put('s'));
+      Data.eachTrade(data.rent || {}, null, put('r'));
+      const lim = (y - 3) * 10000 + (new Date().getMonth() + 1) * 100;   // 3년 안 거래만 "최근"으로
+      const out = new Map();
+      for (const [k, o] of by) {
+        const gs = {};
+        for (const g of new Set([...o.s.keys(), ...o.r.keys()])) {
+          const s = (o.s.get(g) || []).filter(t => !t.direct).sort((a, b) => a.d - b.d), r = (o.r.get(g) || []).sort((a, b) => a.d - b.d);
+          const ls = s[s.length - 1], lr = r[r.length - 1];
+          gs[g] = { sale: ls && ls.d >= lim ? ls : null, rent: lr && lr.d >= lim ? lr : null, all: s };
+        }
+        const cand = Object.keys(gs).map(Number).filter(g => gs[g].sale || gs[g].rent);
+        if (!cand.length) continue;
+        const withSale = cand.filter(g => gs[g].sale), pool = withSale.length ? withSale : cand;
+        const g = pool.sort((a, b) => Math.abs(a - 84) - Math.abs(b - 84) || b - a)[0];
+        const pt = Data.peakTrough(gs[g].all), drop = pt.recent && pt.peak ? (pt.recent.price / pt.peak.price - 1) * 100 : null;
+        Object.values(gs).forEach(v => { delete v.all; });
+        out.set(k, { g, sale: gs[g].sale, rent: gs[g].rent, drop, hot: pt.hot, gs });
+      }
+      return out;
+    })();
+    p.catch(() => RP.delete(code));
+    RP.set(code, p);
+    return p;
+  }
+  const priceOf = async (code, key) => { try { return (await regionPricesD(code)).get(key) || null; } catch (e) { return null; } };
+  /** 이미 불러온 지역이면 바로 (없으면 null · 불러오기는 하지 않음) */
+  const RPD = new Map();
+  function priceNow(code, key) { const m = RPD.get(code); return m ? m.get(key) || null : null; }
+  const regionPricesD = (code) => regionPrices(code).then(m => { RPD.set(code, m); return m; });
+
+  /* ── 요약 카드 (지도에서 라벨을 누르면 아래에 반쯤만 · 2026.12.21 3차) ──
+     위로 끌거나 카드를 누르면 전체 단지 창 · ✕ · 지도 빈 곳 누르기 · 휴대폰 [뒤로] 로 닫힘 */
+  let peekEl = null, peekX = null, peekTok = 0;
+  function closePeek() { if (peekEl) peekEl.remove(); peekEl = null; peekX = null; document.body.classList.remove('m-peek'); }
+  async function peekComplex(x) {
+    const tok = ++peekTok;
+    peekX = x;
+    if (!peekEl) {
+      peekEl = document.createElement('div'); peekEl.className = 'pk'; peekEl.setAttribute('role', 'dialog');
+      document.body.appendChild(peekEl); document.body.classList.add('m-peek');
+      let y0 = null;
+      peekEl.addEventListener('pointerdown', (e) => { y0 = e.clientY; });
+      peekEl.addEventListener('pointerup', (e) => { if (y0 != null && y0 - e.clientY > 30 && peekX) { const z = peekX; closePeek(); openComplex(z); } y0 = null; });
+      peekEl.addEventListener('click', (e) => {
+        if (e.target.closest('[data-pkx]')) return closePeek();
+        if (e.target.closest('[data-pkcmp]')) {
+          const z = peekX; if (!z) return;
+          const r = cmpAdd(z, +e.target.closest('[data-pkcmp]').dataset.pkcmp || null);
+          toast(r === 'full' ? `비교는 ${CMP_MAX}개까지예요. [📈 비교]에서 하나를 빼고 담아 주세요.` : r === 'have' ? '이미 비교에 있어요.' : `비교에 담았어요. (${cmpList().length}/${CMP_MAX})`);
+          if (r === 'ok') peekComplex(z);
+          return;
+        }
+        if (e.target.closest('a')) return;
+        if (peekX) { const z = peekX; closePeek(); openComplex(z); }
+      });
+    }
+    const name = x.nvName || x.name;
+    const head = (sub) => `<div class="pk-grip"></div><div class="pk-h"><div class="m-grow"><b class="pk-n">${esc(name)}</b><div class="m-sub">${sub}</div></div><button class="m-icon" data-pkx aria-label="닫기">${I.close}</button></div>`;
+    const pos = posOf(x.code, x.key) || (x.nlat ? { lat: +x.nlat, lng: +x.nlng } : null), me = myPos();
+    const sub = [x.yr ? `'${String(x.yr).slice(2)}` : '', x.hh ? `${(+x.hh).toLocaleString()}세대` : '', me && pos ? `<span style="color:var(--acc-text)">내 위치에서 ${fmtDist(KMap.km(me, pos))}</span>` : ''].filter(Boolean).join(' · ');
+    peekEl.innerHTML = head(sub) + '<p class="m-sub" style="margin:6px 0 2px">실거래를 불러오는 중…</p>';
+    const pr = await priceOf(x.code, x.key);
+    if (tok !== peekTok || !peekEl) return;
+    const g = (x.g && pr && pr.gs[x.g] && (pr.gs[x.g].sale || pr.gs[x.g].rent)) ? x.g : pr ? pr.g : x.g;
+    const gg = pr && g ? pr.gs[g] || {} : {};
+    if (g) peekX = Object.assign({}, x, { g });                        // 전체 창도 이 평형으로 열림
+    const qi = g ? quoteInfo(x.code, x.key, g) : { rows: [] }, inCmp = cmpHas(x.code, x.key);
+    const mm = (t) => (t ? ymText(Math.floor(t.d / 100)) : '');
+    const q = qi.s || qi.r;
+    peekEl.innerHTML = head(sub) + `
+      <div class="pk-l">${g ? `<span class="pk-g">${g}㎡</span>` : ''}<span>매매 <b class="m-gold">${gg.sale ? eok(gg.sale.price) : '-'}</b> <small class="m-sub">${mm(gg.sale)}</small></span><span>전세 <b class="m-down">${gg.rent ? eok(gg.rent.price) : '-'}</b> <small class="m-sub">${mm(gg.rent)}</small></span>
+        ${pr && pr.drop != null && g === pr.g ? `<span class="${cls(pr.drop)}" style="font-size:12px">전고 ${pct(pr.drop)}</span>` : ''}</div>
+      <div class="pk-l2"><span class="m-grow">${q ? `호가 <b style="color:var(--gold)">${qi.s ? eok(qi.s.s) : '-'}</b>${qi.r ? ` · 전 ${eok(qi.r.r)}` : ''} <small class="m-sub">${esc(srcText(q, qi.s ? 's' : 'r'))}</small>` : '<span class="m-sub">' + (pr ? '모아 둔 호가 없음' : '최근 3년 실거래 없음') + '</span>'}</span>
+        ${inCmp ? '<span class="m-sub">✓ 비교에 있음</span>' : `<button class="m-btn pk-cmp" data-pkcmp="${g || ''}">${I.nCmp} 비교 담기</button>`}</div>
+      <p class="pk-more">위로 올리거나 누르면 그래프·실거래 목록 ▴</p>`;
   }
 
   /* ── 단지 상세 창 (2026.12.21 개편: 호가 카드 · 버튼 2×2 · 실거래 목록 · 길찾기 · 비교 담기) ── */
@@ -710,5 +817,5 @@ const M = (() => {
   }
   boot().catch((e) => { console.error(e); const b = $('#mBoot'); if (b) b.innerHTML = `<p style="padding:20px;color:#f88">시작하지 못했어요: ${esc(e.message || e)}<br><a href="index.html?pc=t">PC 화면으로 열기</a></p>`; });
 
-  return { paintPills, go, show, register, ui, setUi, applyAccent, buildNav, markNav, SCREENS, MID, POOL, DEF_SLOTS, pool, poolItem, navSlots, setNavSlots, acts, runAct, openItem, refresh, sheet, close, openSearch, openComplex, openCompare, cmpList, cmpAdd, cmpHas, CMP_MAX, quoteInfo, won, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking, chartSvg, typing, cur: () => cur, stackOpen: () => stack.length > 0 };
+  return { paintPills, go, show, register, ui, setUi, applyAccent, buildNav, markNav, SCREENS, MID, POOL, DEF_SLOTS, pool, poolItem, navSlots, setNavSlots, acts, runAct, openItem, refresh, sheet, close, openSearch, showOnMap, peekComplex, closePeek, peekOpen: () => !!peekEl, regionPrices: regionPricesD, priceOf, priceNow, openComplex, openCompare, cmpList, cmpAdd, cmpHas, CMP_MAX, quoteInfo, won, openSync, toPc, eok, eokN, toMan, thisYm, pct, cls, I, esc, fromTracking, chartSvg, typing, cur: () => cur, stackOpen: () => stack.length > 0 };
 })();
