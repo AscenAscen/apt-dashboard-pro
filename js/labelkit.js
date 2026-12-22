@@ -205,6 +205,8 @@ const LabelKit = (() => {
         t = [Math.round(b.x - a.x), Math.round(b.y - a.y)];
       }
     }
+    if (!t && el._lfT) { el._lkpx = el._lfT; el.style.translate = `${el._lfT[0]}px ${el._lfT[1]}px`; el.classList.remove('lk-moved'); lead(el, null); return; }      // 자동으로 펼친 자리(js/labfree.js)는 다음 정리 때까지 그대로
+    if (t) el._lfT = null;
     el._lkpx = t;
     el.style.translate = t ? `${t[0]}px ${t[1]}px` : '';
     el.classList.toggle('lk-moved', !!t);
@@ -296,7 +298,7 @@ const LabelKit = (() => {
     el.style.setProperty('--clz', o.sz);
     el.style.setProperty('--lkr', Math.round(7 + Math.min(d.hh || 0, 3000) / 3000 * 15) + 'px');
     el._lkm = m; el._lkid = d.id;
-    el.innerHTML = `<div class="lk-b"><div class="cl-fu">${CxLabels.render(o.ds, o.q, o)}</div><div class="cl-nm">${CxLabels.nameOnly(o.ds, o.q)}</div></div><i class="lk-tail"></i><b class="lk-dt">${dotTxt(d.hh || 0)}</b>`;
+    el.innerHTML = `<div class="lk-b"><div class="cl-fu">${CxLabels.render(o.ds, o.q, o)}</div><div class="cl-on">${CxLabels.short(o.ds, o.q, o)}</div><div class="cl-nm">${CxLabels.nameOnly(o.ds, o.q)}</div></div><i class="lk-tail"></i><b class="lk-dt">${dotTxt(d.hh || 0)}</b>`;
     el.dataset.lkname = d.name || '';
     applyOff(el);
     return el;
@@ -421,7 +423,8 @@ const LabelKit = (() => {
       ${!legacy ? `<div class="lk-sec"><span>크기</span><div class="lk-rng"><input type="range" min="0.7" max="1.6" step="0.05" data-set="s" value="${s.s}"><em>${(+s.s).toFixed(2)}배</em></div>
         <span>글자</span><div class="lk-rng"><input type="range" min="9" max="20" step="1" data-set="f" value="${s.f}"><em>${s.f}px</em></div>
         <span>글꼴</span><select data-set="ff">${FONTS.map(f => `<option value="${f.k}"${f.k === s.ff ? ' selected' : ''}>${f.name}</option>`).join('')}</select></div>` : ''}
-      ${full && !legacy ? `<div class="lk-sec"><label class="lk-inl"><input type="checkbox" data-tg="zm"${s.zm ? ' checked' : ''}> 확대 정도에 따라 간단히 보기</label>
+      ${full && !legacy ? `<div class="lk-sec">${m === 'start' && typeof CxLabels !== 'undefined' ? `<span>라벨이 겹칠 때</span><div class="lk-seg"><button type="button" data-act="fr1" class="${CxLabels.cfg('pc').fr ? 'on' : ''}">모두 펼치기</button><button type="button" data-act="fr0" class="${CxLabels.cfg('pc').fr ? '' : 'on'}">점으로 줄이기</button></div>
+        ${CxLabels.cfg('pc').fr ? '<p class="lk-note">라벨을 숨기지 않고 빈자리로 옮겨 선으로 이어요. 아래 "간단히 보기"·"점으로 줄일 단지"는 [점으로 줄이기]일 때만 쓰여요.</p>' : ''}` : ''}<label class="lk-inl"><input type="checkbox" data-tg="zm"${s.zm ? ' checked' : ''}> 확대 정도에 따라 간단히 보기</label>
         <p class="lk-note">멀리: 세대수 크기 동그라미 · 중간: 이름만 · 가까이: 전체</p>
         <label class="lk-inl">점으로 줄일 단지 <select data-set="du">${[[0, '줄이지 않음'], [100, '100세대 미만'], [200, '200세대 미만'], [300, '300세대 미만'], [500, '500세대 미만']].map(([v, n]) => `<option value="${v}"${+s.du === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="lk-inl"><input type="checkbox" data-tg="lg"${s.lg ? ' checked' : ''}> 색 범례 보이기</label></div>
@@ -467,6 +470,7 @@ const LabelKit = (() => {
     if (b.dataset.my) { const p = (Store.get(PK, {}) || {})[b.dataset.my]; if (p) set(m, p); return; }
     if (b.dataset.mydel) { const ps = Store.get(PK, {}) || {}; delete ps[b.dataset.mydel]; Store.set(PK, ps); return panel(m); }
     const a = b.dataset.act;
+    if (a === 'fr1' || a === 'fr0') { CxLabels.set('pc', { fr: a === 'fr1' ? 1 : 0 }); return panel(m); }
     if (a === 'cxl') { const mt = mounts.get(m); mt.panel.hidden = true; mt.btn.classList.remove('on'); return CxLabels.openDrawer('pc'); }
     if (a === 'close') { const mt = mounts.get(m); mt.panel.hidden = true; mt.btn.classList.remove('on'); return; }
     if (a === 'savepre') {
@@ -494,6 +498,7 @@ const LabelKit = (() => {
     fire(m);
     U.toast(onOff ? '라벨 직접 고치기: 라벨을 끌어서 옮기거나, 눌러서 짧은 이름·숨기기·★ 강조를 정하세요.' : '라벨 직접 고치기를 끝냈습니다.');
   }
+  const movedOf = (m, id, el) => (parseO(m, id) ? el._lkpx || null : null);      // 직접 옮긴 라벨이면 옮긴 거리 [x, y]
   const isEditing = (m) => editing.has(m);
   /** 라벨 el 을 끌어서 옮길 수 있게 연결. getMap() = 카카오 지도, pos = 단지 점의 좌표 { lat, lng }
       · 🏷 라벨 창의 [라벨 옮기는 방법]: 바로 끌기(기본) · 꾹 눌러 끌기(0.25초) · 끄기
@@ -557,6 +562,7 @@ const LabelKit = (() => {
       drag.moved = true; el.classList.add('lk-drag', 'lk-moved'); el.classList.remove('mini', 'sp-dot');
       const t = [drag.ox + dx, drag.oy + dy];
       el.style.translate = `${t[0]}px ${t[1]}px`;
+      if (el._lfL) el._lfL.style.display = 'none';            // 끄는 동안은 자동 연결선 대신 라벨 안의 선
       lead(el, t);
     });
     el.addEventListener('touchmove', (e) => { if (drag) { e.preventDefault(); e.stopPropagation(); } }, { passive: false });
@@ -621,5 +627,5 @@ const LabelKit = (() => {
   document.addEventListener('pointerdown', (e) => { if (pop && !pop.contains(e.target) && !e.target.closest('.lk')) closePop(); }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
 
-  return { get, set, on, reload, render, isLK, stage, declutter, mount, wrap, legend, bind, isEditing, setEditing, font, colorOf, nameOf, starred, hidden, MAPS, FONTS };
+  return { get, set, on, reload, render, isLK, stage, declutter, mount, wrap, legend, bind, movedOf, isEditing, setEditing, font, colorOf, nameOf, starred, hidden, MAPS, FONTS };
 })();

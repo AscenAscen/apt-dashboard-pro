@@ -188,8 +188,30 @@ const Start = (() => {
 
   /* 겹치면 작은 점으로 (강조 단지·세대수 큰 단지 먼저) */
   function declutterSoon() { clearTimeout(declutterSoon.t); declutterSoon.t = setTimeout(declutter, 120); }
+  /* 라벨을 숨기지 않고 빈자리로 펼치기 (js/labfree.js) */
+  let free = null;
+  const freeOn = () => typeof LabFree !== 'undefined' && typeof CxLabels !== 'undefined' && !!CxLabels.cfg('pc').fr;
+  function layoutFree() {
+    if (!free) free = LabFree.create({ map: () => map, box: () => $('stMap'), groupLv: 7,
+      zones: () => [...document.querySelectorAll('#stWrap .st-search, #stWrap .st-layers, #stLyBtn, #stSide, #stPop, #stOl, #stLoc, #stFull, #stMsg, #stWrap .lk-btn, #stWrap .lk-legend, #stWrap .lk-panel')] });
+    const wrap = $('stWrap'), lv = map.getLevel(), cl = clOn(), items = [];
+    wrap.dataset.lv = lv; wrap.dataset.lkz = 'near';
+    const sc = cl ? 1 : +LabelKit.get('start').s || 1, scc = +LabelKit.get('start').s || 1;
+    for (const [id, o] of ovs) {
+      if (!o.ov.getMap()) continue;
+      const cx = cxs.get(id), p = pos.get(id), sel = OL.cx && OL.cx.id === id, big = sel || isEmph(cx), mv = LabelKit.movedOf('start', id, o.el);
+      o.el.classList.remove('mini', 'sp-dot');
+      if (!p || (o.el.classList.contains('lk-hid') && !LabelKit.isEditing('start'))) continue;
+      if (!big && st.mode === 'emph' && !mv) { LabFree.reset(o.el); o.el.classList.add('mini'); o.ov.setZIndex(1); continue; }      // 왼쪽 [라벨 강조]: 고른 단지만 라벨
+      items.push({ id, el: o.el, ov: o.ov, lat: p.lat, lng: p.lng, moved: mv, modes: cl ? [0, 1, 2] : [0, 2], scale: cl ? scc : sc, color: getComputedStyle(o.el).getPropertyValue('--lkc') || '#334155',
+        pri: (sel ? 1e8 : 0) + (isEmph(cx) ? 1e7 : 0) + (cx.hh || 0), dong: cx.dong, sgg: cx.sgg, sido: cx.sido });
+    }
+    free.run(items);
+  }
   function declutter() {
-    if (!map) return;
+    if (!map || !visible()) return;
+    if (freeOn()) return layoutFree();
+    if (free) { free.clear(); free = null; for (const o of ovs.values()) LabFree.reset(o.el); }
     const lv = map.getLevel(), box = $('stMap').getBoundingClientRect();
     $('stWrap').dataset.lv = lv;
     const stg = LabelKit.stage('start', lv), ed = LabelKit.isEditing('start');   // 편집 중에는 늘 '가까이' 모양 (겹치면 점 — 확대해서 고치기)
@@ -675,7 +697,7 @@ const Start = (() => {
       : { strokeWeight: 2, strokeColor: '#e5322d', strokeOpacity: 0.75, fillColor: '#e5322d', fillOpacity: 0.03 }) : [];
     const labs = d.labels.filter(l => l.text && (l.apt || st.other)).map(l => {
       const el = document.createElement('div'); el.className = 'st-dong' + (l.apt ? '' : ' other') + (strong ? '' : ' sm'); el.textContent = l.text;
-      return new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(l.c[1], l.c[0]), content: el, yAnchor: 0.5, zIndex: strong ? 7 : 5 });
+      return new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(l.c[1], l.c[0]), content: el, yAnchor: 0.5, zIndex: strong ? 4 : 3 });      // 동 번호는 단지 라벨보다 아래 (2026.12.23)
     });
     const g = {
       vis() { const on = !!map && map.getLevel() <= 4; labs.forEach(o => o.setMap(on ? map : null)); },

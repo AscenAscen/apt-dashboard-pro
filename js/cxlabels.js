@@ -82,7 +82,7 @@ const CxLabels = (() => {
   const GROUPS = [['fav', '★ 즐겨찾기'], ['all', '전체'], ['info', '정보형'], ['dark', '어두운'], ['light', '밝은'], ['color', '색깔'], ['my', '내 디자인']];
 
   /* ═════════ 저장값 ═════════ */
-  const DEF_MAP = { ds: '', only: 1, rent: 1, inv: 0, max: 3, sz: 1, pmin: 0, pmax: 0, pcs: [] };       // ds '' = 기존 라벨
+  const DEF_MAP = { ds: '', fr: 1, only: 1, rent: 1, inv: 0, max: 3, sz: 1, pmin: 0, pmax: 0, pcs: [] };       // ds '' = 기존 라벨
   const MY0 = { name: '내 디자인', base: 'N1', bg: '#ffffff', ink: '#4b5563', nm: '#111827', pr: '', bd: '#c3cad3', bw: 1, rad: 8, fs: 1 };
   let S = null;
   function load() {
@@ -142,7 +142,7 @@ const CxLabels = (() => {
     if (k === 'below') h = `<div class="cl-b bdx" style="${box}">${t}${head(sp.one)}</div>`;
     else if (k === 'split') h = `<div class="cl-sp"><div class="cl-b bdx" style="${box}">${head(1)}</div><div class="cl-b">${t}</div></div>`;
     else if (k === 'flag') h = `<div class="cl-fl"><div class="cl-b bdx" style="${box}">${head(1)}${t}</div></div>`;
-    else if (k === 'tab') h = `<div class="cl-tb"><div class="cl-b nmx" style="background:#1f2937;border-radius:8px 8px 0 0;padding:1px 9px">${nm.replace(/color:#[0-9a-f]+/i, my || st().my[id] ? '$&;background:none;color:#fff' : 'color:#fff')}</div><div class="cl-b bdx" style="${box}"><div class="cl-h">${sub || '&nbsp;'}</div>${t}</div></div>`;
+    else if (k === 'tab') h = `<div class="cl-tb"><div class="cl-b nmx" style="background:#1f2937;border-radius:8px 8px 0 0;padding:1px 9px">${nm.replace(/color:#[0-9a-f]+/i, my || st().my[id] ? '$&;background:none;color:#fff' : 'color:#fff')}</div><div class="cl-b bdx" style="${box}">${sub ? `<div class="cl-h">${sub}</div>` : ''}${t}</div></div>`;
     else if (k === 'year') h = `<div class="cl-b bdx" style="${box}"><div class="cl-y">${q.yy ? `<span>${E(q.yy)}</span>` : ''}<div class="cl-h nmx">${nm} ${[hh && hh + '세대', kt].filter(Boolean).join(' · ')}</div></div>${t}</div>`;
     else if (k === 'badge') h = `<div class="cl-b bdx" style="${box}"><div class="cl-h nmx cl-bg">${nm}${sub ? `<span>${sub}</span>` : ''}</div>${t}</div>`;
     else if (k === 'line') h = `<div class="cl-b bdx" style="${box}">${head()}<div class="cl-ln">${t}</div></div>`;
@@ -161,6 +161,8 @@ const CxLabels = (() => {
     const sp = specOf(id), box = typeof sp.box === 'function' ? sp.box({ k: '#64748b' }) : sp.box;
     return `<div class="cl"><div class="cl-b" style="${box};padding:0"><div class="cl-h" style="${val(sp.hs)}"><b class="cl-n" style="color:${sp.n}">${q.star ? '<i class="cl-s">★</i>' : ''}${E(q.nm)}</b></div></div></div>`;
   }
+  /** 자리가 좁을 때: 단지명 + 대표 평형 한 줄 (js/labfree.js 의 1단계) */
+  const short = (id, q, o) => (q.rep ? render(id, { nm: q.nm, star: q.star, rows: [q.rep] }, o) : nameOnly(id, q));
   /** 이 라벨의 꼬리·점 색 (가장 큰 평형의 가격 색, 호가가 없으면 회색) */
   const tone = (q) => (q.rows.length ? CK[bandIx(q.rows[q.rows.length - 1].eok)] : '#64748b');
 
@@ -212,7 +214,8 @@ const CxLabels = (() => {
   /** 라벨 하나에 넣을 값 */
   function pack(d, rows, max) {
     const n = max > 0 ? rows.slice(0, max) : rows, lim = ymAdd(NOW(), -3), olds = n.filter(r => r.ym < lim).map(r => r.ym), y = olds.length ? Math.min(...olds) : 0;
-    return { nm: d.nm, star: d.star, yy: d.yr ? `'${String(d.yr).slice(2)}` : '', hh: d.hh, kt: d.kt, mo: y ? `${Math.floor(y / 100) === new Date().getFullYear() ? '' : String(y).slice(2, 4) + '.'}${y % 100}월` : '', more: rows.length - n.length, rows: n.map(rowText) };
+    const rep = rows.slice().sort((a, b) => Math.abs(a.g - 84) - Math.abs(b.g - 84) || b.g - a.g)[0];      // 자리가 좁을 때 남길 대표 평형 = 84㎡에 가장 가까운 평형
+    return { rep: rep ? rowText(rep) : null, nm: d.nm, star: d.star, yy: d.yr ? `'${String(d.yr).slice(2)}` : '', hh: d.hh, kt: d.kt, mo: y ? `${Math.floor(y / 100) === new Date().getFullYear() ? '' : String(y).slice(2, 4) + '.'}${y % 100}월` : '', more: rows.length - n.length, rows: n.map(rowText) };
   }
   /** 라벨을 눌렀을 때 창에 보일 한판정리 호가 전체 (평형 하나에 한 줄) */
   function listHtml(rows) {
@@ -251,6 +254,7 @@ const CxLabels = (() => {
       <div class="ln"><label>가격 색 기준</label>${band().map((b, i) => `<input type="number" inputmode="decimal" min="0.5" step="0.5" data-b="${i}" value="${b}" aria-label="가격 색 기준 ${i + 1}(억)">`).join('')}억</div>
       <div class="ln cols">${CK.map((k, i) => `<span><i style="background:${k}"></i>${i === 0 ? `${band()[0]}억 미만` : i === 3 ? `${band()[2]}억 이상` : `${band()[i - 1]}~${band()[i]}억`}</span>`).join('')}</div></div>`;
     ui.host.innerHTML = `<div class="hd"><b>🏷 ${m === 'smap' ? '내 디자인' : '라벨'}</b><small>${m === 'smap' ? '시세지도 · 홈 · 휴대폰에서 함께 써요' : `지금: ${E(nameOf(o.ds))}`}</small><span class="gw"></span><button type="button" class="x" data-a="close" aria-label="닫기">✕</button></div>${opts}
+      ${m === 'smap' ? '' : `<div class="ln" style="margin:0 0 10px"><label>겹칠 때</label>${seg('fr', [[1, '모두 펼치기'], [0, '점으로 줄이기']], cfg(m).fr)}</div>`}
       <div class="gp">${GROUPS.map(([k, t]) => `<button type="button" data-g="${k}" class="${ui.grp === k ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="gr">${m !== 'smap' && ['all', 'fav'].includes(ui.grp) ? `<div class="cd${on ? '' : ' on'}" data-d="" role="button" tabindex="0"><div class="pv"><span class="old">기존 라벨<br>지금까지 쓰던 모양</span></div><div class="ft">기존 라벨</div></div>` : ''}
       ${list.map(d => `<div class="cd${o.ds === d.id ? ' on' : ''}" data-d="${d.id}" role="button" tabindex="0"><div class="pv">${render(d.id, smp(), o)}</div><div class="ft"><button type="button" data-f="${d.id}" aria-label="즐겨찾기 ${st().fav.includes(d.id) ? '빼기' : '넣기'}">${st().fav.includes(d.id) ? '★' : '☆'}</button><span>${d.no ? d.no + ' ' : ''}${E(d.name)}</span>${d.my ? `<button type="button" data-e="${d.id}">고치기</button>` : ''}</div></div>`).join('')}
@@ -385,5 +389,5 @@ html[data-font="l"] .clw .cl{font-size:calc(12.3px*var(--clz,1))}`;
   }
   css();
 
-  return { D, GROUPS, PCS, CK, cfg, set, active, has, all, myList, nameOf, band, reload, onChange, fresh, hasOp, quotes, filter, filtering, pack, render, nameOnly, tone, listHtml, fromSmap, isDark, pcOf, mountUi, unmountUi, openDrawer, closeDrawer };
+  return { D, GROUPS, PCS, CK, cfg, set, active, has, all, myList, nameOf, band, reload, onChange, fresh, hasOp, quotes, filter, filtering, pack, render, short, nameOnly, tone, listHtml, fromSmap, isDark, pcOf, mountUi, unmountUi, openDrawer, closeDrawer };
 })();

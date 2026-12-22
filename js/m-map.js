@@ -100,9 +100,12 @@
     const pl = pr && (pr.sale || pr.rent) ? `<em class="mk-p">${pr.sale ? `<b class="s">매 ${eokS(pr.sale.price)}</b>` : ''}${pr.rent ? `<b class="r">전 ${eokS(pr.rent.price)}</b>` : ''}</em>${pr.drop != null && pr.sale ? `<em class="mk-d ${pr.drop >= 0.05 ? 'up' : pr.drop <= -0.05 ? 'dn' : ''}">전고 ${pr.drop > 0 ? '+' : ''}${pr.drop.toFixed(0)}%</em>` : ''}` : '';
     return `<div class="mk${trk ? ' trk' : ''}${my ? ' my' : ''}${pl ? ' hasp' : ''}"><b>${trk ? '★ ' : ''}${esc(x.nvName || x.name)}</b><span>${[yy, hh].filter(Boolean).join(' · ')}${KIND[x.kind] ? ` · ${KIND[x.kind]}` : ''}</span>${pl}${my ? `<i>${eok(my.s)}<small> ${my.ym % 100}월 호가</small></i>` : ''}</div>`;
   }
+  const freeOn = () => !!CL && typeof LabFree !== 'undefined' && !!CL.cfg('m').fr;       // 라벨을 숨기지 않고 빈자리로 펼치기 (js/labfree.js)
+  let free = null, allC = [];
   function clLabel(x, id) {
     const o = CL.cfg('m'), trk = st.ly.trk && trkSet.has(id), q = CL.pack({ nm: x.nvName || x.name, star: trk, yr: x.yr, hh: x.hh, kt: KIND[x.kind] }, clRows(x), o.max);
-    const near = map && map.getLevel() <= PR_LV;                        // 멀리서는 이름만, 확대하면 평형별 호가까지
+    const near = freeOn() || (map && map.getLevel() <= PR_LV);          // 멀리서는 이름만, 확대하면 평형별 호가까지 (모두 펼치기일 땐 자리에 맞춰 js/labfree.js 가 고름)
+    if (freeOn()) return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q)};--clz:${o.sz}"><div class="cl-fu">${CL.render(o.ds, q, o)}</div><div class="cl-on">${CL.short(o.ds, q, o)}</div><div class="cl-nm">${CL.nameOnly(o.ds, q)}</div></div>`;
     return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q)};--clz:${o.sz}">${near ? CL.render(o.ds, q, o) : CL.nameOnly(o.ds, q)}</div>`;
   }
   async function drawCx() {
@@ -113,7 +116,7 @@
     let list = [];
     try { list = Finder.all(); } catch (e) { list = []; }
     if (!list.length) { hint('단지 목록을 불러오는 중…'); try { await Finder.load(); } catch (e) { /* 무시 */ } if (my !== seq) return; list = Finder.all(); }
-    const showAll = st.ly.cx && lv <= CX_LV;
+    const rg0 = !cl && pRange(), showAll = st.ly.cx && (lv <= CX_LV || (freeOn() && !rg0));       // 모두 펼치기: 멀리서도 단지를 세어 동별로 묶어 보임
     const pad = (b.n - b.s) * 0.1;
     for (const x of list) {
       if (!x.nlat || !x.nlng) continue;
@@ -151,6 +154,7 @@
     }
     // 너무 많으면 세대수 큰 순으로 자름 (특별 단지는 늘 포함)
     let ids = [...want.keys()];
+    allC = freeOn() ? ids.map(id => { const w = want.get(id); return { lat: w.lat, lng: w.lng, dong: w.x.dong, sgg: w.x.sgg, sido: w.x.sido }; }) : [];
     if (ids.length > MAX_LABELS) ids = ids.sort((a, b2) => prio(want.get(b2).x, b2) - prio(want.get(a).x, a)).slice(0, MAX_LABELS);
     const keep = new Set(ids);
     for (const [id, o] of ovs) if (!keep.has(id)) { o.ov.setMap(null); ovs.delete(id); }
@@ -160,11 +164,11 @@
         const el = document.createElement('div'); el.className = 'mkw';
         el.addEventListener('click', (e) => { e.stopPropagation(); openCx(w.x); });
         const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(w.lat, w.lng), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: 3 });
-        ov.setMap(map); o = { ov, el, x: w.x }; ovs.set(id, o);
+        ov.setMap(map); o = { ov, el, x: w.x, p: { lat: w.lat, lng: w.lng } }; ovs.set(id, o);
       }
       o.el.innerHTML = labelHtml(w.x, id);
     }
-    if ((cl ? clc.rent || clc.inv : st.ly.pr) && lv <= PR_LV && ids.length) {                       // 라벨 가격: 이 화면의 지역 실거래를 한 번에 받아 라벨을 다시 그림
+    if ((cl ? clc.rent || clc.inv : st.ly.pr) && lv <= (cl && freeOn() ? 5 : PR_LV) && ids.length) {                       // 라벨 가격: 이 화면의 지역 실거래를 한 번에 받아 라벨을 다시 그림
       const src = cl ? ids.filter(id => ovs.get(id) && clRows(ovs.get(id).x).some(r => r.need)) : ids;   // 새 라벨은 전세 호가가 없는 평형이 있을 때만 실거래를 받음
       const codes = [...new Set(src.map(id => ovs.get(id) && ovs.get(id).x.code).filter(Boolean))].filter(c => !prDone.has(c));
       if (codes.length) Promise.all(codes.map(c => M.regionPrices(c).then(() => prDone.add(c)).catch(() => {}))).then(() => {
@@ -174,13 +178,21 @@
       });
     }
     if (cl && st.ly.cx && (clc.only || clF)) hint(ids.length ? '' : !CL.hasOp() ? '한판정리에 넣은 호가가 없어요. 🏷 라벨에서 [전체 단지]를 눌러 보세요' : '이 근처에는 조건에 맞는 매매 호가가 없어요');
-    else hint(!st.ly.cx ? '' : lv > CX_LV ? (ids.length ? '확대하면 모든 단지 라벨이 보여요' : '지도를 확대하면 단지가 보여요') : !ids.length ? '이 근처는 네이버 단지 목록이 없거나 필터에 맞는 단지가 없어요' : '');
+    else hint(!st.ly.cx ? '' : lv > CX_LV && !showAll ? (ids.length ? '확대하면 모든 단지 라벨이 보여요' : '지도를 확대하면 단지가 보여요') : !ids.length ? '이 근처는 네이버 단지 목록이 없거나 필터에 맞는 단지가 없어요' : '');
     declutter();
   }
   const prio = (x, id) => (trkSet.has(id) ? 1e7 : 0) + (mine.has(id) ? 5e6 : 0) + (+x.hh || 0);      // (새 라벨도 같은 순서: 트래킹 → 호가 있는 단지 → 세대수)
   function declutter() {
     const box = $('#mMap') && $('#mMap').getBoundingClientRect(); if (!box) return;
     const items = [...ovs.entries()].map(([id, o]) => ({ id, o })).sort((a, b) => prio(b.o.x, b.id) - prio(a.o.x, a.id));
+    if (freeOn()) {
+      if (!free) free = LabFree.create({ map: () => map, box: () => $('#mMap'), groupLv: 6, z: () => (root && root.classList.contains('imj-on') ? 10 : LabFree.LAB_Z),      // 임장 모드에서는 그린 점·선이 라벨 위로
+        zones: () => [...document.querySelectorAll('.map-top .m-search, .map-top .m-chips, .map-tools, #mNav, #mMapHint, .ij-ui > *')] });
+      const cl = clOn();
+      free.run(items.map(({ id, o }) => { o.el.classList.remove('mini'); return { id, el: o.el, ov: o.ov, lat: o.p.lat, lng: o.p.lng, pri: prio(o.x, id), modes: cl ? [0, 1, 2] : o.el.querySelector('.mk-p') ? [0, 1, 2] : [0, 2], color: cl ? o.el.firstElementChild.style.getPropertyValue('--clc') : trkSet.has(id) ? '#2FBF7A' : '#334155', dong: o.x.dong, sgg: o.x.sgg, sido: o.x.sido }; }), allC.length > items.length ? allC : null);
+      return;
+    }
+    if (free) { free.clear(); free = null; for (const o of ovs.values()) LabFree.reset(o.el); }
     const placed = [];
     for (const { id, o } of items) {
       o.el.classList.remove('mini');
@@ -350,6 +362,7 @@
     leave() {
       if (M.imjLeave) M.imjLeave();
       window.removeEventListener('resize', onResize);
+      if (free) { free.clear(); free = null; }
       for (const o of ovs.values()) o.ov.setMap(null); ovs.clear();
       Object.keys(lyOvs).forEach(k => lyClear(k));
       if (M.Loc) M.Loc.detach();
