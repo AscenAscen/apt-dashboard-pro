@@ -25,6 +25,8 @@
               (자리가 정말 없을 때만 ② 양보 → 위쪽 "선 겹침 n곳" 알림) ③ 라벨은 숨기지 않음
               · 단지마다 지도 위 2층: 라벨 층 + 선·점 층(모든 라벨 밑) · ✨ 메뉴는 "라벨 정리" 하나만 (②줄 세우기 ③격자 ④가격순 뺌)
               · 🖼 크게 그려 PDF로 저장: 같은 지역을 2배·4배 큰 지도에 그려 라벨 자리를 넓히고 인쇄(PDF로 저장)로 한 장에 담음
+   2026-12-22③ 라벨이 점·선과 따로 놀고 겹치던 문제: 카카오가 라벨 크기를 그릴 때 한 번 재서 기준점을 맞추는데,
+              확대 뒤 라벨 내용이 커지면(세대수·평형 줄) 옛 크기 기준 자리에 남아 있었음 → 지도 위 틀을 크기 0으로, 라벨은 그 안에서 직접 위치
 
    원칙: 다른 탭과 완전히 독립. 네이버 단지 목록은 읽기만 하고, 저장은 이 탭 자기 공간만 씁니다.
    저장: apt.smap.v1     = { 네이버번호: { nm, code, h: { 평형(전용㎡ 정수): { YYYYMM: { s, r, inv, memo, at } } } } }   (금액 = 만원)
@@ -303,6 +305,10 @@ const SiseMap2 = (() => {
 .sm2w{position:relative;cursor:pointer;font-family:var(--sf);user-select:none;-webkit-user-select:none;width:max-content;font-variant-numeric:tabular-nums}
 .sm2w .pt{position:absolute;left:50%;bottom:0;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:var(--lc,#475569);border:2px solid #fff;transform:translateY(50%);box-shadow:0 0 0 1px rgba(15,23,42,.35),0 1px 3px rgba(0,0,0,.35);z-index:2;transition:transform .12s}
 .sm2w .bx{margin-bottom:9px;display:flex;flex-direction:column;align-items:center;transform:translate(var(--dx,0px),var(--dy,0px)) scale(var(--sc,1));transform-origin:50% 100%;touch-action:none;position:relative;z-index:1}
+/* (2026-12-22③) 카카오는 라벨을 그릴 때 잰 크기로 기준점(점 위치)을 맞추고, 나중에 내용이 커져도(확대해서 세대수·평형 줄이 생기는 등) 다음 지도 이동 전까지 그대로 둠
+   → 라벨이 계산한 자리에서 벗어나 선과 따로 놀고 겹쳐 보였음. 지도 위 틀은 크기 0으로 두고 라벨을 그 안에서 직접 위치시켜, 내용이 바뀌어도 기준점이 흔들리지 않게 함 */
+#sm2Map .sm2w{width:0;height:0}
+#sm2Map .sm2w>.bx{position:absolute;left:0;bottom:9px;margin:0;width:max-content;transform:translateX(-50%) translate(var(--dx,0px),var(--dy,0px)) scale(var(--sc,1))}
 .sm2w .ln{position:absolute;left:50%;bottom:-1px;height:2px;border-radius:2px;background:var(--lc,#475569);transform-origin:0 50%;display:none;pointer-events:none;box-shadow:0 0 0 1px rgba(255,255,255,.85);opacity:.8;transition:opacity .12s}
 .sm2w .ln::after{content:'';position:absolute;right:-3px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:inherit;box-shadow:0 0 0 1px rgba(255,255,255,.85)}
 #sm2Map.hv .sm2w .ln{opacity:.22}
