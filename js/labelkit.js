@@ -256,6 +256,7 @@ const LabelKit = (() => {
    * d = { id(고친 값 찾는 이름), name, year, ym(YYYYMM), hh, py('84㎡'), pr(만원), chg(%), future, emph(내 단지), on(선택), badges(html) }
    */
   function render(el, m, d) {
+    if (d.cl) return renderCl(el, m, d);                       // 새 라벨 44가지 (js/cxlabels.js)
     const s = get(m), kind = kindOf(m) === 'sup' ? 'sup' : 'cx', c = colorOf(m, d), e = E(d.id);
     const nm = esc(e.n || d.name), star = e.s ? '<b class="lk-star">★</b>' : '', bd = d.badges || '';
     const ps = parts(s, d, kind);
@@ -286,6 +287,21 @@ const LabelKit = (() => {
     applyOff(el);
     return el;
   }
+  /** 새 라벨: 모양은 js/cxlabels.js 가 그리고, 점·동그라미로 줄이기·옮기기·숨기기는 여기 것을 그대로 씀 */
+  function renderCl(el, m, d) {
+    const s = get(m), e = E(d.id), o = d.cl;
+    const keep = ['mini', 'sp-dot', 'sp-hide'].filter(k => el.classList.contains(k));
+    el.className = ['lk', 'lk-cl', d.emph || e.s ? 'emph' : '', d.on ? 'on' : '', (d.hh || 0) < (s.du || 0) && !o.q.rows.length && !d.emph && !e.s ? 'lk-small' : '', e.h ? 'lk-hid' : '', d.cls || '', ...keep].filter(Boolean).join(' ');
+    el.style.setProperty('--lkc', CxLabels.tone(o.q));
+    el.style.setProperty('--clz', o.sz);
+    el.style.setProperty('--lkr', Math.round(7 + Math.min(d.hh || 0, 3000) / 3000 * 15) + 'px');
+    el._lkm = m; el._lkid = d.id;
+    el.innerHTML = `<div class="lk-b"><div class="cl-fu">${CxLabels.render(o.ds, o.q, o)}</div><div class="cl-nm">${CxLabels.nameOnly(o.ds, o.q)}</div></div><i class="lk-tail"></i><b class="lk-dt">${dotTxt(d.hh || 0)}</b>`;
+    el.dataset.lkname = d.name || '';
+    applyOff(el);
+    return el;
+  }
+  const clOn = (m) => m === 'start' && typeof CxLabels !== 'undefined' && CxLabels.active('pc');
   const isLK = (m) => get(m).ds !== 'legacy';
   /** 지도 확대 정도 → 'far' | 'mid' | 'near'. 지도를 담은 상자에 표시해 두면 CSS 가 모양을 바꿉니다 */
   function stage(m, level) {
@@ -360,8 +376,12 @@ const LabelKit = (() => {
     if (!(k === 'cx' || k === 'sup') || s.ds === 'legacy') { mt.legend.hidden = !mt.opt.legendBox; return; }   // 예전 디자인: 그 지도가 직접 범례를 씀
     if (!s.lg) { mt.legend.hidden = true; return; }
     mt.legend.hidden = false;
+    if (clOn(m)) { const b = CxLabels.band(), n = [`${b[0]}억 미만`, `${b[0]}~${b[1]}억`, `${b[1]}~${b[2]}억`, `${b[2]}억 이상`]; paintLegend(mt, m, '매매 호가', [...CxLabels.CK.map((c, i) => [c, n[i]]), ['#64748b', '호가 없음']]); return; }
     const t = { age: '연식', move: '입주 시기', hh: '세대수', one: '' }[s.cm] || '';
-    const body = `${t ? `<b>${t}</b>` : ''}${legendItems(m).map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}${mt.opt.legendSub ? `<span class="sub">${mt.opt.legendSub()}</span>` : ''}`;
+    paintLegend(mt, m, t, legendItems(m));
+  }
+  function paintLegend(mt, m, t, items) {
+    const body = `${t ? `<b>${t}</b>` : ''}${items.map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}${mt.opt.legendSub ? `<span class="sub">${mt.opt.legendSub()}</span>` : ''}`;
     if (mt.opt.legendBox) { mt.legend.classList.remove('lk-fold'); mt.legend.innerHTML = body; return; }   // 따로 칸이 있는 지도는 접지 않음
     const folded = lgFolded(m);      // 지도 위에 떠 있는 범례만 접고 펼 수 있음
     mt.legend.classList.toggle('lk-fold', folded);
@@ -391,7 +411,9 @@ const LabelKit = (() => {
     const nHid = Object.values(edits).filter(x => x.h).length, nPos = nMoved(m);
     const legacy = s.ds === 'legacy';
     mt.panel.innerHTML = `<div class="lk-ph"><b>🏷 라벨 설정</b><small>${esc(info.name || m)}</small><span class="grow"></span><button type="button" class="lk-x" data-act="close" aria-label="닫기">✕</button></div>
-      ${full ? `<div class="lk-sec"><span>디자인</span>${seg('ds', [...DESIGNS, ...(info.legacy ? [['legacy', '예전 디자인']] : [])], s.ds)}
+      ${m === 'start' && typeof CxLabels !== 'undefined' ? `<div class="lk-sec"><span>새 디자인 (한판정리 호가 · 평형마다 한 줄)</span><button type="button" class="lk-edit${clOn(m) ? ' on' : ''}" data-act="cxl">🎨 ${clOn(m) ? `${esc(CxLabels.nameOf(CxLabels.cfg('pc').ds))} 사용 중 — 바꾸기` : '새 디자인 44가지에서 고르기'}</button>
+        ${clOn(m) ? '<p class="lk-note">전세·투자금·크기·보이는 단지도 이 버튼 안에서 바꿔요. 아래 기존 디자인을 누르면 예전 모양으로 돌아가요.</p>' : ''}</div>` : ''}
+      ${full ? `<div class="lk-sec"><span>${m === 'start' ? '기존 디자인' : '디자인'}</span>${seg('ds', [...DESIGNS, ...(info.legacy ? [['legacy', '예전 디자인']] : [])], clOn(m) ? '' : s.ds)}
         ${legacy ? `<p class="lk-note">${esc(info.legacy)} — 아래 [이 지도만의 설정]에서 꾸밉니다.</p>` : ''}</div>` : ''}
       ${full && !legacy ? `<div class="lk-sec"><span>라벨에 넣을 정보</span><div class="lk-chk">${ITEMS[k].map(([v, n]) => `<label><input type="checkbox" data-it="${v}"${s.it.includes(v) ? ' checked' : ''}> ${n}</label>`).join('')}</div>
         ${s.ds === 'price' && k === 'cx' ? '<p class="lk-note">D 시세 카드는 최근 실거래를 크게 보여 줍니다.</p>' : ''}</div>
@@ -436,6 +458,7 @@ const LabelKit = (() => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.set) {
       const patch = { [b.dataset.set]: b.dataset.v };
+      if (b.dataset.set === 'ds' && clOn(m)) CxLabels.set('pc', { ds: '' });                 // 기존 디자인을 누르면 새 라벨은 끔
       if (b.dataset.v === 'price' && kindOf(m) === 'cx' && !get(m).it.some(x => ['pr', 'chg'].includes(x))) patch.it = [...get(m).it.filter(x => x !== 'yr' && x !== 'hh'), 'py', 'pr', 'chg'];   // 시세 카드 고르면 가격·등락을 같이 켬
       if (b.dataset.v !== 'price' && b.dataset.set === 'ds' && get(m).ds === 'price' && !get(m).it.some(x => ['yr', 'hh'].includes(x))) patch.it = ['yr', 'hh'];
       return set(m, patch);
@@ -444,6 +467,7 @@ const LabelKit = (() => {
     if (b.dataset.my) { const p = (Store.get(PK, {}) || {})[b.dataset.my]; if (p) set(m, p); return; }
     if (b.dataset.mydel) { const ps = Store.get(PK, {}) || {}; delete ps[b.dataset.mydel]; Store.set(PK, ps); return panel(m); }
     const a = b.dataset.act;
+    if (a === 'cxl') { const mt = mounts.get(m); mt.panel.hidden = true; mt.btn.classList.remove('on'); return CxLabels.openDrawer('pc'); }
     if (a === 'close') { const mt = mounts.get(m); mt.panel.hidden = true; mt.btn.classList.remove('on'); return; }
     if (a === 'savepre') {
       const n = (prompt('이 설정의 이름 (예: 임장 지도)') || '').trim(); if (!n) return;

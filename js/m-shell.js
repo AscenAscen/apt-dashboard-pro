@@ -351,6 +351,7 @@ const M = (() => {
         ${pr && pr.drop != null && g === pr.g ? `<span class="${cls(pr.drop)}" style="font-size:12px">전고 ${pct(pr.drop)}</span>` : ''}</div>
       <div class="pk-l2"><span class="m-grow">${q ? `호가 <b style="color:var(--gold)">${qi.s ? eok(qi.s.s) : '-'}</b>${qi.r ? ` · 전 ${eok(qi.r.r)}` : ''} <small class="m-sub">${esc(srcText(q, qi.s ? 's' : 'r'))}</small>` : '<span class="m-sub">' + (pr ? '모아 둔 호가 없음' : '최근 3년 실거래 없음') + '</span>'}</span>
         ${inCmp ? '<span class="m-sub">✓ 비교에 있음</span>' : `<button class="m-btn pk-cmp" data-pkcmp="${g || ''}">${I.nCmp} 비교 담기</button>`}</div>
+      ${typeof CxLabels !== 'undefined' && CxLabels.active('m') && cur === 'map' ? CxLabels.listHtml(CxLabels.quotes(x, (k) => (pr && pr.gs[k] && pr.gs[k].rent) || null)) : ''}
       <p class="pk-more">위로 올리거나 누르면 그래프·실거래 목록 ▴</p>`;
   }
 

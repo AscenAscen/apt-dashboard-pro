@@ -79,6 +79,8 @@ const Start = (() => {
           const pc = Home.pyClass(x.g), cur = cx.cls[pc];
           if (!cur || x.n > cur.n || (x.n === cur.n && x.sale.length > cur.sale.length)) cx.cls[pc] = x;
         }
+        cx.rl = {};                                            // 평형별 가장 최근 전세 실거래 (새 라벨: 한판정리 전세 호가가 없을 때만 씀)
+        for (const x of cx.gs.values()) { let b = null; for (const t of x.rent) if (!b || t.d > b.d) b = t; if (b) cx.rl[x.g] = { d: b.d, price: b.price }; }
         for (const [pc, x] of Object.entries(cx.cls)) {
           x.sale.sort((a, b) => a.d - b.d); x.rent.sort((a, b) => a.d - b.d);
           cx.cls[pc] = { pc, g: x.g, n: x.n, last: x.sale[x.sale.length - 1] || null, rentLast: x.rent[x.rent.length - 1] || null, ...Data.peakTrough(x.sale) };
@@ -97,10 +99,17 @@ const Start = (() => {
   }
 
   /* ═════════ 거르기 ═════════ */
+  /* 새 라벨(js/cxlabels.js)을 고른 상태인지 · 이 단지에 보일 한판정리 호가 줄 (평형·매매 호가 필터 적용) */
+  const clOn = () => typeof CxLabels !== 'undefined' && CxLabels.active('pc');
+  const clAll = (cx) => CxLabels.quotes(cx, (g) => (cx.rl || {})[g] || null);
+  const clRows = (cx, o = CxLabels.cfg('pc')) => CxLabels.filter(clAll(cx), { pcs: st.pys, pmin: o.pmin, pmax: o.pmax });
   function passes(cx) {
     if (forced.has(cx.id)) return true;
     if (st.trk && !isEmph(cx)) return false;
-    if (st.pys.length && !cx.pcs.some(pc => st.pys.includes(pc))) return false;
+    if (clOn()) {
+      const o = CxLabels.cfg('pc');
+      if (!clRows(cx, o).length && !tracked.has(cx.id) && (o.only || st.pys.length || o.pmin || o.pmax)) return false;      // 매매 호가가 없으면 숨김 (시세트래킹 단지는 이름만 남김)
+    } else if (st.pys.length && !cx.pcs.some(pc => st.pys.includes(pc))) return false;
     if (st.hh && !cx.hh) { if (!st.unk) return false; }          // 세대수 모르는 단지: 숨기지 않고 흐리게 (필터 → 체크 해제하면 숨김)
     else if (st.hh && cx.hh < st.hh) return false;
     if (st.age && (!cx.year || NOW_Y - cx.year > st.age)) return false;
@@ -120,7 +129,9 @@ const Start = (() => {
   function labelData(cx) {
     const pc = focusPc(cx), c = pc && cx.cls[pc], last = c && c.last;
     const bd = (lands.has(cx.id) ? '<b class="lk-bd land">랜드마크</b>' : tracked.has(cx.id) ? '<b class="lk-bd mine" title="시세트래킹 단지">★</b>' : '');
-    return { id: cx.id, name: (cx.alias || '').split(',')[0].trim() || cx.name, year: cx.year, hh: cx.hh,
+    const o = clOn() ? CxLabels.cfg('pc') : null;
+    const cl = o ? { ...o, q: CxLabels.pack({ nm: LabelKit.nameOf(cx.id, (cx.alias || '').split(',')[0].trim() || cx.name), star: tracked.has(cx.id) || LabelKit.starred(cx.id), yr: cx.year, hh: cx.hh }, clRows(cx, o), o.max) } : null;
+    return { cl, id: cx.id, name: (cx.alias || '').split(',')[0].trim() || cx.name, year: cx.year, hh: cx.hh,
       py: c && c.g ? `${Math.floor(+c.g)}㎡` : '', pr: last ? last.price : null, chg: c && c.peak && Data.refPrice(c) ? (Data.refPrice(c) / c.peak.price - 1) * 100 : null,
       emph: isEmph(cx), on: !!(OL.cx && OL.cx.id === cx.id), badges: bd };
   }
@@ -143,13 +154,19 @@ const Start = (() => {
   }
   /** 라벨 설정·짧은 이름이 바뀌면 보이는 라벨만 다시 그림 */
   function relabel() { if (!map) return; for (const [id, o] of ovs) if (o.ov.getMap()) place(cxs.get(id)); declutterSoon(); }
+  /** 새 라벨 · "한판 호가만"인데 보일 단지가 없을 때 까닭을 알려 줌 */
+  function clHint() {
+    if (!clOn() || !CxLabels.cfg('pc').only || queue.length || working || !st.codes.length) return;
+    if (!shown().length) msg('이 지역에는 한판정리 매매 호가가 있는 단지가 없어요. (🏷 라벨 → <b>전체 단지</b>로 바꾸면 모두 보여요)');
+  }
   function redraw() {
     if (!map) return;
+    if (clOn()) CxLabels.fresh();
     refreshSets();
     const want = new Set(shown().map(cx => cx.id));
     for (const [id, o] of ovs) if (!want.has(id)) o.ov.setMap(null);
     for (const id of want) { const cx = cxs.get(id); if (pos.has(id)) place(cx); else enqueue(cx); }
-    pump(); declutterSoon(); sideState(); autoRefreshSoon();
+    pump(); declutterSoon(); sideState(); autoRefreshSoon(); clHint();
   }
 
   /* 위치 찾기: 강조 단지 → 화면 가운데 동 → 세대수 큰 순, 6개씩 동시에 */
@@ -227,6 +244,7 @@ const Start = (() => {
     else if (st.tip === 'B') body = tableB(cx);
     else body = viewA(cx, tip.pc);
     const btns = `<div class="cxt-b"><button data-a="ol">경계 보기</button><button data-a="cx">단지 요약</button><button data-a="search">실거래</button><button data-a="trk">${tracked.has(cx.id) ? '⭐ 담김' : '☆ 시세트래킹'}</button><button data-a="naver">네이버 부동산</button></div>`;
+    if (clOn()) body += CxLabels.listHtml(clAll(cx));                  // 새 라벨: 라벨에서 줄인 평형까지 한판정리 호가를 모두
     t.innerHTML = head + body + (tipPin || sheet ? btns : `<div class="cxt-hint">누르면 고정·경계 보기 · ${st.tip === 'A' ? '← → 평형 바꾸기' : 'A/B 모양은 왼쪽 필터에서'}</div>`);
     t.className = 'cxtip' + (sheet ? ' sheet' : '') + (tipPin ? ' pin' : '') + (st.tip === 'B' ? ' wide' : '');
     t.hidden = false;
@@ -1065,6 +1083,7 @@ const Start = (() => {
     build();
     LabelKit.mount('start', { el: $('stMap'), host: $('stWrap') });
     LabelKit.on('start', relabel);
+    if (typeof CxLabels !== 'undefined') CxLabels.onChange(() => { redraw(); clHint(); LabelKit.legend('start'); });       // 새 라벨 설정이 바뀌면 단지 거르기부터 다시
     inited = true;
     sideState(); lyBadge();
     document.addEventListener('keydown', (e) => {

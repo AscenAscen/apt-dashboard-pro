@@ -25,7 +25,7 @@ const AutoSync = (() => {
   const YARD = ['apt.yard.v1', 'apt.yardSurveys.v1', 'apt.yardPicks.v1', 'apt.yardOpts.v1', 'apt.yardRank.v1'];   // 1등뽑기 (+ 2026.12 5분위 순위)
   const YM = ['apt.yardmap.v1'];
   const OPN = ['apt.onepan.v1', 'apt.onepanOpts.v1'];                                          // 한판정리: 단지·호가 · 지역 순서·억대 칸·필터 (js/onepan.js)                                                                 // 앞마당 지역 판 (켜짐 상태·급지 색·추가한 지역)
-  const LBL = ['apt.labels.v1', 'apt.labelEdits.v1', 'apt.labelPresets.v1', 'apt.olFix.v1'];   // + 홈 단지 경계에서 손으로 고친 필지                  // 지도 라벨 설정·짧은 이름·숨김·강조 (js/labelkit.js)
+  const LBL = ['apt.labels.v1', 'apt.labelEdits.v1', 'apt.labelPresets.v1', 'apt.olFix.v1', 'apt.cxLabels.v1'];   // + 홈 단지 경계에서 손으로 고친 필지                  // 지도 라벨 설정·짧은 이름·숨김·강조 (js/labelkit.js)
   const OPC = ['apt.onepage.v1', 'apt.cmp2.v1'];                                                // 원페이지 글 · 비교 탭(양식·적은 값·저장한 세트). 화면 설정(apt.onepageUi.v1·apt.cmp2Ui.v1)은 이 기기만
   const LAND = ['apt.land.v1', 'apt.landMonths.v1', 'apt.landboard.v1'];                       // 랜드마크 탭: 단지·시세 기록 · 판 가격 구간 (js/land.js · js/landboard.js)
   const IMM = 'apt.imjangMap.v1';                                                               // 임장지도: 그린 선(line)만 맞춤 — 지도 위치·지역·필터는 기기마다 따로 (js/imjangmap.js)
@@ -35,11 +35,11 @@ const AutoSync = (() => {
   const LOC = ['apt.m.loc.v1'];                                                                 // 2026.12.21 휴대폰 "내 위치" 표시 모양·색·크기·옵션 (js/m-locate.js)
   const KEYS = [...TRK, ...TRK_ETC, ...YARD, ...YM, ...LBL, ...OPC, ...LAND, IMM, ...SUP, SUPO, ...OPN, ...SMP, ...LOC];
   const CV = 4;                                                                                  // 이 코드의 동기화 버전 (저장소 파일에 같이 적음 — 더 큰 값이 보이면 "새로고침하세요")
-  const LEGACY = [...TRK, ...TRK_ETC, ...YARD.filter(k => k !== 'apt.yardRank.v1'), ...YM, ...LBL];   // (5분위 순위는 새 항목이라 예전 기기 몫이 아님)                                  // 항목 목록(keys)이 없는 예전 기기가 맡았던 것 — 나머지는 "모르는 항목"으로 취급
+  const LEGACY = [...TRK, ...TRK_ETC, ...YARD.filter(k => k !== 'apt.yardRank.v1'), ...YM, ...LBL.filter(k => k !== 'apt.cxLabels.v1')];   // (5분위 순위는 새 항목이라 예전 기기 몫이 아님)                                  // 항목 목록(keys)이 없는 예전 기기가 맡았던 것 — 나머지는 "모르는 항목"으로 취급
   const SNAP = 'autosync.snap', SNAP_N = 3;
   const NAMES = { 'apt.tracking.v1': '시세트래킹 단지', 'apt.folders.v1': '트래킹 폴더', 'apt.trkMonths.v1': '트래킹 달', 'apt.survey.v1': '전수조사 값', 'apt.trkPins.v1': '고정한 폴더',
     'apt.yard.v1': '1등뽑기 기록', 'apt.yardSurveys.v1': '1등뽑기 조사', 'apt.yardPicks.v1': '1등뽑기 선택', 'apt.yardRank.v1': '1등뽑기 5분위 순위', 'apt.yardOpts.v1': '1등뽑기 설정', 'apt.yardmap.v1': '앞마당 지역 판', 'apt.onepan.v1': '한판정리 단지', 'apt.onepanOpts.v1': '한판정리 설정',
-    'apt.labels.v1': '지도 라벨 설정', 'apt.labelEdits.v1': '라벨 고친 이름', 'apt.labelPresets.v1': '라벨 프리셋', 'apt.olFix.v1': '단지 경계 고친 필지',
+    'apt.labels.v1': '지도 라벨 설정', 'apt.labelEdits.v1': '라벨 고친 이름', 'apt.labelPresets.v1': '라벨 프리셋', 'apt.olFix.v1': '단지 경계 고친 필지', 'apt.cxLabels.v1': '새 라벨 디자인·내 디자인',
     'apt.onepage.v1': '원페이지 글', 'apt.cmp2.v1': '비교 탭 기록', 'apt.land.v1': '랜드마크 단지', 'apt.landMonths.v1': '랜드마크 시세 달', 'apt.landboard.v1': '랜드마크 판 설정', 'apt.imjangMap.v1': '임장지도 선',
     'apt.supply.v1': '공급지도 자료', 'apt.supplyPins.v1': '공급지도 찍은 위치', 'apt.supplyStyles.v1': '공급지도 내 스타일', 'apt.supplyOpts.v1': '공급지도 라벨 모양', 'apt.smap.v1': '시세지도 호가', 'apt.smapStyle.v1': '시세지도 즐겨찾기·가격 색', 'apt.smapPos.v1': '시세지도 라벨 위치', 'apt.smapAdd.v1': '시세지도 직접 추가 단지', 'apt.smapHide.v1': '시세지도 숨긴 단지' };
   const nm = (k) => NAMES[k] || k;
@@ -139,7 +139,7 @@ const AutoSync = (() => {
     if (chg(YM)) { YM.forEach(put); if (typeof YardMap !== 'undefined' && YardMap.reload) YardMap.reload(); n++; }
     if (chg(OPN)) { OPN.forEach(put); if (typeof OnePan !== 'undefined' && OnePan.reload) OnePan.reload(); n++; }
     if (chg(SMP)) { SMP.forEach(put); if (typeof SiseMap2 !== 'undefined' && SiseMap2.reload) SiseMap2.reload(); n++; }
-    if (chg(LBL)) { LBL.forEach(put); if (typeof LabelKit !== 'undefined') LabelKit.reload(); n++; }
+    if (chg(LBL)) { LBL.forEach(put); if (typeof LabelKit !== 'undefined') LabelKit.reload(); if (typeof CxLabels !== 'undefined') CxLabels.reload(); n++; }
     if (chg(LOC)) { LOC.forEach(put); if (typeof M !== 'undefined' && M.Loc && M.Loc.reload) M.Loc.reload(); n++; }   // 내 위치 표시 설정 (휴대폰)
     if (chg(OPC)) {                                 // 원페이지 글 · 비교 탭
       OPC.forEach(put);

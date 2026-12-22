@@ -92,16 +92,19 @@ const SmapStyles = (() => {
       `<span style="background:#f8fafc;color:#475569;padding:0 5px">평형</span><span style="background:#f8fafc;color:#475569;padding:0 5px">매매</span>${c.show.r ? '<span style="background:#f8fafc;color:#475569;padding:0 5px">전세</span>' : ''}` +
       col(c, r => `<span style="${op(r)}padding:0 5px;color:#111">${E(r.gs)}</span><span style="${op(r)}background:${r.col};color:${r.fg};padding:0 5px;font-weight:700">${r.sT}</span>${c.show.r ? `<span style="${op(r)}background:${r.pbg};color:${r.pfg};padding:0 5px">${r.rT}</span>` : ''}`) + '</div>'],
   };
-  const GROUPS = [['all', '전체'], ['S', '세련'], ['C', '깔끔'], ['D', '단순'], ['I', '정보 특화'], ['base', '기본 (A~O)']];
-  const LIST = Object.keys(D).map(id => ({ id, g: D[id][0], name: D[id][1], one: !!D[id][2] }));
+  const GROUPS = [['all', '전체'], ['S', '세련'], ['C', '깔끔'], ['D', '단순'], ['I', '정보 특화'], ['base', '기본 (A~O)'], ['N', '새 디자인 44'], ['M', '내 디자인']];
+  const LIST0 = Object.keys(D).map(id => ({ id, g: D[id][0], name: D[id][1], one: !!D[id][2] }));
+  /* 2026.12.23: 세 지도가 함께 쓰는 새 디자인 44가지 + 내 디자인 (js/cxlabels.js) — 평형 하나에 한 줄 */
+  const NEW = typeof CxLabels !== 'undefined' ? CxLabels : null;
+  const list = () => (NEW ? [...LIST0, ...NEW.all().map(d => ({ id: d.id, g: d.my ? 'M' : 'N', name: d.name, one: false }))] : LIST0);
   const DARK = new Set(['S1', 'D', 'G']);                         // 이름만 있는 단지(시세 없음)를 어두운 모양으로
   const FAV0 = ['S1', 'S3', 'A', 'C1', 'C2', 'C6', 'D2', 'D3', 'J', 'I3', 'I6'];   // 처음 즐겨찾기 (추천)
 
   /** 시세가 있는 단지 라벨 */
-  function render(id, c) { const d = D[id] || D.S1; return d[1] && c.rep ? d[3](c) : bare(id, c); }
+  function render(id, c) { if (NEW && NEW.has(id)) return c.rep && c.rows.some(r => r.sN != null) ? NEW.fromSmap(id, c) : bare(id, c); const d = D[id] || D.S1; return d[1] && c.rep ? d[3](c) : bare(id, c); }
   /** 시세가 없는 단지: 이름만 작게 (가까이 볼 때는 연식·세대수도) */
   function bare(id, c) {
-    const dark = DARK.has(id);
+    const dark = DARK.has(id) || (NEW && NEW.isDark(id));
     return `<div class="bdx bare" style="background:${dark ? 'rgba(15,23,42,.82)' : 'rgba(255,255,255,.92)'};color:${dark ? '#e2e8f0' : '#334155'};border:1px solid ${dark ? 'rgba(214,179,122,.5)' : '#cbd5e1'};border-radius:6px;padding:1px 6px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.2)">` +
       `<div class="nmx" style="font-size:11px;font-weight:600;${NW}">${E(c.nm)}${kt(c)}</div>${c.sub ? `<div style="font-size:10px;opacity:.8;${NW}">${E(c.sub)}</div>` : ''}</div>`;
   }
@@ -122,5 +125,5 @@ const SmapStyles = (() => {
   const fgOf = (h) => (lum(h) > 0.4 ? '#1a1205' : '#ffffff');                        // 바탕이 밝으면 검정 글자, 어두우면 흰 글자
   const liteOf = (h) => (lum(h) < 0.25 ? mix(h, '#ffffff', 0.45) : h);                  // 어두운 라벨 위에서 읽히게
   const pastel = (h) => ({ bg: mix(h, '#ffffff', 0.82), fg: lum(h) > 0.4 ? mix(h, '#000000', 0.6) : mix(h, '#000000', 0.25) });
-  return { LIST, GROUPS, FAV0, PRESETS, render, bare, fgOf, liteOf, pastel, mix, lum };
+  return { get LIST() { return list(); }, GROUPS, FAV0, PRESETS, render, bare, fgOf, liteOf, pastel, mix, lum };
 })();

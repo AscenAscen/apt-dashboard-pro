@@ -19,6 +19,11 @@
   const DEF = { view: null, ly: { cx: 1, pr: 1, my: 1, trk: 1, sup: 0, sch: 0, mart: 0 }, f: { hh: 300, age: 0, kinds: ['A01', 'A04', 'B01'], pmin: 0, pmax: 0 } };
   const LAYERS = [['cx', '단지'], ['pr', '가격'], ['my', '내 호가'], ['trk', '트래킹'], ['sup', '공급'], ['sch', '학교'], ['mart', '마트']];
   const KIND = { A04: '재건축', B01: '분양권' };
+  /* 새 라벨 (js/cxlabels.js · 2026.12.23) — 🏷 라벨에서 디자인을 고른 동안만 켜짐. 기존 라벨이면 아래 코드는 예전 그대로 */
+  const CL = typeof CxLabels !== 'undefined' ? CxLabels : null;
+  const clOn = () => !!CL && CL.active('m');
+  const clAll = (x) => CL.quotes(x, (g) => { const pr = M.priceNow(x.code, x.key); return (pr && pr.gs[g] && pr.gs[g].rent) || null; });
+  const clRows = (x) => CL.filter(clAll(x), CL.cfg('m'));
   const NOW_Y = new Date().getFullYear(), NOW_YM = NOW_Y * 100 + new Date().getMonth() + 1;
   const CX_LV = 6, POI_LV = 4, SUP_LV = 8, MAX_LABELS = 260, PR_LV = 4;   // PR_LV: 이만큼 확대했을 때만 라벨에 가격 (2026.12.21)
   let st = null, root = null, map = null, geocoder = null, places = null, idleT = null, seq = 0;
@@ -88,15 +93,22 @@
     return true;
   }
   function labelHtml(x, id) {
+    if (clOn()) return clLabel(x, id);
     const my = st.ly.my ? mine.get(id) : null, trk = st.ly.trk && trkSet.has(id);
     const yy = x.yr ? `'${String(x.yr).slice(2)}` : '', hh = x.hh ? (+x.hh).toLocaleString() : '';
     const pr = st.ly.pr && map && map.getLevel() <= PR_LV ? M.priceNow(x.code, x.key) : null;
     const pl = pr && (pr.sale || pr.rent) ? `<em class="mk-p">${pr.sale ? `<b class="s">매 ${eokS(pr.sale.price)}</b>` : ''}${pr.rent ? `<b class="r">전 ${eokS(pr.rent.price)}</b>` : ''}</em>${pr.drop != null && pr.sale ? `<em class="mk-d ${pr.drop >= 0.05 ? 'up' : pr.drop <= -0.05 ? 'dn' : ''}">전고 ${pr.drop > 0 ? '+' : ''}${pr.drop.toFixed(0)}%</em>` : ''}` : '';
     return `<div class="mk${trk ? ' trk' : ''}${my ? ' my' : ''}${pl ? ' hasp' : ''}"><b>${trk ? '★ ' : ''}${esc(x.nvName || x.name)}</b><span>${[yy, hh].filter(Boolean).join(' · ')}${KIND[x.kind] ? ` · ${KIND[x.kind]}` : ''}</span>${pl}${my ? `<i>${eok(my.s)}<small> ${my.ym % 100}월 호가</small></i>` : ''}</div>`;
   }
+  function clLabel(x, id) {
+    const o = CL.cfg('m'), trk = st.ly.trk && trkSet.has(id), q = CL.pack({ nm: x.nvName || x.name, star: trk, yr: x.yr, hh: x.hh, kt: KIND[x.kind] }, clRows(x), o.max);
+    const near = map && map.getLevel() <= PR_LV;                        // 멀리서는 이름만, 확대하면 평형별 호가까지
+    return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q)};--clz:${o.sz}">${near ? CL.render(o.ds, q, o) : CL.nameOnly(o.ds, q)}</div>`;
+  }
   async function drawCx() {
     const my = ++seq, lv = map.getLevel(), b = bounds();
     refreshMine();
+    const cl = clOn(), clc = cl ? CL.cfg('m') : null, clF = cl && CL.filtering(clc); if (cl) CL.fresh();
     const want = new Map();
     let list = [];
     try { list = Finder.all(); } catch (e) { list = []; }
@@ -105,9 +117,13 @@
     const pad = (b.n - b.s) * 0.1;
     for (const x of list) {
       if (!x.nlat || !x.nlng) continue;
-      const id = `${x.code}|${x.key}`, special = (st.ly.trk && trkSet.has(id)) || (st.ly.my && mine.has(id));
-      if (!showAll && !special) continue;
+      const id = `${x.code}|${x.key}`, special = (st.ly.trk && trkSet.has(id)) || (!cl && st.ly.my && mine.has(id));
+      if (!showAll && !special && !(cl && st.ly.cx)) continue;
       if (!inB(b, +x.nlat, +x.nlng, pad)) continue;
+      if (cl && !special) {                                              // 새 라벨: 매매 호가가 있는 단지는 세대수·연식 필터와 상관없이 보임 · 없으면 "전체 단지"일 때만
+        if (clRows(x).length) { want.set(id, { x, lat: +x.nlat, lng: +x.nlng }); continue; }
+        if (clc.only || clF || !showAll) continue;
+      }
       if (!passes(x, id) && !special) continue;
       want.set(id, { x, lat: +x.nlat, lng: +x.nlng });
     }
@@ -122,7 +138,7 @@
       }
     }
     // 가격대 필터 (최근 매매 실거래 · 트래킹·내 호가 단지는 늘 보임) — 이 화면의 지역 실거래를 한 번에 받아 거름
-    const rg = pRange();
+    const rg = cl ? null : pRange();
     if (rg && want.size) {
       const codes = [...new Set([...want.values()].map(w => w.x.code))];
       try { await Promise.all(codes.map(c => M.regionPrices(c))); } catch (e) { /* 무시 */ }
@@ -148,18 +164,20 @@
       }
       o.el.innerHTML = labelHtml(w.x, id);
     }
-    if (st.ly.pr && lv <= PR_LV && ids.length) {                       // 라벨 가격: 이 화면의 지역 실거래를 한 번에 받아 라벨을 다시 그림
-      const codes = [...new Set(ids.map(id => ovs.get(id) && ovs.get(id).x.code).filter(Boolean))].filter(c => !prDone.has(c));
+    if ((cl ? clc.rent || clc.inv : st.ly.pr) && lv <= PR_LV && ids.length) {                       // 라벨 가격: 이 화면의 지역 실거래를 한 번에 받아 라벨을 다시 그림
+      const src = cl ? ids.filter(id => ovs.get(id) && clRows(ovs.get(id).x).some(r => r.need)) : ids;   // 새 라벨은 전세 호가가 없는 평형이 있을 때만 실거래를 받음
+      const codes = [...new Set(src.map(id => ovs.get(id) && ovs.get(id).x.code).filter(Boolean))].filter(c => !prDone.has(c));
       if (codes.length) Promise.all(codes.map(c => M.regionPrices(c).then(() => prDone.add(c)).catch(() => {}))).then(() => {
         if (my !== seq || !map) return;
         for (const [id, o] of ovs) o.el.innerHTML = labelHtml(o.x, id);
         declutter();
       });
     }
-    hint(!st.ly.cx ? '' : lv > CX_LV ? (ids.length ? '확대하면 모든 단지 라벨이 보여요' : '지도를 확대하면 단지가 보여요') : !ids.length ? '이 근처는 네이버 단지 목록이 없거나 필터에 맞는 단지가 없어요' : '');
+    if (cl && st.ly.cx && (clc.only || clF)) hint(ids.length ? '' : !CL.hasOp() ? '한판정리에 넣은 호가가 없어요. 🏷 라벨에서 [전체 단지]를 눌러 보세요' : '이 근처에는 조건에 맞는 매매 호가가 없어요');
+    else hint(!st.ly.cx ? '' : lv > CX_LV ? (ids.length ? '확대하면 모든 단지 라벨이 보여요' : '지도를 확대하면 단지가 보여요') : !ids.length ? '이 근처는 네이버 단지 목록이 없거나 필터에 맞는 단지가 없어요' : '');
     declutter();
   }
-  const prio = (x, id) => (trkSet.has(id) ? 1e7 : 0) + (mine.has(id) ? 5e6 : 0) + (+x.hh || 0);
+  const prio = (x, id) => (trkSet.has(id) ? 1e7 : 0) + (mine.has(id) ? 5e6 : 0) + (+x.hh || 0);      // (새 라벨도 같은 순서: 트래킹 → 호가 있는 단지 → 세대수)
   function declutter() {
     const box = $('#mMap') && $('#mMap').getBoundingClientRect(); if (!box) return;
     const items = [...ovs.entries()].map(([id, o]) => ({ id, o })).sort((a, b) => prio(b.o.x, b.id) - prio(a.o.x, a.id));
@@ -244,6 +262,17 @@
     map.setLevel(Math.min(map.getLevel(), 3)); map.setCenter(new kakao.maps.LatLng(p.lat, p.lng));
     setTimeout(() => openCx(Object.assign({}, x, { nlat: p.lat, nlng: p.lng })), 300);
   }
+  /** 🏷 라벨: 지도를 보면서 바꾸도록 아래 반쪽만 덮는 창 */
+  function openLabels() {
+    if (!CL) return toast('라벨 파일(js/cxlabels.js)이 없어요. 파일이 모두 올라갔는지 확인해 주세요.');
+    if (M.closePeek) M.closePeek();
+    let best = null;                                                      // 미리보기: 지금 화면에서 평형이 가장 많은 단지
+    for (const o of ovs.values()) { const r = CL.filter(clAll(o.x), {}); if (r.length && (!best || r.length > best.r.length)) best = { x: o.x, r }; }
+    const body = M.sheet('<div></div>', { onClose: () => CL.unmountUi() });
+    const sh = body.closest('.m-sheet'); if (sh) sh.classList.add('cl-live');
+    CL.mountUi(body, 'm', { close: () => M.close(), sample: best ? CL.pack({ nm: best.x.nvName || best.x.name, yr: best.x.yr, hh: best.x.hh }, best.r, 3) : null });
+  }
+  if (CL) CL.onChange(() => { if (map) { drawCx(); paintTop(); } });
   function openFilter() {
     const body = M.sheet('<div id="mfF"></div>');
     const drawF = () => {
@@ -251,15 +280,20 @@
       $('#mfF', body).innerHTML = `<div class="cx-head"><div class="cx-name">지도 필터</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
         <p class="m-label" style="margin-top:12px">세대수</p><div class="m-chips">${[0, 200, 300, 500, 1000].map(v => `<button class="m-chip${f.hh === v ? ' on' : ''}" data-hh="${v}">${v ? v + '세대+' : '전체'}</button>`).join('')}</div>
         <p class="m-label" style="margin-top:12px">연식</p><div class="m-chips">${[[0, '전체'], [5, '5년 이내'], [10, '10년 이내'], [20, '20년 이내'], [30, '30년 이내']].map(([v, t]) => `<button class="m-chip${f.age === v ? ' on' : ''}" data-age="${v}">${t}</button>`).join('')}</div>
-        <p class="m-label" style="margin-top:12px">매매가 <span class="m-sub">최근 매매 실거래 · 1억 단위</span></p>
+        ${clOn() ? `<p class="m-label" style="margin-top:12px">전용면적 <span class="m-sub">매매 호가가 있는 평형</span></p><div class="m-chips">${CL.PCS.map(([k, t]) => `<button class="m-chip${CL.cfg('m').pcs.includes(k) ? ' on' : ''}" data-clpc="${k}">${t}</button>`).join('')}</div>
+        <p class="m-label" style="margin-top:12px">매매 호가 <span class="m-sub">한판정리 · 1억 단위</span></p>
+        <div class="m-row"><select class="m-input" data-clmin aria-label="최저">${PSTEPS.map(v => `<option value="${v}"${+CL.cfg('m').pmin === v ? ' selected' : ''}>${v ? v + '억부터' : '처음부터'}</option>`).join('')}</select><span class="m-sub">~</span>
+          <select class="m-input" data-clmax aria-label="최고">${PSTEPS.map(v => `<option value="${v}"${+CL.cfg('m').pmax === v ? ' selected' : ''}>${v ? v + '억까지' : '끝까지'}</option>`).join('')}</select></div>` : `<p class="m-label" style="margin-top:12px">매매가 <span class="m-sub">최근 매매 실거래 · 1억 단위</span></p>
         <div class="m-row"><select class="m-input" data-pmin aria-label="최저">${PSTEPS.map(v => `<option value="${v}"${(f.pmin || 0) === v ? ' selected' : ''}>${v ? v + '억부터' : '처음부터'}</option>`).join('')}</select><span class="m-sub">~</span>
           <select class="m-input" data-pmax aria-label="최고">${PSTEPS.map(v => `<option value="${v}"${(f.pmax || 0) === v ? ' selected' : ''}>${v ? v + '억까지' : '끝까지'}</option>`).join('')}</select></div>
-        ${f.pmin || f.pmax ? '<p class="m-note" style="margin:4px 0 0">켜 두면 실거래가 없는 단지(분양권·신축)는 숨겨져요. <button class="m-chip" data-pclear style="min-height:28px">가격대 끄기</button></p>' : ''}
+        ${f.pmin || f.pmax ? '<p class="m-note" style="margin:4px 0 0">켜 두면 실거래가 없는 단지(분양권·신축)는 숨겨져요. <button class="m-chip" data-pclear style="min-height:28px">가격대 끄기</button></p>' : ''}`}
         <p class="m-label" style="margin-top:12px">종류</p><div class="m-chips">${[['A01', '아파트'], ['A04', '재건축'], ['B01', '분양권']].map(([k, t]) => `<button class="m-chip${f.kinds.includes(k) ? ' on' : ''}" data-kind="${k}">${t}</button>`).join('')}</div>
         <p class="m-note" style="margin-top:12px">트래킹 단지와 내 호가가 있는 단지는 필터와 상관없이 늘 보여요.</p>`;
     };
     drawF();
     body.addEventListener('change', (e) => {
+      const c = e.target.closest('[data-clmin],[data-clmax]');
+      if (c) { const o = CL.cfg('m'), p = { pmin: o.pmin, pmax: o.pmax }; p[c.dataset.clmin != null ? 'pmin' : 'pmax'] = +c.value; if (p.pmin && p.pmax && p.pmax < p.pmin) [p.pmin, p.pmax] = [p.pmax, p.pmin]; CL.set('m', p); return drawF(); }
       const a = e.target.closest('[data-pmin],[data-pmax]'); if (!a) return;
       st.f[a.dataset.pmin != null ? 'pmin' : 'pmax'] = +a.value;
       if (st.f.pmin && st.f.pmax && st.f.pmax < st.f.pmin) [st.f.pmin, st.f.pmax] = [st.f.pmax, st.f.pmin];
@@ -267,6 +301,7 @@
     });
     body.addEventListener('click', (e) => {
       const t = e.target; let b;
+      if ((b = t.closest('[data-clpc]'))) { const a = CL.cfg('m').pcs, k = b.dataset.clpc; CL.set('m', { pcs: a.includes(k) ? a.filter(v => v !== k) : [...a, k] }); return drawF(); }
       if ((b = t.closest('[data-hh]'))) st.f.hh = +b.dataset.hh;
       else if ((b = t.closest('[data-age]'))) st.f.age = +b.dataset.age;
       else if ((b = t.closest('[data-kind]'))) { const k = b.dataset.kind, s = new Set(st.f.kinds); if (s.has(k)) s.delete(k); else s.add(k); st.f.kinds = [...s]; }
@@ -279,8 +314,9 @@
   function hint(t) { const h = $('#mMapHint'); if (!h) return; h.textContent = t || ''; h.hidden = !t; }
   function paintTop() {
     const c = $('#mMapLy'); if (!c) return;
-    c.innerHTML = LAYERS.map(([k, n]) => `<button class="m-chip${st.ly[k] ? ' on' : ''}" data-ly="${k}">${n}</button>`).join('');
-    const f = st.f, n = (f.hh ? 1 : 0) + (f.age ? 1 : 0) + (f.kinds.length < 3 ? 1 : 0) + (f.pmin || f.pmax ? 1 : 0), fb = $('#mMapFilt');
+    const cl = clOn();                                                    // 새 라벨: [가격]·[내 호가] 칩 대신 [한판 호가만]
+    c.innerHTML = (cl ? `<button class="m-chip${CL.cfg('m').only ? ' on' : ''}" data-clonly>한판 호가만</button>` : '') + LAYERS.filter(([k]) => !cl || (k !== 'pr' && k !== 'my')).map(([k, n]) => `<button class="m-chip${st.ly[k] ? ' on' : ''}" data-ly="${k}">${n}</button>`).join('');
+    const f = st.f, n = (f.hh ? 1 : 0) + (f.age ? 1 : 0) + (f.kinds.length < 3 ? 1 : 0) + (cl ? (CL.cfg('m').pcs.length ? 1 : 0) + (CL.cfg('m').pmin || CL.cfg('m').pmax ? 1 : 0) : f.pmin || f.pmax ? 1 : 0), fb = $('#mMapFilt');
     if (fb) { fb.classList.toggle('on', !!n); fb.dataset.n = n || ''; }
   }
 
@@ -292,6 +328,7 @@
         <div class="map-tools">
           <button class="map-tool" data-me aria-label="내 위치"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
           <button class="map-tool" id="mMapFilt" data-filt aria-label="필터"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></svg></button>
+          <button class="map-tool" data-label aria-label="라벨 디자인"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.3"/></svg><span style="font-size:10px">라벨</span></button>
           <button class="map-tool imj" data-imjang aria-label="임장 모드"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 19l5-12 4 8 5-10"/><circle cx="5" cy="19" r="1.5"/><circle cx="19" cy="5" r="1.5"/></svg><span>임장</span></button></div>
         <div class="map-hint" id="mMapHint" hidden></div></div>`;
       paintTop();
@@ -301,6 +338,8 @@
         if ((b = t.closest('[data-ly]'))) { const k = b.dataset.ly; st.ly[k] = st.ly[k] ? 0 : 1; save(); paintTop(); if (map) { drawCx(); drawLayers(); if ((k === 'sch' || k === 'mart') && st.ly[k] && map.getLevel() > POI_LV) toast('학교·마트는 더 확대하면 보여요'); if (k === 'pr' && st.ly.pr && map.getLevel() > PR_LV) toast('가격은 지도를 조금 더 확대하면 라벨에 보여요'); } return; }
         if (t.closest('[data-me]')) return map ? myLocation() : null;
         if (t.closest('[data-filt]')) return openFilter();
+        if (t.closest('[data-label]')) return openLabels();
+        if (t.closest('[data-clonly]')) return CL.set('m', { only: CL.cfg('m').only ? 0 : 1 });
         if (t.closest('[data-imjang]')) return map && M.openImjang ? M.openImjang() : toast('지도를 불러온 뒤에 눌러 주세요.');
       });
       if (!KMap.ready()) { $('#mMap', el).innerHTML = '<p class="m-empty" style="padding-top:40vh">카카오 지도 키가 없어요. (js/config.js)</p>'; return; }

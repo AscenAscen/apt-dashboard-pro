@@ -659,7 +659,8 @@ const SiseMap2 = (() => {
     const pS = prev.slice().reverse().map(y => h[y]).find(x => x.s != null), pR = prev.slice().reverse().map(y => h[y]).find(x => x.r != null);
     const pz = SS ? SS.pastel(c) : { bg: '#f1f5f9', fg: '#111' };
     const sup = (t) => (st.sh.src ? `<sup style="font-size:8px;opacity:.85;margin-left:1px">${t}</sup>` : ''), src = q.src || {};
-    return { g: r.g, gt: gText(cx, r.g), gs: gShort(cx, r.g), sT: fmt(q.s) + (q.sk ? sup('세') : ''), rT: fmt(q.r) + (src.r === 'x' ? sup('실') : ''), iT: iv ? fmt(iv.v) + (iv.man ? '✎' : '') : '',
+    return { sP: fmt(q.s), rP: fmt(q.r), iP: iv ? fmt(iv.v) : '', sk: !!q.sk, rx: src.r === 'x',      // 새 디자인(js/cxlabels.js)용: 표시 없는 숫자
+      g: r.g, gt: gText(cx, r.g), gs: gShort(cx, r.g), sT: fmt(q.s) + (q.sk ? sup('세') : ''), rT: fmt(q.r) + (src.r === 'x' ? sup('실') : ''), iT: iv ? fmt(iv.v) + (iv.man ? '✎' : '') : '',
       sN: q.s == null ? null : q.s / 10000, rN: q.r == null ? null : q.r / 10000, iN: iv ? iv.v / 10000 : null, ratio, ratioT: ratio == null ? '' : Math.round(ratio) + '%',
       col: c, fg: SS ? SS.fgOf(c) : '#fff', lite: SS ? SS.liteOf(c) : c, pbg: pz.bg, pfg: pz.fg, dim: r.dim,
       dS: q.s != null && pS ? (q.s - pS.s) / 10000 : null, dR: q.r != null && pR ? (q.r - pR.r) / 10000 : null,
@@ -670,7 +671,7 @@ const SiseMap2 = (() => {
     const rep = repOf(rows), use = mode === 'name' ? (rep ? [rep] : []) : rows, rc = use.map(r => rowCtx(cx, r));
     const yy = cx.yr ? `'${String(cx.yr).slice(2)}` : '', hh = cx.hh ? cx.hh.toLocaleString() + '세대' : '';
     const sub = mode === 'full' ? (cx.kind === 'B01' && !cx.yr ? '입주 예정' : [cx.ym ? "'" + cx.ym : '', hh].filter(Boolean).join(' · ')) : '';
-    return { nm: shortName(cx.nm), full: cx.nm, yy: mode === 'full' ? yy : '', ym: cx.ym ? "'" + cx.ym : '', hh: mode === 'full' ? hh : '', sub, age: ageColor(cx),
+    return { nm: shortName(cx.nm), full: cx.nm, yy: mode === 'full' ? yy : '', ym: cx.ym ? "'" + cx.ym : '', hh: mode === 'full' ? hh : '', hhN: mode === 'full' ? cx.hh : 0, sub, age: ageColor(cx),
       kt: cx.kind === 'A04' ? '재건축' : cx.kind === 'B01' ? '분양권' : '', mode, show: { r: !!st.sh.showR, inv: !!st.sh.inv, ratio: !!st.sh.ratio },
       rows: rc, rep: rep ? rc[use.indexOf(rep)] || rowCtx(cx, rep) : null };
   }
@@ -724,6 +725,7 @@ const SiseMap2 = (() => {
     const m = $('sm2Map'); if (m) m.classList.toggle('hv', !!hovO && hovO.mode !== 'dot' && !hovO.ar);
   }
   function redraw() {
+    opBadge();
     if (!map) return;
     const lv = map.getLevel(), b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast();
     const dy = (ne.getLat() - sw.getLat()) * 0.15, dx = (ne.getLng() - sw.getLng()) * 0.15;
@@ -1118,7 +1120,7 @@ const SiseMap2 = (() => {
     const m = $('sm2Map'); if (m) m.style.setProperty('--sf', fam);
     root.style.setProperty('--sc', st.sh.sc || 1);
   }
-  const dName = (id) => { const d = SS && SS.LIST.find(x => x.id === id); return d ? `${id} ${d.name}` : id; };
+  const dName = (id) => { const d = SS && SS.LIST.find(x => x.id === id); return d ? (d.g === 'M' ? `내 디자인 · ${d.name}` : `${id} ${d.name}`) : id; };
   function fillDs() {
     const sel = $('sm2Ds'); if (!sel) return;
     const ids = [...new Set([...(stl.fav || []), st.sh.design])].filter(id => SS && SS.LIST.some(d => d.id === id));
@@ -1228,13 +1230,14 @@ const SiseMap2 = (() => {
     const pc = c.rep ? c.rep.col : '#cbd5e1';
     const wcls = `sm2w m-full has${stl.col.tgt.name ? ' pn' : ''}${stl.col.tgt.bd ? ' pb' : ''}`;
     $('sm2Gal').innerHTML = `<div class="in"><div class="hd"><b style="font-size:15px">🎨 디자인 고르기</b>${SS.GROUPS.map(([k, t]) => `<button class="mini${galG === k ? ' on' : ''}" data-gg="${k}">${t}</button>`).join('')}
-        <span class="grow"></span><small class="hint" style="margin:0">미리보기: ${esc(cx ? cx.nm : '예시 단지')} · 누르면 적용 · ☆ = 빠른 선택 목록에 넣기</small><button class="mini" data-galx="1">닫기 ✕</button></div>
+        ${typeof CxLabels !== 'undefined' ? '<button class="mini" data-mk="1">＋ 내 디자인 만들기</button>' : ''}<span class="grow"></span><small class="hint" style="margin:0">미리보기: ${esc(cx ? cx.nm : '예시 단지')} · 누르면 적용 · ☆ = 빠른 선택 목록에 넣기</small><button class="mini" data-galx="1">닫기 ✕</button></div>
       <div class="gr" style="--sf:${esc(getComputedStyle($('sm2Map')).getPropertyValue('--sf') || 'Pretendard')}">${list.map(d => `<div class="cardd${st.sh.design === d.id ? ' on' : ''}" data-ds="${d.id}">
         <div class="pv"><div class="${wcls}" style="--pc:${pc};--pf:${SS.fgOf(pc)};--sc:1;font-family:var(--sf)"><div class="bx" style="margin:0">${SS.render(d.id, c)}</div></div></div>
-        <div class="ft"><button class="star" data-fav="${d.id}" title="빠른 선택 목록에 넣기·빼기">${stl.fav.includes(d.id) ? '★' : '☆'}</button><b>${d.id}</b> ${esc(d.name)}${d.one ? ' <small>(대표 평형)</small>' : ''}${st.sh.design === d.id ? ' <small>· 사용 중</small>' : ''}</div></div>`).join('')}</div></div>`;
+        <div class="ft"><button class="star" data-fav="${d.id}" title="빠른 선택 목록에 넣기·빼기">${stl.fav.includes(d.id) ? '★' : '☆'}</button><b>${d.g === 'M' ? '내' : d.id}</b> ${esc(d.name)}${d.one ? ' <small>(대표 평형)</small>' : ''}${st.sh.design === d.id ? ' <small>· 사용 중</small>' : ''}</div></div>`).join('')}</div></div>`;
   }
   function galClick(e) {
     if (e.target === $('sm2Gal') || e.target.closest('[data-galx]')) { $('sm2Gal').hidden = true; return; }
+    if (e.target.closest('[data-mk]')) { CxLabels.openDrawer('smap', { grp: 'my', make: !CxLabels.myList().length, base: st.sh.design, after: () => { fillDs(); galG = 'M'; drawGal(); } }); return; }
     const g = e.target.closest('[data-gg]'); if (g) { galG = g.dataset.gg; drawGal(); return; }
     const f = e.target.closest('[data-fav]');
     if (f) { const id = f.dataset.fav, i = stl.fav.indexOf(id); if (i >= 0) stl.fav.splice(i, 1); else stl.fav.push(id); saveStyle(); fillDs(); drawGal(); return; }
@@ -1603,6 +1606,28 @@ body>*:not(#sm2PrintHost){display:none!important}
   }
   /** 지도 화면 안(여백 없이)에 점이 있는 단지 */
   function inView(cx) { const b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast(); return cx.lat >= sw.getLat() && cx.lat <= ne.getLat() && cx.lng >= sw.getLng() && cx.lng <= ne.getLng(); }
+  /** 🔄 단추에 "새 호가 N": 시세지도에 적힌 것보다 한판정리 호가가 더 새롭거나, 한판에서 가져온 값이 그 뒤에 바뀐 평형 수 (알려만 주고 덮어쓰지 않음) */
+  let opbT = null, opbAt = 0;
+  function opBadge() {
+    clearTimeout(opbT);
+    opbT = setTimeout(() => {
+      const b = $('sm2OpBtn'); if (!b) return;
+      if (Date.now() - opbAt < 4000) return opBadge(); opbAt = Date.now();       // 지도를 자주 움직여도 4초에 한 번만
+      const op = Store.get('apt.onepan.v1', null); let n = 0;
+      if (op && typeof op === 'object') for (const cx of allCx()) {
+        const it = cx.custom || areaOff(cx) ? null : op[String(cx.n)]; if (!it || !it.h) continue;
+        const h = H(cx);
+        for (const g of Object.keys(it.h)) {
+          const y = Object.keys(it.h[g] || {}).map(Number).filter(v => v && it.h[g][v]).sort((p, q) => q - p)[0], v = y && it.h[g][y].s, my = ymsOf(h[g] || {})[0];
+          if (v == null || !my) continue;
+          const old = h[g][y];
+          if (y > my || (y === my && old && old.src && old.src.s && old.s !== v)) n++;
+        }
+      }
+      b.innerHTML = `🔄 한판정리 호가 넣기${n ? ` <b style="background:#dc2626;color:#fff;border-radius:9px;padding:0 6px;font-size:11px">새 호가 ${n}</b>` : ''}`;
+      b.title = n ? `한판정리에 더 새로운 매매 호가가 ${n}개 평형 있어요. 누르면 미리 보고 넣을 수 있어요` : '한판정리에 넣어 둔 단지의 최근 호가를 빈 칸에 넣어요 (누르면 미리보기)';
+    }, 600);
+  }
   async function onepanFill() {
     const op = Store.get('apt.onepan.v1', null);
     if (!op || typeof op !== 'object' || !Object.keys(op).length) return U.toast('한판정리에 넣어 둔 단지가 없어요.');
@@ -1951,6 +1976,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     if (inited) return;
     inited = true;
     loadOpts(); loadData(); loadPos(); css(); html(); wire(); chips(); fillVm(); fillDs(); applyFont();
+    if (typeof CxLabels !== 'undefined') CxLabels.onChange(() => { if (SS && !SS.LIST.some(d => d.id === st.sh.design)) { st.sh.design = 'S1'; save(); } fillDs(); refreshAll(); });   // 내 디자인을 고치거나 지우면 바로 반영
     setFold(st.fold == null ? isNarrow() : !!st.fold && isNarrow(), false);          // 휴대폰은 처음에 필터를 접어 둠
     hidBtn();
     if (st.list == null ? window.innerWidth >= 1200 : st.list) setList(true, false);     // 넓은 화면은 처음에 목록 표를 열어 둠
