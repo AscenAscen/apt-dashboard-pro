@@ -399,6 +399,8 @@ const Store = (() => {
   function get(key, fallback) {
     try { const v = cache.has(key) ? cache.get(key) : null; return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
   }
+  /** 저장된 글자 그대로 (풀지 않음) — "그 사이 바뀌었나?"만 가볍게 볼 때 (js/autosync.js) */
+  const raw = (key) => (cache.has(key) ? cache.get(key) : null);
   function set(key, value) {
     let v; try { v = JSON.stringify(value); } catch (e) { return false; }
     cache.set(key, v);
@@ -423,5 +425,5 @@ const Store = (() => {
   };
   /** 저장된 이름 목록 (apt. 로 시작하는 것만) */
   const keys = () => [...cache.keys()].filter(k => String(k).startsWith('apt.'));
-  return { ready, get, set, remove, usage, saves, keys };
+  return { ready, get, raw, set, remove, usage, saves, keys };
 })();

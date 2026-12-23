@@ -4,6 +4,11 @@
    · 저장 위치: users/{내 계정 id}/autosync/  (meta 1개 + 조각 문서 c0, c1, …)
      - 기록 전체를 JSON 글자로 만든 뒤 25만 글자씩 잘라 조각 문서에 담음 (문서 1개 용량 한계 1MB 때문)
      - meta 의 ver(올릴 때마다 +1)로 "다른 기기가 방금 올렸는지" 확인 (트랜잭션)
+   · 새 저장 방식 (2026.12.24 2차 · 한판정리를 지역별·달별 조각으로):
+     - m2 (목차: ver·dv·dn·ov) + d0, d1, … (한판정리를 뺀 나머지 기록) + opx (한판정리 조각 목록) + op… (조각 문서)
+     - 조각은 늘 새 이름으로 먼저 올리고, 목차를 한 번에 바꾼 뒤 옛 조각을 지움 → 올리다 끊겨도 예전 저장본이 그대로 남음
+     - 옮긴 뒤 예전 meta 는 ver:'moved' 로 바꿔 둠 → 옛 버전 화면은 받기에서 멈춰서 올리지 못함 (c0… 덩어리는 지우지 않고 남겨 둠)
+     - m2.off = 예전 방식으로 되돌린 상태
    · 일별 보관함(js/safety.js)도 같은 autosync 폴더 안에 둠: bkindex(목록) + bk날짜c번호(조각) — 보안 규칙을 따로 고칠 필요 없음
    · Firebase 라이브러리는 Google 로그인 동기화를 쓸 때만 그때 내려받습니다 (다른 때는 느려지지 않음).
    ───────────────────────────────────────────────────────── */
@@ -72,7 +77,11 @@ const FbSync = (() => {
   /** 목차(meta)만 읽기 → 저장본의 꼬리표 글자 "버전|저장시각" 또는 null (기록 전체를 받지 않고 "바뀌었나?"만 확인할 때) */
   const tagOf = (ver, savedAt) => `${ver}|${savedAt || ''}`;
   function head(u) {
-    return wrap(async () => { const m = await col(u).doc('meta').get(); return m.exists ? tagOf(m.data().ver, m.data().savedAt) : null; });
+    return wrap(async () => {
+      const m2 = await col(u).doc('m2').get();
+      if (m2.exists && !m2.data().off) return '2:' + tagOf(m2.data().ver, m2.data().savedAt);
+      const m = await col(u).doc('meta').get(); return m.exists ? tagOf(m.data().ver, m.data().savedAt) : null;
+    });
   }
 
   /** 받기 → { sha: 버전(숫자) 또는 null, doc: 저장된 기록 또는 null } */
@@ -80,7 +89,7 @@ const FbSync = (() => {
     return wrap(async () => {
       const base = col(u), m = await base.doc('meta').get();
       if (!m.exists) return { sha: null, doc: null, tag: null };
-      const { ver, n, savedAt } = m.data();
+      const { ver, n, savedAt } = m.data().prev || m.data();          // prev = 새 방식으로 옮기기 직전 저장본
       const snaps = await Promise.all(Array.from({ length: n }, (_, i) => base.doc('c' + i).get()));
       if (snaps.some(s => !s.exists || s.data().v !== ver)) { const e = new Error('다른 기기가 올리는 중입니다. 잠시 뒤 다시 시도합니다.'); e.transient = true; throw e; }
       const doc = JSON.parse(snaps.map(s => s.data().t).join(''));
@@ -107,6 +116,83 @@ const FbSync = (() => {
       });
     });
   }
+
+  /* ── 새 저장 방식 (m2 · d… · opx · op…) — 무엇을 나누고 합칠지는 js/autosync.js 가 정하고, 여기는 읽고 쓰기만 ── */
+  const cut = (text) => { const a = []; for (let i = 0; i < text.length; i += CHUNK) a.push(text.slice(i, i + CHUNK)); return a.length ? a : ['']; };
+  const busyErr = () => { const e = new Error('다른 기기가 올리는 중입니다. 잠시 뒤 다시 시도합니다.'); e.transient = true; return e; };
+  const conflictErr = () => { const e = new Error('다른 기기가 방금 올렸습니다.'); e.conflict = true; return e; };
+  /** 목차 → { m2, old } (없으면 null) */
+  const info2 = (u) => wrap(async () => { const [a, b] = await Promise.all([col(u).doc('m2').get(), col(u).doc('meta').get()]); return { m2: a.exists ? a.data() : null, old: b.exists ? b.data() : null }; });
+  /** 한판정리를 뺀 나머지 기록 */
+  const main2 = (u, m2) => wrap(async () => {
+    const s = await Promise.all(Array.from({ length: m2.dn }, (_, i) => col(u).doc('d' + i).get()));
+    if (s.some(x => !x.exists || x.data().v !== m2.dv)) throw busyErr();
+    const doc = JSON.parse(s.map(x => x.data().t).join(''));
+    if (!doc || doc.type !== 'apt-autosync' || !doc.data || typeof doc.data !== 'object') throw new Error('저장된 동기화 기록의 형식이 다릅니다.');
+    return doc;
+  });
+  /** 한판정리 조각 목록 */
+  const index2 = (u, m2) => wrap(async () => { const s = await col(u).doc('opx').get(); if (!s.exists || s.data().v !== m2.ov) throw busyErr(); return JSON.parse(s.data().t); });
+  /** 조각 받기: list = [[문서이름, 나뉜 개수], …] → 글자 배열 (같은 순서) */
+  const parts2 = (u, list) => wrap(async () => {
+    const out = [];
+    for (let i = 0; i < list.length; i += 40) out.push(...await Promise.all(list.slice(i, i + 40).map(async ([id, n]) => {
+      const s = await Promise.all(Array.from({ length: n }, (_, j) => col(u).doc(id + 'c' + j).get({ source: 'server' })));
+      if (s.some(x => !x.exists)) throw busyErr();
+      return s.map(x => x.data().t).join('');
+    })));
+    return out;
+  });
+  /** 조각 올리기: list = [[문서이름, 글자], …] */
+  const putParts2 = (u, list) => wrap(async () => {
+    let b = db.batch(), n = 0, size = 0;
+    for (const [id, text] of list) for (const [j, t] of cut(text).entries()) {
+      if (n && (n >= 100 || size + t.length > 2000000)) { await b.commit(); b = db.batch(); n = 0; size = 0; }
+      b.set(col(u).doc(id + 'c' + j), { t }); n++; size += t.length;
+    }
+    if (n) await b.commit();
+  });
+  const nParts = (text) => cut(text).length;
+  /** 조각 지우기: list = [[문서이름, 나뉜 개수], …] */
+  const delParts2 = (u, list) => wrap(async () => {
+    const ids = list.flatMap(([id, n]) => Array.from({ length: n }, (_, j) => id + 'c' + j));
+    for (let i = 0; i < ids.length; i += 400) { const b = db.batch(); ids.slice(i, i + 400).forEach(id => b.delete(col(u).doc(id))); await b.commit(); }
+  });
+  /** 목차 바꾸기 (한 번에). o = { expVer, fresh, oldVer, data(null=그대로), extra, index(null=그대로), device } → { tag, dv, ov } */
+  const commit2 = (u, o) => wrap(async () => {
+    const c = col(u), m2r = c.doc('m2'), oldr = c.doc('meta'), savedAt = new Date().toISOString();
+    const parts = o.data ? cut(JSON.stringify({ type: 'apt-autosync', v: 2, savedAt, device: o.device, data: o.data, ...(o.extra || {}) })) : null;
+    const idx = o.index ? JSON.stringify(o.index) : null;
+    return db.runTransaction(async (tx) => {
+      const a = await tx.get(m2r), old = o.fresh ? await tx.get(oldr) : null, m = a.exists ? a.data() : null;
+      if (o.fresh ? !!m : (!m || m.off || m.ver !== o.expVer)) throw conflictErr();
+      if (o.fresh && (old.exists ? old.data().ver : null) !== (o.oldVer == null ? null : o.oldVer)) throw conflictErr();     // 옮기는 사이 옛 버전 기기가 올렸음 → 처음부터
+      const ver = (m ? m.ver : 0) + 1, n = { ver, dv: parts ? ver : m.dv, dn: parts ? parts.length : m.dn, ov: idx ? ver : m.ov, savedAt, device: o.device };
+      if (parts) { parts.forEach((t, i) => tx.set(c.doc('d' + i), { v: ver, t })); for (let i = parts.length; i < (m ? m.dn : 0); i++) tx.delete(c.doc('d' + i)); }
+      if (idx) tx.set(c.doc('opx'), { v: ver, t: idx });
+      if (o.fresh) { const p = old.exists ? (old.data().prev || { ver: old.data().ver, n: old.data().n, savedAt: old.data().savedAt || '' }) : null; tx.set(oldr, { ver: 'moved', n: 1, savedAt, device: o.device, ...(p ? { prev: p } : {}) }); }
+      tx.set(m2r, n);
+      return { tag: '2:' + tagOf(ver, savedAt), dv: n.dv, ov: n.ov };
+    });
+  });
+  /** 예전 방식(한 덩어리)으로 되돌리기: 덩어리를 다시 쓰고 새 방식은 끔 */
+  const off2 = (u, expVer, data, device, extra) => wrap(async () => {
+    const c = col(u), savedAt = new Date().toISOString(), parts = cut(JSON.stringify({ type: 'apt-autosync', v: 1, savedAt, device, data, ...(extra || {}) }));
+    const m0 = await db.runTransaction(async (tx) => {
+      const a = await tx.get(c.doc('m2')), b = await tx.get(c.doc('meta')), m = a.exists ? a.data() : null;
+      if (!m || m.off || m.ver !== expVer) throw conflictErr();
+      const p = (b.exists && (b.data().prev || b.data())) || {}, ver = (typeof p.ver === 'number' ? p.ver : 0) + 1;
+      parts.forEach((t, i) => tx.set(c.doc('c' + i), { v: ver, t }));
+      for (let i = parts.length; i < (p.n || 0); i++) tx.delete(c.doc('c' + i));
+      tx.set(c.doc('meta'), { ver, n: parts.length, savedAt, device });
+      tx.set(c.doc('m2'), { off: 1, ver: m.ver + 1, savedAt, device });
+      return m;
+    });
+    for (let i = 0; i < m0.dn; i++) await c.doc('d' + i).delete();
+    await c.doc('opx').delete();
+  });
+  /** 다시 새 방식으로 (다음 동기화 때 옮김) */
+  const on2 = (u) => wrap(async () => { const r = col(u).doc('m2'), s = await r.get(); if (s.exists && s.data().off) await r.delete(); });
 
   /* ── 일별 보관함 (js/safety.js) — 같은 autosync 폴더 안: bkindex(목록 1개) + bk{날짜}c{번호}(조각 문서) ── */
   const bkId = (day, i) => `bk${day}c${i}`;
@@ -135,5 +221,5 @@ const FbSync = (() => {
   }
 
   const listen = (fn) => { if (typeof fn === 'function') extra.push(fn); };
-  return { configured, load, user, current, signIn, signOut, head, get, put, setOnChange, listen, sleep, bkList, bkGet, bkPut };
+  return { configured, load, user, current, signIn, signOut, head, get, put, info2, main2, index2, parts2, putParts2, nParts, delParts2, commit2, off2, on2, setOnChange, listen, sleep, bkList, bkGet, bkPut };
 })();
