@@ -146,6 +146,7 @@ const Start = (() => {
       LabelKit.bind(el, 'start', cx.id, () => map, p);
       const ov = new kakao.maps.CustomOverlay({ position: KMap.LL(p), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: 3 });
       o = { ov, el }; ovs.set(cx.id, o);
+      if (freeOn()) el.classList.add('lf-new');                       // 자리를 정한 뒤에 보여 줌 (겹친 채로 잠깐 보이지 않게)
     }
     LabelKit.render(o.el, 'start', labelData(cx));
     o.el.style.opacity = st.hh && !cx.hh ? '0.5' : '';                 // 세대수 모름 → 흐리게
@@ -153,7 +154,7 @@ const Start = (() => {
     if (!o.ov.getMap()) o.ov.setMap(map);
   }
   /** 라벨 설정·짧은 이름이 바뀌면 보이는 라벨만 다시 그림 */
-  function relabel() { if (!map) return; for (const [id, o] of ovs) if (o.ov.getMap()) place(cxs.get(id)); declutterSoon(); }
+  function relabel() { if (!map) return; for (const [id, o] of ovs) if (o.ov.getMap()) place(cxs.get(id)); declutterNow(); }
   /** 새 라벨 · "한판 호가만"인데 보일 단지가 없을 때 까닭을 알려 줌 */
   function clHint() {
     if (!clOn() || !CxLabels.cfg('pc').only || queue.length || working || !st.codes.length) return;
@@ -187,23 +188,28 @@ const Start = (() => {
   }
 
   /* 겹치면 작은 점으로 (강조 단지·세대수 큰 단지 먼저) */
-  function declutterSoon() { clearTimeout(declutterSoon.t); declutterSoon.t = setTimeout(declutter, 120); }
+  function declutterSoon(ms) {                                       // 잇달아 부르면 한 번만 · 그래도 0.5초 넘게 미루지는 않음
+    const now = Date.now(); if (!declutterSoon.at) declutterSoon.at = now;
+    clearTimeout(declutterSoon.t); declutterSoon.t = setTimeout(() => { declutterSoon.at = 0; declutter(); }, Math.max(0, Math.min(typeof ms === 'number' ? ms : 120, 500 - (now - declutterSoon.at))));
+  }
+  /** 설정(디자인·크기)을 바꿨을 땐 기다리지 않고 바로 (크기 막대를 끄는 동안은 짧게 걸러서) */
+  function declutterNow() { if (Date.now() - (declutterNow.at || 0) < 180) return declutterSoon(60); clearTimeout(declutterSoon.t); declutterSoon.at = 0; declutter(); declutterNow.at = Date.now(); }
   /* 라벨을 숨기지 않고 빈자리로 펼치기 (js/labfree.js) */
   let free = null;
   const freeOn = () => typeof LabFree !== 'undefined' && typeof CxLabels !== 'undefined' && !!CxLabels.cfg('pc').fr;
   function layoutFree() {
-    if (!free) free = LabFree.create({ map: () => map, box: () => $('stMap'), groupLv: 7,
+    if (!free) free = LabFree.create({ map: () => map, box: () => $('stMap'), groupLv: 7, redo: declutterSoon,
       zones: () => [...document.querySelectorAll('#stWrap .st-search, #stWrap .st-layers, #stLyBtn, #stSide, #stPop, #stOl, #stLoc, #stFull, #stMsg, #stWrap .lk-btn, #stWrap .lk-legend, #stWrap .lk-panel')] });
     const wrap = $('stWrap'), lv = map.getLevel(), cl = clOn(), items = [];
     wrap.dataset.lv = lv; wrap.dataset.lkz = 'near';
-    const sc = cl ? 1 : +LabelKit.get('start').s || 1, scc = +LabelKit.get('start').s || 1;
+    const scc = parseFloat(getComputedStyle(wrap).getPropertyValue('--lks')) || +LabelKit.get('start').s || 1;
     for (const [id, o] of ovs) {
       if (!o.ov.getMap()) continue;
       const cx = cxs.get(id), p = pos.get(id), sel = OL.cx && OL.cx.id === id, big = sel || isEmph(cx), mv = LabelKit.movedOf('start', id, o.el);
-      o.el.classList.remove('mini', 'sp-dot');
+      o.el.classList.remove('mini', 'sp-dot', 'lf-new');
       if (!p || (o.el.classList.contains('lk-hid') && !LabelKit.isEditing('start'))) continue;
       if (!big && st.mode === 'emph' && !mv) { LabFree.reset(o.el); o.el.classList.add('mini'); o.ov.setZIndex(1); continue; }      // 왼쪽 [라벨 강조]: 고른 단지만 라벨
-      items.push({ id, el: o.el, ov: o.ov, lat: p.lat, lng: p.lng, moved: mv, modes: cl ? [0, 1, 2] : [0, 2], scale: cl ? scc : sc, color: getComputedStyle(o.el).getPropertyValue('--lkc') || '#334155',
+      items.push({ id, el: o.el, ov: o.ov, lat: p.lat, lng: p.lng, moved: mv, modes: cl ? [0, 1, 2] : [0, 2], scale: scc, color: getComputedStyle(o.el).getPropertyValue('--lkc') || '#334155',
         pri: (sel ? 1e8 : 0) + (isEmph(cx) ? 1e7 : 0) + (cx.hh || 0), dong: cx.dong, sgg: cx.sgg, sido: cx.sido });
     }
     free.run(items);
@@ -227,7 +233,7 @@ const Start = (() => {
       if (!big && (stg === 'far' || (stg === 'mid' && o.el.classList.contains('lk-small')))) { o.ov.setZIndex(1); continue; }
       const r = o.el.getBoundingClientRect();
       if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) continue;
-      const hit = !sel && !o.el.classList.contains('lk-moved') && placed.some(q => !(r.right < q.left + 2 || r.left > q.right - 2 || r.bottom < q.top + 2 || r.top > q.bottom - 2));
+      const hit = !sel && !o.el.classList.contains('lk-moved') && placed.some(q => !(r.right < q.left - 1 || r.left > q.right + 1 || r.bottom < q.top - 1 || r.top > q.bottom + 1));
       if (hit) o.el.classList.add('mini'); else placed.push(r);
       o.ov.setZIndex(hit ? 1 : sel ? 9 : isEmph(cx) ? 6 : 4);
     }
@@ -1087,7 +1093,7 @@ const Start = (() => {
     geocoder = new kakao.maps.services.Geocoder();
     places = new kakao.maps.services.Places();
     kakao.maps.event.addListener(map, 'idle', onIdle);
-    kakao.maps.event.addListener(map, 'zoom_changed', () => { declutterSoon(); olLabelsVis(); if (st.autoLv && map.getLevel() > st.autoLv) autoClear(); });
+    kakao.maps.event.addListener(map, 'zoom_changed', () => { declutterSoon(40); olLabelsVis(); if (st.autoLv && map.getLevel() > st.autoLv) autoClear(); });
     kakao.maps.event.addListener(map, 'click', (e) => { if (OL.manual) return toggleParcel(e.latLng); if (tipPin) hideTip(); if (pop) { pop = ''; renderPop(); } const tp = document.querySelector('#stWrap .st-top'); if (tp && tp.classList.contains('lyopen')) { tp.classList.remove('lyopen'); $('stLyBtn').classList.remove('on'); } });
     fitHeight();
     const saved = st.codes.slice(); st.codes = [];
@@ -1103,9 +1109,9 @@ const Start = (() => {
     namesP = Data.names().catch(() => null); namesP.then(n => { names = n; });   // 전국 이름 목록(1.7MB)은 기다리지 않고 뒤에서 받음 → 지도가 먼저 뜸
     st.codes = (st.codes || []).filter(c => regs.has(c));
     build();
-    LabelKit.mount('start', { el: $('stMap'), host: $('stWrap') });
+    LabelKit.mount('start', { el: $('stMap'), host: $('stWrap'), live: () => { if (map && freeOn()) declutterNow(); } });
     LabelKit.on('start', relabel);
-    if (typeof CxLabels !== 'undefined') CxLabels.onChange(() => { redraw(); clHint(); LabelKit.legend('start'); });       // 새 라벨 설정이 바뀌면 단지 거르기부터 다시
+    if (typeof CxLabels !== 'undefined') CxLabels.onChange(() => { redraw(); clHint(); LabelKit.legend('start'); if (map) declutterNow(); });       // 새 라벨 설정이 바뀌면 단지 거르기부터 다시
     inited = true;
     sideState(); lyBadge();
     document.addEventListener('keydown', (e) => {

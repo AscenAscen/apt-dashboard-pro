@@ -436,7 +436,10 @@ const SupplyMap = (() => {
   }
   function avoid() {
     if (!overlays.length || !map) return;
+    /* 단지 라벨(새 디자인)은 홈 지도처럼 숨기지 않고 빈자리로 펼침 · 구별 합계는 겹치지 않게 조금씩 밀어 놓음 (2026.12.24) */
+    if (mode === 'apt' && LabelKit.spread('supplymap', () => map, overlays.filter(o => o.r && o.p).map(o => ({ id: 'sm:' + o.r.id, el: o.el, ov: o.ov, lat: o.p.lat, lng: o.p.lng, w: o.w, dong: o.r.dong, sgg: o.r.sgg, sido: o.r.sido })), null, ZLV)) return;
     measure();
+    if (mode === 'gu' && spreadGu()) return;
     const lk = mode === 'apt' && LabelKit.isLK('supplymap');
     if (lk) LabelKit.stage('supplymap', map.getLevel());
     const lab = overlays.filter(o => o.p && !o.el.classList.contains('sp-fixed') && !o.el.classList.contains('lk-hid'));
@@ -462,6 +465,22 @@ const SupplyMap = (() => {
       const hd = hide.has(o);
       if (o.el.classList.contains('sp-dot') !== dot || o.el.classList.contains('sp-hide') !== hd) { o.el.classList.toggle('sp-dot', dot); o.el.classList.toggle('sp-hide', hd); o.ov.setPosition(KMap.LL(o.p)); }
     }
+  }
+  /** 구별 합계 라벨: 구 가운데에서 가장 가까운 빈자리로, 붐비면 이름 + 합계만 (하나도 숨기지 않음). 자리가 없으면 false → 예전 방식 */
+  function spreadGu() {
+    if (typeof LabFree === 'undefined') return false;
+    const nd = $('smMap'), W = nd.clientWidth, H = nd.clientHeight, proj = map.getProjection(), on = [];
+    overlays.forEach(o => { o.pt = proj.containerPointFromCoords(KMap.LL(o.p)); o.el.classList.remove('sp-hide'); const inn = o.pt.x > 0 && o.pt.y > 0 && o.pt.x < W && o.pt.y < H; o.el.style.visibility = inn ? '' : 'hidden'; if (inn) on.push(o); });
+    if (!W || !on.length) return !!W;
+    on.sort((a, b) => b.w - a.w);
+    const need = on.filter(o => o.sw == null); need.forEach(o => o.el.classList.add('sp-dot')); need.forEach(o => { o.sw = o.el.offsetWidth; o.sh = o.el.offsetHeight; });
+    const r = LabFree.arrange({ W, H, near: 220, ms: 60, items: on.map((o, i) => ({ x: o.pt.x, y: o.pt.y, mid: 1, f: [[o.fw, o.fh, 0], [o.sw, o.sh, 50 * (1.5 - i / on.length)]] })) });
+    if (!r) return false;
+    on.forEach((o, i) => o.el.classList.toggle('sp-dot', r.at[i].k === 1));
+    /* 카카오는 라벨을 그릴 때 잰 크기로 기준점을 잡아 두므로, 모양을 바꾼 뒤 실제 자리를 재서(한꺼번에) 옮김 */
+    const B = nd.getBoundingClientRect(), now = on.map(o => { const q = o.el.getBoundingClientRect(), t = o.tr || [0, 0]; return [q.left - B.left - t[0], q.top - B.top - t[1]]; });
+    on.forEach((o, i) => { const a = r.at[i], t = o.tr = [Math.round(a.x0 - now[i][0]), Math.round(a.y0 - now[i][1])]; o.el.style.translate = `${t[0]}px ${t[1]}px`; });
+    return true;
   }
   function legend() {
     if (mode === 'apt' && LabelKit.isLK('supplymap')) return LabelKit.legend('supplymap');

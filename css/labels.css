@@ -134,8 +134,9 @@
 /* ── 입지 분석 · 인구이동: 크기·글자·글꼴만 ── */
 .lk-host[data-lkmap="infra"] .kdot span, .lk-host[data-lkmap="infra"] .klabel { font-family: var(--lkff); font-size: var(--lkf); border-radius: 6px; }
 .lk-host[data-lkmap="infra"] .kdot, .lk-host[data-lkmap="infra"] .klabel { scale: var(--lks, 1); transform-origin: 0 50%; }
-.lk-host[data-lkmap="migration"] .mgdot { font-family: var(--lkff); font-size: calc(var(--lkf) - .5px); scale: var(--lks, 1); }
-.lk-host[data-lkmap="migration"] .mgdot b { font-size: var(--lkf); }
+.lk-host[data-lkmap="migration"] .mgdot { scale: var(--lks, 1); }
+.lk-host[data-lkmap="migration"] .mgtx { font-family: var(--lkff); font-size: calc(var(--lkf) - .5px); scale: var(--lks, 1); }
+.lk-host[data-lkmap="migration"] .mgtx b { font-size: var(--lkf); }
 
 /* ── 시세지도 · 랜드마크 (js/maplabel.js): A 2단 태그 · D 시세 카드 ── */
 .mllabel.ds-lkp, .mllabel.ds-lkt { background: transparent !important; border: 0 !important; padding: 0; box-shadow: none; border-radius: 0; font-family: inherit; }

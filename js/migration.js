@@ -7,7 +7,7 @@ const Migration = (() => {
   const $ = (id) => document.getElementById(id);
   const SK = 'apt.migration.v1';
   const C_IN = '#d95926', C_OUT = '#3987e5';               // 순유입 주황 / 순유출 파랑
-  let st = {}, K = null, mg = null, status = null, pop = {}, sup = [], f = null, chart1 = null, chart2 = null, map = null, marks = [], rows = [];
+  let st = {}, K = null, mg = null, status = null, pop = {}, sup = [], f = null, chart1 = null, chart2 = null, map = null, marks = [], tags = [], rows = [];
   const geo = new Map();                                     // 이번 접속 동안만 (카카오 정책)
   const save = () => Store.set(SK, st);
   const DEF = () => ({ regs: ['g:seoul'], per: 3, ym: null, sel: null });
@@ -58,7 +58,7 @@ const Migration = (() => {
     if (!KMap.ready()) { msg.innerHTML = KMap.needKeyHtml; $('mgMap').hidden = true; return; }
     try { await KMap.load(); } catch (e) { msg.textContent = e.message; return; }
     if (!map) map = KMap.create($('mgMap'), { lat: 36.4, lng: 127.8 }, 12); else map.relayout();
-    marks.forEach(m => m.setMap(null)); marks = [];
+    marks.forEach(m => m.setMap(null)); marks = []; tags.forEach(f => f()); tags = [];
     const S = kakao.maps.services, gc = new S.Geocoder();
     const list = cs.slice(0, 160);
     const vals = list.map(c => sumOf(c, 'net', end, st.per) || 0), mx = Math.max(1, ...vals.map(Math.abs));
@@ -77,11 +77,13 @@ const Migration = (() => {
       const el = document.createElement('div');
       el.className = 'mgdot ' + (v >= 0 ? 'pos' : 'neg') + (st.sel === c ? ' on' : '');
       el.style.width = el.style.height = sz + 'px';
-      el.innerHTML = `<span>${U.esc((regOf(c) || [, , ''])[2].split(' ').pop())}<br><b>${fmt(v)}</b></span>`;
       el.title = `${label(c)} 순이동 ${fmt(v)}명`;
       el.onclick = () => { st.sel = st.sel === c ? null : c; save(); refresh(true); };
       const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(p.lat, p.lng), content: el, yAnchor: 0.5, xAnchor: 0.5, zIndex: Math.round(Math.abs(v)) });
       ov.setMap(map); marks.push(ov);
+      const tx = document.createElement('div'); tx.className = 'mgtx'; tx.innerHTML = `${U.esc((regOf(c) || [, , ''])[2].split(' ').pop())}<br><b>${fmt(v)}</b>`;      // 이름은 원들 위에 따로 → 큰 원에 가려지지 않고, 서로 겹치지 않게
+      const ot = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(p.lat, p.lng), content: tx, yAnchor: 0.5, xAnchor: 0.5, zIndex: 1e6 });
+      ot.setMap(map); marks.push(ot); tags.push(KMap.tag(map, { p, el: tx }));
     }
     if (pts.length) KMap.fit(map, pts);
     msg.textContent = `${pts.length}개 지역 · 원 크기 = 순이동 규모 · 주황 = 들어온 사람이 많음, 파랑 = 나간 사람이 많음 · 원을 누르면 그 지역 그래프${cs.length > 160 ? ' · 지역이 많아 160곳까지만' : ''}`;

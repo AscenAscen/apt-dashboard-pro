@@ -403,6 +403,7 @@
     bindTap(); render();
     if (m === 'measure') { ms.fn = () => { if (ms.pts.length === 1) msDraw(); }; kakao.maps.event.addListener(map, 'center_changed', ms.fn); msDraw(); }
     if (m === 'draw' && !pts().length) toast('지도를 움직여 가운데 + 를 맞추고 [여기 찍기]를 누르세요.');
+    if (api.relabel) api.relabel();                                             // 막대 모양이 바뀌었으니 라벨이 막대에 가리지 않게 다시 놓기
   }
   const onCmp = (e) => { const b = bar && $('[data-cmpn]', bar); if (!b) return; const n = (e && e.detail) ?? (M.cmpList ? M.cmpList().length : 0); b.textContent = n; b.hidden = !n; };
 
@@ -462,7 +463,7 @@
     try { if (map && o.mt !== 'road') map.setMapTypeId(kakao.maps.MapTypeId.ROADMAP); } catch (e) { /* 무시 */ }
     moving = -1; mode = 'browse'; map = null; api = null;
   }
-  function close() { teardown(); loadO(); o.open = 0; saveO(); }
+  function close() { const a = api; teardown(); loadO(); o.open = 0; saveO(); if (a && a.relabel) a.relabel(); }
 
   M.openImjang = () => open(false);
   M.imjMapReady = () => { loadO(); if (o.open) open(true); };                  // 지도 화면에 다시 들어오면 켜져 있던 임장 모드를 이어서

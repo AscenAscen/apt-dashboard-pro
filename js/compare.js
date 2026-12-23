@@ -366,10 +366,10 @@ const Compare = (() => {
     ok.forEach(r => {
       shapes.push(KMap.dot(kmap, r.pos, `${NAMES[r.i]} ${r.name}`, '#ff3b30'));
       r.km = {};
-      hubs.forEach(h => { const l = KMap.line(kmap, r.pos, h, h.color || '#ff3b30'); r.km[h.name] = l.km; shapes.push(l); });
+      hubs.forEach(h => { const l = KMap.line(kmap, r.pos, h, h.color || '#ff3b30', ok.length > 1 ? `${NAMES[r.i]} ${KMap.km(r.pos, h).toFixed(1)}km` : ''); r.km[h.name] = l.km; shapes.push(l); });
     });
     let between = null;
-    if (ok.length === 2) { between = KMap.line(kmap, ok[0].pos, ok[1].pos, '#1c1c1e'); shapes.push(between); }
+    if (ok.length === 2) { between = KMap.line(kmap, ok[0].pos, ok[1].pos, '#1c1c1e', `${NAMES[ok[0].i]}↔${NAMES[ok[1].i]} ${KMap.km(ok[0].pos, ok[1].pos).toFixed(1)}km`); shapes.push(between); }
     kmap.relayout();
     KMap.fit(kmap, [...hubs, ...ok.map(r => r.pos)]);
     // 표: 단지(가로) × 역(세로) 직선거리 + 카카오맵 길찾기(새 창)

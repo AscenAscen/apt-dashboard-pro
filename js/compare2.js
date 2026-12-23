@@ -820,9 +820,9 @@ const Cmp2 = (() => {
     headEl.innerHTML = `<svg width="26" height="26" viewBox="-13 -13 26 26" style="transform:rotate(${ang}deg)"><path d="M12 0 L-8 -9 L-3 0 L-8 9 Z" fill="${color}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
     const head = ov(e, headEl, 5);
     const pillEl = document.createElement('div'); pillEl.className = 'c2-pill'; pillEl.style.background = color; pillEl.textContent = text;
-    const pill = ov(lerp(a, e, opt.t == null ? 0.5 : opt.t), pillEl, 6);
+    const pp = lerp(a, e, opt.t == null ? 0.5 : opt.t), pill = ov(pp, pillEl, 6), untag = KMap.tag(kmap, { p: pp, el: pillEl });      // 거리 글자끼리·번호와 겹치지 않게
     return {
-      remove() { outline.setMap(null); line.setMap(null); head.setMap(null); pill.setMap(null); },
+      remove() { untag(); outline.setMap(null); line.setMap(null); head.setMap(null); pill.setMap(null); },
       dim(on) { try { outline.setOptions({ strokeOpacity: on ? 0.2 : 0.95 }); line.setOptions({ strokeOpacity: on ? 0.25 : 1 }); } catch (err) { /* 옵션 변경 미지원이면 선은 그대로 */ } headEl.style.opacity = pillEl.style.opacity = on ? 0.25 : 1; },
     };
   }
@@ -907,7 +907,8 @@ const Cmp2 = (() => {
       if (idx != null) { el.onmouseenter = () => highlight(idx); el.onmouseleave = () => highlight(null); }
       const ov = new kakao.maps.CustomOverlay({ position: KMap.LL(pos), content: el, xAnchor: 0.5, yAnchor: 0.5, zIndex: 8, clickable: true });
       ov.setMap(kmap);
-      return { el, idx, remove: () => ov.setMap(null) };
+      const untag = KMap.tag(kmap, { p: pos, el, dot: el.querySelector('b'), lab: el.querySelector('span') || null, push: idx != null });
+      return { el, idx, remove: () => { untag(); ov.setMap(null); } };
     };
     if (rp) mkList.push(mk(rp, `<b class="ref">★</b><span>${esc(curRef().name)}</span>`, 'refmk'));
     ui.items.forEach((c, i) => {

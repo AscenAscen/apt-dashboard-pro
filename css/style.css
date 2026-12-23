@@ -222,6 +222,8 @@ td input.num.edited { border-color: var(--rent); color: var(--rent); }
 .kdot { display: flex; align-items: center; gap: 5px; transform: translateX(-7px); pointer-events: none; }
 .kdot i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 4px rgba(0,0,0,.6); flex: none; }
 .kdot span { background: #fff; color: #000; font: 600 12px/1.2 'Pretendard', system-ui, sans-serif; padding: 2px 6px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.4); white-space: nowrap; }
+.klabel i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: 1px; box-shadow: 0 0 0 1px rgba(255,255,255,.7); }
+.kdl { position: absolute; height: 1.5px; margin-top: -.75px; background: #1f2937; box-shadow: 0 0 0 1px rgba(255,255,255,.75); transform-origin: 0 50%; z-index: -1; pointer-events: none; }      /* 이름표를 옮겼을 때 점과 잇는 선 (js/kakao.js tidy) */
 .klabel { background: #000; color: #fff; font: 700 12px/1.2 'Pretendard', system-ui, sans-serif; padding: 3px 7px; border-radius: 10px; white-space: nowrap; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .split .kmap { height: 460px; }
@@ -656,7 +658,7 @@ span.est { color: var(--sub); }
 .kmap.muted img { filter: saturate(.35) brightness(.88) contrast(.95); }
 /* 시세지도: 지도 + 오른쪽 단지 목록 + 범례 */
 .pmwrap { display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; }
-.pmmapbox { position: relative; flex: 999 1 560px; min-width: 0; }
+.pmmapbox { position: relative; flex: 999 1 560px; min-width: 0; align-self: flex-start; }      /* 오른쪽 목록이 더 길어도 범례가 지도 안에 있게 */
 .pmlegend { position: absolute; left: 10px; bottom: 10px; z-index: 5; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 10px; background: rgba(15,17,22,.9); color: #c8ccd4; border: 1px solid #3a404c; font-size: 11px; pointer-events: none; }
 .pmlegend b { color: #f0efec; font-size: 12px; }
 .pmlegend span { display: flex; align-items: center; gap: 5px; }
@@ -983,8 +985,8 @@ button.colf.on.so{background:#2563eb;color:#fff}
 .mgdot.pos{background:#d95926}.mgdot.neg{background:#3987e5}
 .mgdot:hover{transform:scale(1.12);opacity:1;z-index:999}
 .mgdot.on{box-shadow:0 0 0 3px #111,0 0 0 5px #fff;opacity:1}
-.mgdot span{pointer-events:none;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.45)}
-.mgdot b{font-size:11px}
+.mgtx{color:#fff;font-size:10.5px;line-height:1.15;text-align:center;white-space:nowrap;pointer-events:none;text-shadow:0 0 2px #0f172a,0 0 2px #0f172a,0 0 4px #0f172a,0 1px 3px #0f172a}      /* 지역 이름 (원과 따로 — 예전엔 원과 글자색이 같아 안 보였음) */
+.mgtx b{font-size:11px}
 #tab-migration .mgchart{position:relative;height:260px}
 #tab-migration .mgchart.sm{height:140px}
 #tab-migration .mgod{display:grid;grid-template-columns:1fr 1fr;gap:18px}

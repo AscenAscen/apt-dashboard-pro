@@ -114,6 +114,8 @@ const Supply = (() => {
     cards($('spCards1'), $('spTable1'), l.map(it => ({ title: it.nm, url: it.url, sub: `${siGu(it).filter(Boolean).join(' ')} ${it.dg}`, kv: [['입주', ymTxt(it.mv)], ['세대', it.hh.toLocaleString()], ['정비사업', it.reb ? '예' : '-'], ['경쟁률', it.cr == null ? '-' : it.cr.toFixed(1) + ':1']] })));
     Supply._l1 = l;
   }
+  /** 라벨이 서로 겹치지 않게 (홈 지도처럼 빈자리로 펼침 · 예전 방식이면 점으로) */
+  function tidy() { if (!map || LabelKit.spread('supply', () => map, labs.map(x => { const [si, gu] = siGu(x.it); return { id: 'sp:' + x.it.id, el: x.el, ov: x.ov, lat: x.p.lat, lng: x.p.lng, w: x.it.hh, dong: x.it.dg, sgg: gu, sido: si }; }), null, 11)) return; LabelKit.stage('supply', map.getLevel()); LabelKit.declutter(labs); }
   async function drawMap() {
     if (!drawn && $('tab-supply').hidden) return;
     const msg = $('spMapMsg');
@@ -123,7 +125,6 @@ const Supply = (() => {
     drawn = true;
     if (!map) {
       map = KMap.create($('spMap'), { lat: 37.55, lng: 126.98 }, 8);
-      const tidy = () => { LabelKit.stage('supply', map.getLevel()); LabelKit.declutter(labs); };
       kakao.maps.event.addListener(map, 'idle', tidy); kakao.maps.event.addListener(map, 'zoom_changed', tidy);
     } else map.relayout();
     marks.forEach(m => m.setMap(null)); marks = []; labs = [];
@@ -148,10 +149,10 @@ const Supply = (() => {
       el.title = `${it.nm} · ${it.hh.toLocaleString()}세대 · 입주 ${ymTxt(it.mv)}`;
       el.onclick = () => { const tr = document.querySelector(`#spTable1 tr[data-id="${CSS.escape(it.id)}"]`); if (tr) { tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); tr.classList.add('flash'); setTimeout(() => tr.classList.remove('flash'), 1500); } U.toast(el.title); };
       const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(p.lat, p.lng), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: 3 });
-      ov.setMap(map); marks.push(ov); labs.push({ el, ov, w: it.hh, it });
+      ov.setMap(map); marks.push(ov); labs.push({ el, ov, w: it.hh, it, p });
     }
     if (pts.length) KMap.fit(map, pts);
-    setTimeout(() => { LabelKit.stage('supply', map.getLevel()); LabelKit.declutter(labs); }, 120);
+    setTimeout(tidy, 120);
     msg.textContent = l.length ? `${pts.length}곳 표시${l.length > pts.length ? ` (위치를 못 찾은 곳 ${l.length - pts.length})` : ''}${(Supply._l1 || rows1).length > 150 ? ' · 많아서 앞쪽 150곳만' : ''} · 라벨 색 = 입주 시기 (🏷 라벨에서 바꿈)` : '지도에 표시할 단지가 없습니다.';
   }
 
@@ -218,7 +219,7 @@ const Supply = (() => {
   async function init() {
     if ($('spMap')) {
       LabelKit.mount('supply', { el: $('spMap') });
-      LabelKit.on('supply', () => { labs.forEach(x => LabelKit.render(x.el, 'supply', { id: 'sp:' + x.it.id, name: x.it.nm, ym: x.it.mv, hh: x.it.hh })); if (map) setTimeout(() => { LabelKit.stage('supply', map.getLevel()); LabelKit.declutter(labs); }, 30); });
+      LabelKit.on('supply', () => { labs.forEach(x => LabelKit.render(x.el, 'supply', { id: 'sp:' + x.it.id, name: x.it.nm, ym: x.it.mv, hh: x.it.hh })); if (map) setTimeout(tidy, 30); });
     }
     K = Home.kit;
     await K.regReady();

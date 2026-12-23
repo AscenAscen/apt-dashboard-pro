@@ -257,6 +257,7 @@ const LabelKit = (() => {
    * el 하나를 라벨로 꾸밈.
    * d = { id(고친 값 찾는 이름), name, year, ym(YYYYMM), hh, py('84㎡'), pr(만원), chg(%), future, emph(내 단지), on(선택), badges(html) }
    */
+  const KEEP = ['mini', 'sp-dot', 'sp-hide', 'lf-off', 'lf-out', 'lf-grp', 'lf-new'];      // 다시 그려도 남길 표시 (lf-* = js/labfree.js 가 정한 자리·가림 → 잠깐 겹쳐 보이지 않게)
   function render(el, m, d) {
     if (d.cl) return renderCl(el, m, d);                       // 새 라벨 44가지 (js/cxlabels.js)
     const s = get(m), kind = kindOf(m) === 'sup' ? 'sup' : 'cx', c = colorOf(m, d), e = E(d.id);
@@ -279,7 +280,7 @@ const LabelKit = (() => {
       const info = ps.length > 1 ? `<span>${pTxt(ps[0])}</span>${ps.slice(1).map(pTxt).join(' · ')}` : ps.length ? pTxt(ps[0]) : '';
       h = `<div class="lk-b"><div class="lk-n">${star}${nm}${bd}</div>${info ? `<div class="lk-i">${info}</div>` : ''}</div>`;
     }
-    const keep = ['mini', 'sp-dot', 'sp-hide'].filter(k => el.classList.contains(k));
+    const keep = KEEP.filter(k => el.classList.contains(k));
     el.className = ['lk', 'lk-' + s.ds, d.emph || e.s ? 'emph' : '', d.on ? 'on' : '', (d.hh || 0) < (s.du || 0) && !d.emph && !e.s ? 'lk-small' : '', e.h ? 'lk-hid' : '', d.cls || '', ...keep].filter(Boolean).join(' ');
     el.style.setProperty('--lkc', c);
     el.style.setProperty('--lkr', Math.round(7 + Math.min(d.hh || 0, 3000) / 3000 * 15) + 'px');
@@ -292,7 +293,7 @@ const LabelKit = (() => {
   /** 새 라벨: 모양은 js/cxlabels.js 가 그리고, 점·동그라미로 줄이기·옮기기·숨기기는 여기 것을 그대로 씀 */
   function renderCl(el, m, d) {
     const s = get(m), e = E(d.id), o = d.cl;
-    const keep = ['mini', 'sp-dot', 'sp-hide'].filter(k => el.classList.contains(k));
+    const keep = KEEP.filter(k => el.classList.contains(k));
     el.className = ['lk', 'lk-cl', d.emph || e.s ? 'emph' : '', d.on ? 'on' : '', (d.hh || 0) < (s.du || 0) && !o.q.rows.length && !d.emph && !e.s ? 'lk-small' : '', e.h ? 'lk-hid' : '', d.cls || '', ...keep].filter(Boolean).join(' ');
     el.style.setProperty('--lkc', CxLabels.tone(o.q));
     el.style.setProperty('--clz', o.sz);
@@ -312,6 +313,22 @@ const LabelKit = (() => {
     const mt = mounts.get(m); if (mt) mt.host.dataset.lkz = st;
     return st;
   }
+  /** 라벨을 숨기지 않고 빈자리로 펼치기 — 홈 지도와 같은 방식(js/labfree.js)을 단지 지도·공급 지도에서도 (2026.12.24)
+   *  list = [{ id, el, ov, lat, lng, w(중요도), dong, sgg, sido }] · zones = () => [피할 요소]. 쓸 수 없으면(예전 디자인·[예전처럼 점으로]) false → 부른 쪽이 예전 방식으로 */
+  const frees = new Map();
+  function spread(m, getMap, list, zones, groupLv) {
+    const mt = mounts.get(m), map = getMap(); let f = frees.get(m);
+    if (!mt || !map || typeof LabFree === 'undefined' || !isLK(m) || (typeof CxLabels !== 'undefined' && !CxLabels.cfg('pc').fr)) { if (f) { f.clear(); frees.delete(m); list.forEach(x => LabFree.reset(x.el)); } return false; }
+    if (!f) frees.set(m, f = LabFree.create({ map: getMap, box: () => mt.opt.el, groupLv: groupLv || 7, redo: () => fire(m), zones: () => [mt.btn, mt.panel, mt.legend, ...(zones ? zones() : [])] }));
+    mt.host.dataset.lkz = 'near';
+    const sc = parseFloat(getComputedStyle(mt.host).getPropertyValue('--lks')) || 1, ed = editing.has(m), items = [];
+    for (const x of list) {
+      x.el.classList.remove('mini', 'sp-dot', 'sp-hide', 'lf-new'); if (!x.ov.getMap || !x.ov.getMap() || (x.el.classList.contains('lk-hid') && !ed) || x.el.classList.contains('hid')) continue;
+      items.push({ id: x.id, el: x.el, ov: x.ov, lat: x.lat, lng: x.lng, moved: movedOf(m, x.id, x.el), modes: [0, 2], scale: sc, color: x.el.style.getPropertyValue('--lkc') || '#334155', dong: x.dong || x.sgg || '', sgg: x.sgg || '', sido: x.sido || '',
+        pri: (x.el.classList.contains('on') ? 1e8 : 0) + (x.el.classList.contains('emph') ? 1e7 : 0) + (x.w || 0) });
+    }
+    f.run(items); return true;
+  }
   /** 겹치는 라벨을 점으로 (세대수 큰 단지·강조 단지가 먼저). list = [{ el, ov, w }] */
   function declutter(list) {
     const placed = [];
@@ -321,7 +338,7 @@ const LabelKit = (() => {
       if (x.el.classList.contains('lk-hid')) continue;
       const r = x.el.getBoundingClientRect();
       if (!r.width) continue;
-      const hit = !x.el.classList.contains('on') && !x.el.classList.contains('lk-moved') && placed.some(q => !(r.right < q.left + 2 || r.left > q.right - 2 || r.bottom < q.top + 2 || r.top > q.bottom - 2));
+      const hit = !x.el.classList.contains('on') && !x.el.classList.contains('lk-moved') && placed.some(q => !(r.right < q.left - 1 || r.left > q.right + 1 || r.bottom < q.top - 1 || r.top > q.bottom + 1));
       if (hit) x.el.classList.add('mini'); else placed.push(r);
       if (x.ov.setZIndex) x.ov.setZIndex(hit ? 1 : x.el.classList.contains('emph') ? 6 : 3);
     }
@@ -452,7 +469,7 @@ const LabelKit = (() => {
     if (t.type === 'range') {                        // 끄는 동안에는 바로 보이게만, 손을 떼면 저장
       const v = +t.value, em = t.parentElement.querySelector('em');
       if (em) em.textContent = key === 's' ? v.toFixed(2) + '배' : v + 'px';
-      if (!changed) { const mt = mounts.get(m); if (mt) mt.host.style.setProperty(key === 's' ? '--lks' : '--lkf', key === 's' ? v : v + 'px'); return; }
+      if (!changed) { const mt = mounts.get(m); if (mt) { mt.host.style.setProperty(key === 's' ? '--lks' : '--lkf', key === 's' ? v : v + 'px'); if (mt.opt.live) mt.opt.live(); } return; }
       return set(m, { [key]: v });
     }
     if (changed) set(m, { [key]: key === 'du' ? +t.value : t.value });
@@ -627,5 +644,5 @@ const LabelKit = (() => {
   document.addEventListener('pointerdown', (e) => { if (pop && !pop.contains(e.target) && !e.target.closest('.lk')) closePop(); }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
 
-  return { get, set, on, reload, render, isLK, stage, declutter, mount, wrap, legend, bind, movedOf, isEditing, setEditing, font, colorOf, nameOf, starred, hidden, MAPS, FONTS };
+  return { get, set, on, reload, render, isLK, stage, declutter, mount, wrap, legend, bind, movedOf, spread, isEditing, setEditing, font, colorOf, nameOf, starred, hidden, MAPS, FONTS };
 })();

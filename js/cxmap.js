@@ -170,6 +170,7 @@ const CxMap = (() => {
       LabelKit.bind(el, 'cxmap', cx.id, () => map, p);
       const ov = new kakao.maps.CustomOverlay({ position: KMap.LL(p), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: cx.leader ? 5 : 2 });
       o = { ov, el }; ovs.set(cx.id, o);
+      if (typeof LabFree !== 'undefined' && LabelKit.isLK('cxmap') && (typeof CxLabels === 'undefined' || CxLabels.cfg('pc').fr)) el.classList.add('lf-new');      // 자리를 정한 뒤에 보여 줌
     }
     if (LabelKit.isLK('cxmap')) LabelKit.render(o.el, 'cxmap', lkData(cx));       // 새 디자인 (🏷 라벨)
     else {                                                                          // 예전 디자인 (🎨 라벨 꾸미기)
@@ -207,9 +208,11 @@ const CxMap = (() => {
   }
 
   /* ── 겹치면 작은 점으로 (중요한 단지 먼저: 대장·내 단지·세대수 큰 순) ── */
-  function declutterSoon() { clearTimeout(declutterSoon.t); declutterSoon.t = setTimeout(declutter, 120); }
+  function declutterSoon(ms) { clearTimeout(declutterSoon.t); declutterSoon.t = setTimeout(declutter, typeof ms === 'number' ? ms : 120); }
   function declutter() {
     if (!map) return;
+    /* 홈 지도처럼 하나도 숨기지 않고 겹치지 않게 (2026.12.24 — 전에는 붙어 있는 단지 라벨끼리 겹쳐 보였음). 예전 디자인이거나 [예전처럼 점으로]면 아래 방식 */
+    if (LabelKit.spread('cxmap', () => map, [...ovs.entries()].filter(([id, o]) => o.ov.getMap() && pos.get(id)).map(([id, o]) => { const cx = cxs.get(id), p = pos.get(id); return { id, el: o.el, ov: o.ov, lat: p.lat, lng: p.lng, w: (cx.leader ? 1e6 : 0) + (tracked.has(id) ? 5e5 : 0) + (cx.hh || 0), dong: cx.dong, sgg: cx.sgg, sido: cx.sido }; }), () => [$('cxmLoc2')])) return;
     const lv = map.getLevel(), box = $('cxmMap').getBoundingClientRect();
     const mode = lv >= 8 ? 'dot' : lv >= 6 ? 'name' : 'full';
     $('cxmMap').dataset.zoom = mode;
@@ -226,7 +229,7 @@ const CxMap = (() => {
       } else if (mode === 'dot' && !big) { o.el.classList.add('mini'); z(o, true, cx); continue; }
       const r = o.el.getBoundingClientRect();
       if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) { z(o, false, cx); continue; }
-      const hit = !o.el.classList.contains('lk-moved') && placed.some(q => !(r.right < q.left + 2 || r.left > q.right - 2 || r.bottom < q.top + 2 || r.top > q.bottom - 2));
+      const hit = !o.el.classList.contains('lk-moved') && placed.some(q => !(r.right < q.left - 1 || r.left > q.right + 1 || r.bottom < q.top - 1 || r.top > q.bottom + 1));
       if (hit) o.el.classList.add('mini'); else placed.push(r);
       z(o, hit, cx);
     }
@@ -491,7 +494,7 @@ const CxMap = (() => {
     map = KMap.create($('cxmMap'), { lat: v.lat, lng: v.lng }, v.level || 8);
     geocoder = new kakao.maps.services.Geocoder();
     kakao.maps.event.addListener(map, 'idle', onIdle);
-    kakao.maps.event.addListener(map, 'zoom_changed', () => { declutterSoon(); });
+    kakao.maps.event.addListener(map, 'zoom_changed', () => { declutterSoon(40); });
     kakao.maps.event.addListener(map, 'click', () => { if (tipPin) hideTip(); });
     kakao.maps.event.addListener(map, 'dragstart', () => { if (!tipPin) hideTip(); });
     return true;

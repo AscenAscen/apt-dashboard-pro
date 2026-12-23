@@ -83,6 +83,21 @@ const MapLabel = (() => {
     return out;
   }
 
+  /** 새 자리 계산 (js/labfree.js 의 arrange — 홈·시세지도와 같은 방식, 2026.12.24): 라벨끼리 절대 안 겹치고, 연결선이 다른 라벨을 지나가지 않는 자리.
+      붐비면 그 라벨만 조금 작게(0.85 → 0.7배). 자리가 모자라거나 아직 크기를 모르면 null → 위의 layout 으로. 돌려주는 값은 layout 과 같고 k = 줄인 배율 */
+  const FK = [1, .85, .7];
+  function layoutFree(items, W, H, zones) {
+    if (typeof LabFree === 'undefined' || !W || !H) return null;
+    const on = items.filter(it => it.x >= 0 && it.y >= 0 && it.x <= W && it.y <= H).sort((a, b) => ((a.order || 0) - (b.order || 0)) || (a.y - b.y)), n = on.length, out = new Map(); if (!n) return out;
+    const r = LabFree.arrange({ W, H, zones, up: 12, ms: n > 60 ? 90 : 50, items: on.map((it, i) => {
+      const q = 1.5 - i / n, f = it.fx != null ? [[it.w, it.h, 0]] : FK.map((k, j) => [it.w * k, it.h * k, [0, 60, 130][j] * q]);
+      return { x: it.x, y: it.y, f, fix: it.fx != null ? { x0: it.fx - it.w / 2, y0: it.fy - it.h / 2 } : undefined };
+    }) });
+    if (!r) return null;
+    on.forEach((it, i) => { const a = r.at[i], x = (a.x0 + a.x1) / 2, y = (a.y0 + a.y1) / 2; out.set(it.id, { x, y, k: it.fx != null ? 1 : FK[a.k], manual: it.fx != null, line: rectGap({ l: a.x0, t: a.y0, r: a.x1, b: a.y1 }, it.x, it.y) > LINE_GAP }); });
+    return out;
+  }
+
   /* ═══ 지도에 붙이는 부분 ═══ */
   /**
    * create({ key, map, panel, ctl, onPick })
@@ -332,7 +347,7 @@ const MapLabel = (() => {
     }
     /** 점 → 라벨 가장자리 연결선 그리기 (라벨 중심 cx,cy 는 화면 좌표) */
     function drawLine(row, cx, cy) {
-      const proj = map.getProjection(), e = eff(row.item.id), w = (row.el.offsetWidth || 60) * e.s, h = (row.el.offsetHeight || 20) * e.s;
+      const proj = map.getProjection(), e = eff(row.item.id), k = e.s * (row.k || 1), w = (row.el.offsetWidth || 60) * k, h = (row.el.offsetHeight || 20) * k;
       const dot = proj.containerPointFromCoords(LL(row.item.pos));
       if (rectGap(box(cx, cy, w, h), dot.x, dot.y) <= LINE_GAP) { if (row.lineOn) { row.line.setMap(null); row.lineOn = false; } return; }
       const ep = edgePoint(cx, cy, w, h, dot.x, dot.y);
@@ -360,12 +375,19 @@ const MapLabel = (() => {
         list.push({ id: it.id, x: dot.x, y: dot.y, w: w * e.s, h: h * e.s, fx: f ? f.x : null, fy: f ? f.y : null, order: rank });
         vis.add(it.id);
       }
-      const out = layout(list, 8);
+      const nd = map.getNode(), host = nd.parentElement, B = nd.getBoundingClientRect(), zones = host ? [...host.querySelectorAll('.lk-btn,.lk-legend,.pmlegend,.lk-panel')].filter(x => !x.hidden && x.offsetWidth && !nd.contains(x)).map(x => { const r = x.getBoundingClientRect(); return { x0: r.left - B.left, y0: r.top - B.top, x1: r.right - B.left, y1: r.bottom - B.top }; }) : [];
+      if (!cap && B.width > 700 && typeof LabFree !== 'undefined') zones.push(...LabFree.zoomZones(map, B.width, B.height));      // 카카오 확대·축소 버튼
+      const free = unmeasured ? null : layoutFree(list, B.width, B.height, zones), out = free || layout(list, 8);
+      for (const id of vis) { const row = rows.get(id), off = !!free && !out.has(id); row.el.style.visibility = off ? 'hidden' : ''; if (off && row.lineOn) { row.line.setMap(null); row.lineOn = false; } }      // 단지가 화면 밖이면 라벨도 가림
       for (const [id, p] of out) {
-        const row = rows.get(id);
+        const row = rows.get(id); row.k = p.k || 1;
+        if (row.k !== 1) row.el.style.transform = `scale(${eff(id).s * row.k})`;
         row.lblOv.setPosition(proj.coordsFromContainerPoint(new kakao.maps.Point(p.x, p.y)));
         if (p.line) drawLine(row, p.x, p.y); else if (row.lineOn) { row.line.setMap(null); row.lineOn = false; }
       }
+      /* 카카오는 라벨을 처음 그릴 때 잰 크기로 가운데를 맞춤 → 멀리 볼 때 이름이 빠지는 등 크기가 바뀌면 어긋나므로, 실제 자리를 재서 바로잡음 (선 끝과 라벨이 맞닿게) */
+      const fix = [...out].map(([id, p]) => { const row = rows.get(id), r = row.el.getBoundingClientRect(), t = row.tr || [0, 0]; return [row, Math.round(p.x - ((r.left + r.right) / 2 - B.left - t[0])), Math.round(p.y - ((r.top + r.bottom) / 2 - B.top - t[1]))]; });
+      fix.forEach(([row, x, y]) => { if (!isFinite(x) || !isFinite(y)) return; row.tr = [x, y]; row.el.style.translate = x || y ? `${x}px ${y}px` : ''; });
       if (unmeasured) setTimeout(relayout, 80);
     }
     const queue = () => { clearTimeout(timer); timer = setTimeout(relayout, 30); };
@@ -462,5 +484,5 @@ const MapLabel = (() => {
     return { set, relayout, setCapture, setEdit, isEdit: () => edit };
   }
 
-  return { create, layout, edgePoint, rectGap };
+  return { layoutFree, create, layout, edgePoint, rectGap };
 })();

@@ -182,7 +182,7 @@ const ImjangMap = (() => {
       if (lv >= 7 && !isEmph(cx)) { o.ov.setZIndex(1); continue; }
       const r = o.el.getBoundingClientRect();
       if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) continue;
-      const hit = placed.some(q => !(r.right < q.left + 2 || r.left > q.right - 2 || r.bottom < q.top + 2 || r.top > q.bottom - 2));
+      const hit = placed.some(q => !(r.right < q.left - 1 || r.left > q.right + 1 || r.bottom < q.top - 1 || r.top > q.bottom + 1));
       if (hit) o.el.classList.add('mini'); else placed.push(r);
       o.ov.setZIndex(hit ? 1 : isEmph(cx) ? 6 : 4);
     }

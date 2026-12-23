@@ -68,7 +68,7 @@
     places = new kakao.maps.services.Places(map);
     kakao.maps.event.addListener(map, 'idle', onIdle);
     kakao.maps.event.addListener(map, 'click', () => { if (M.closePeek) M.closePeek(); });   // 지도 빈 곳을 누르면 요약 카드 닫기
-    kakao.maps.event.addListener(map, 'zoom_changed', () => { if (root) root.dataset.lv = map.getLevel(); });
+    kakao.maps.event.addListener(map, 'zoom_changed', () => { if (root) root.dataset.lv = map.getLevel(); declutterSoon(40); });      // 확대·축소하면 있던 라벨부터 바로 다시 놓음 (새 라벨은 잠시 뒤 drawCx)
     root.dataset.lv = map.getLevel();
     onIdle();
     if (M.Loc) M.Loc.attach(map);                           // 내 위치 실시간 표시 (js/m-locate.js)
@@ -152,6 +152,9 @@
         if (v == null || v < rg[0] || v > rg[1]) want.delete(id);
       }
     }
+    // 네이버 단지 하나가 실거래 단지 둘 이상에 이어지면 똑같은 라벨이 여러 개 생김 → 하나만 (트래킹·내 호가 단지 먼저)
+    const byNv = new Map();
+    for (const [id, w] of want) { const k = w.x.nv && `${w.x.nv}`; if (!k) continue; const o = byNv.get(k); if (!o) { byNv.set(k, id); continue; } const keepNew = prio(w.x, id) > prio(want.get(o).x, o); want.delete(keepNew ? o : id); if (keepNew) byNv.set(k, id); }
     // 너무 많으면 세대수 큰 순으로 자름 (특별 단지는 늘 포함)
     let ids = [...want.keys()];
     allC = freeOn() ? ids.map(id => { const w = want.get(id); return { lat: w.lat, lng: w.lng, dong: w.x.dong, sgg: w.x.sgg, sido: w.x.sido }; }) : [];
@@ -161,7 +164,7 @@
     for (const id of ids) {
       const w = want.get(id); let o = ovs.get(id);
       if (!o) {
-        const el = document.createElement('div'); el.className = 'mkw';
+        const el = document.createElement('div'); el.className = freeOn() ? 'mkw lf-new' : 'mkw';       // 자리를 정한 뒤에 보여 줌
         el.addEventListener('click', (e) => { e.stopPropagation(); openCx(w.x); });
         const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(w.lat, w.lng), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: 3 });
         ov.setMap(map); o = { ov, el, x: w.x, p: { lat: w.lat, lng: w.lng } }; ovs.set(id, o);
@@ -182,14 +185,15 @@
     declutter();
   }
   const prio = (x, id) => (trkSet.has(id) ? 1e7 : 0) + (mine.has(id) ? 5e6 : 0) + (+x.hh || 0);      // (새 라벨도 같은 순서: 트래킹 → 호가 있는 단지 → 세대수)
+  function declutterSoon(ms) { clearTimeout(declutterSoon.t); declutterSoon.t = setTimeout(() => { if (map && freeOn() && ovs.size) declutter(); }, typeof ms === 'number' ? ms : 120); }
   function declutter() {
     const box = $('#mMap') && $('#mMap').getBoundingClientRect(); if (!box) return;
     const items = [...ovs.entries()].map(([id, o]) => ({ id, o })).sort((a, b) => prio(b.o.x, b.id) - prio(a.o.x, a.id));
     if (freeOn()) {
-      if (!free) free = LabFree.create({ map: () => map, box: () => $('#mMap'), groupLv: 6, z: () => (root && root.classList.contains('imj-on') ? 10 : LabFree.LAB_Z),      // 임장 모드에서는 그린 점·선이 라벨 위로
+      if (!free) free = LabFree.create({ map: () => map, box: () => $('#mMap'), groupLv: 6, redo: declutterSoon, z: () => (root && root.classList.contains('imj-on') ? 10 : LabFree.LAB_Z),      // 임장 모드에서는 그린 점·선이 라벨 위로
         zones: () => [...document.querySelectorAll('.map-top .m-search, .map-top .m-chips, .map-tools, #mNav, #mMapHint, .ij-ui > *')] });
       const cl = clOn();
-      free.run(items.map(({ id, o }) => { o.el.classList.remove('mini'); return { id, el: o.el, ov: o.ov, lat: o.p.lat, lng: o.p.lng, pri: prio(o.x, id), modes: cl ? [0, 1, 2] : o.el.querySelector('.mk-p') ? [0, 1, 2] : [0, 2], color: cl ? o.el.firstElementChild.style.getPropertyValue('--clc') : trkSet.has(id) ? '#2FBF7A' : '#334155', dong: o.x.dong, sgg: o.x.sgg, sido: o.x.sido }; }), allC.length > items.length ? allC : null);
+      free.run(items.map(({ id, o }) => { o.el.classList.remove('mini', 'lf-new'); return { id, el: o.el, ov: o.ov, lat: o.p.lat, lng: o.p.lng, pri: prio(o.x, id), modes: cl ? [0, 1, 2] : o.el.querySelector('.mk-p') ? [0, 1, 2] : [0, 2], color: cl ? o.el.firstElementChild.style.getPropertyValue('--clc') : trkSet.has(id) ? '#2FBF7A' : '#334155', dong: o.x.dong, sgg: o.x.sgg, sido: o.x.sido }; }), allC.length > items.length ? allC : null);
       return;
     }
     if (free) { free.clear(); free = null; for (const o of ovs.values()) LabFree.reset(o.el); }
@@ -198,7 +202,7 @@
       o.el.classList.remove('mini');
       const r = o.el.getBoundingClientRect();
       if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) continue;
-      const hit = placed.some(q => !(r.right < q.left + 2 || r.left > q.right - 2 || r.bottom < q.top + 2 || r.top > q.bottom - 2));
+      const hit = placed.some(q => !(r.right < q.left - 1 || r.left > q.right + 1 || r.bottom < q.top - 1 || r.top > q.bottom + 1));
       if (hit) o.el.classList.add('mini'); else placed.push(r);
       o.ov.setZIndex(hit ? 1 : trkSet.has(id) ? 6 : mine.has(id) ? 5 : 3);
     }
@@ -372,6 +376,7 @@
   });
   function onResize() { if (map) { map.relayout(); declutter(); } }
   M.mapApi = () => (map ? { map, root, myLocation, openCx, hint, openFind, openFilter, focus, priceRange: pRange,
+    relabel: () => declutterSoon(60),                                                // 임장 모드 막대가 생기거나 없어지면 라벨을 막대 밖으로 다시 놓기
     filterOk: (x) => passes(x, `${x.code}|${x.key}`),                              // 지도 필터(세대수·연식·종류)에 맞는지 — 주변 단지 목록이 씀
     mineMap: () => { refreshMine(); return mine; },                                  // 단지별 내 호가(트래킹·한판 최근 매매 호가) — "코드|키" → { s, ym, g, src }
   } : null);       // 임장 모드(M3-2)가 같은 지도를 씀
