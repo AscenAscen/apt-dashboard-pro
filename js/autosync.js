@@ -15,6 +15,8 @@
        ③ 다른 기기가 한 항목을 통째로 비웠을 때(예: 랜드마크 133개 → 0개)는 먼저 물어봄 (취소 = 이 기기 것을 지키고 다시 올림)
        ④ 받아서 줄어드는 항목은 이 기기의 이전 값을 최근 3번까지 따로 보관 → ☁ 창의 [복구]
        ⑤ 다른 기기가 더 새 버전이면 "새로고침하세요" 안내
+   · 아껴 받기 (2026.12.24 · Google 방식): 목차의 꼬리표(버전|시각)만 먼저 읽어, 지난번 맞춘 저장본 그대로이고 이 기기도 안 고쳤으면 기록을 내려받지 않음
+     ([지금 맞추기]는 언제나 전체를 다시 받아 확인)
    이 기기에만 저장 (백업 파일에 안 들어감): autosync.cfg (켜기/끄기·방식), autosync.base / autosync.base.g (지난번 동기화 기준 · GitHub / Google), autosync.snap (지워지기 전 값 보관)
    ───────────────────────────────────────────────────────── */
 const AutoSync = (() => {
@@ -208,7 +210,7 @@ const AutoSync = (() => {
     if (mode() === 'google') {
       const u = await FbSync.user();
       if (!u) { const e = new Error('Google 로그인이 필요합니다. 위쪽 ☁ 단추를 눌러 로그인해 주세요.'); e.login = true; throw e; }
-      return { get: () => FbSync.get(u), put: (d, sha) => FbSync.put(u, d, sha, deviceName(), tags()) };
+      return { uid: u.uid, head: () => FbSync.head(u), get: () => FbSync.get(u), put: (d, sha) => FbSync.put(u, d, sha, deviceName(), tags()) };
     }
     const c = gh();
     return { get: () => getRemote(c), put: (d, sha) => putRemote(c, d, sha) };
@@ -216,26 +218,50 @@ const AutoSync = (() => {
 
   /* ── 지워지기 전 값 보관 · 복구 ── */
   const snaps = () => { const a = Store.get(SNAP, []); return Array.isArray(a) ? a : []; };
-  function keepSnap(keys, local, merged, doc) {
-    try {
-      const e = { t: Date.now(), from: (doc && doc.device) || '', keys: {}, n: {} };
-      keys.forEach(k => { e.keys[k] = local[k]; e.n[k] = [cnt(local[k]), cnt(merged[k])]; });
-      if (JSON.stringify(e).length > 1500000) return;                                     // 너무 크면 보관 생략 (저장 공간 보호)
-      const list = [e, ...snaps()].slice(0, SNAP_N);
-      try { Store.set(SNAP, list); } catch (x) { Store.set(SNAP, [e]); }
-    } catch (x) { console.warn('복구용 보관 실패', x); }
+  /* 큰 기록(한판정리 등)도 남기도록 압축해서 보관 (2026.12.24). 예전에 압축 없이 남긴 것(keys)도 그대로 복구됨 */
+  const SNAP_RAW = 1500000, SNAP_MAX = 6000000;                                            // 압축을 못 쓰는 브라우저의 한도 · 압축한 뒤의 한도 (글자 수)
+  async function pack(text) {
+    const cs = new CompressionStream('gzip'), out = new Response(cs.readable).arrayBuffer(), w = cs.writable.getWriter();
+    await Promise.all([w.write(new TextEncoder().encode(text)), w.close()]);
+    const u = new Uint8Array(await out); let s = '';
+    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(s);
   }
-  function restore(i) {
+  async function unpack(z) {
+    const ds = new DecompressionStream('gzip'), out = new Response(ds.readable).text(), w = ds.writable.getWriter();
+    await Promise.all([w.write(Uint8Array.from(atob(z), c => c.charCodeAt(0))), w.close()]);
+    return out;
+  }
+  async function keepSnap(keys, local, merged, doc) {
+    let ok = false;
+    try {
+      const vals = {}, e = { t: Date.now(), from: (doc && doc.device) || '', n: {} };
+      keys.forEach(k => { vals[k] = local[k]; e.n[k] = [cnt(local[k]), cnt(merged[k])]; });
+      const text = JSON.stringify(vals);
+      if (window.CompressionStream && window.DecompressionStream) { e.z = await pack(text); if (e.z.length > SNAP_MAX) throw new Error('압축해도 너무 큼'); }
+      else if (text.length <= SNAP_RAW) e.keys = vals;
+      else throw new Error('이 브라우저는 압축 보관을 못 씀');
+      ok = Store.set(SNAP, [e, ...snaps()].slice(0, SNAP_N)) !== false || Store.set(SNAP, [e]) !== false;
+    } catch (x) { console.warn('복구용 보관 실패', x); }
+    if (ok) delete cfg.snapFail;
+    else { cfg.snapFail = { t: Date.now(), k: keys.slice() }; setTimeout(() => U.toast(`⚠ ${keys.map(nm).join(', ')} 기록이 줄었는데 [복구]용 복사본을 남기지 못했습니다. ☁ 창의 [안전 보관]에서 되돌릴 수 있습니다.`), 2800);   /* '받아 왔습니다' 안내에 가려지지 않게 조금 뒤에 */ }
+    saveCfg();
+  }
+  async function restore(i) {
     const e = snaps()[i]; if (!e) return;
-    const names = Object.keys(e.keys).map(nm).join(', ');
+    let vals = e.keys;
+    if (e.z) try { vals = JSON.parse(await unpack(e.z)); } catch (x) { console.error(x); return U.toast('복구용 복사본을 읽지 못했습니다. [안전 보관]에서 되돌려 주세요.'); }
+    const names = Object.keys(vals).map(nm).join(', ');
     if (!confirm(`${new Date(e.t).toLocaleString()} 에 지워지기 전 값으로 되돌릴까요?\n\n${names}\n\n(되돌린 뒤 다른 기기에도 올라갑니다)`)) return;
-    applyLocal(Object.assign(readLocal(), e.keys), '↩ 지워지기 전 기록으로 되돌렸습니다. 곧 다른 기기에도 올라갑니다.');
+    applyLocal(Object.assign(readLocal(), vals), '↩ 지워지기 전 기록으로 되돌렸습니다. 곧 다른 기기에도 올라갑니다.');
     sync();
     if ($('asModal') && !$('asModal').hidden) renderModal();
   }
 
-  /* ── 동기화 한 번 ── */
-  async function sync() {
+  /* ── 지난번에 맞춘 저장본 기억 (cfg.seen) ── 계정·버전이 다르거나 "새로고침 필요" 상태면 기억하지 않음 → 늘 전체 확인 */
+  const seenTag = (B, tag) => (B.uid && tag ? [B.uid, CV, KEYS.length, tag].join('/') : '');
+  /* ── 동기화 한 번 ── (force === true: [지금 맞추기] — 바뀐 게 없어 보여도 전체를 받아 확인) */
+  async function sync(force) {
     if (!connected() || !cfg.on) return show();
     if (busy) { again = true; return; }
     if (editing()) return later(15000);             // 칸에 적는 중이면 잠시 뒤에
@@ -243,9 +269,13 @@ const AutoSync = (() => {
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const B = await backend();
+        if (B.head && force !== true && cfg.seen && cfg.seen === seenTag(B, await B.head().catch(() => null)) && stable(readLocal()) === stable(Store.get(baseKey(), null))) {
+          localHash = stable(readLocal()); cfg.last = Date.now(); saveCfg(); err = ''; needLogin = false;      // 저장소도 이 기기도 그대로 → 내려받지 않음
+          break;
+        }
         let got;
         try { got = await B.get(); } catch (e) { if (e.transient && attempt < 2) { await new Promise(r => setTimeout(r, 1200)); continue; } throw e; }
-        const { sha, doc } = got;
+        const { sha, doc } = got; let tag = got.tag;
         const base = Store.get(baseKey(), null), local = readLocal();
         /* 받은 기록을 "이 기기가 아는 항목"과 "모르는 항목(더 새 버전이 추가한 것)"으로 나눔 */
         let remote = null, extra = {}, lifted = [];
@@ -268,15 +298,19 @@ const AutoSync = (() => {
           }
           /* 줄어드는 항목은 지워지기 전 값을 따로 보관 (☁ 창 → 복구) */
           const shr = KEYS.filter(k => cnt(merged[k]) < cnt(local[k]));
-          if (shr.length) keepSnap(shr, local, merged, doc);
+          if (shr.length) {
+            await keepSnap(shr, local, merged, doc);
+            if (editing() || !same(readLocal(), local)) { busy = false; return later(3000); }   // 보관하는 사이에 고쳤으면 그 값을 덮지 않고 처음부터 다시
+          }
           if (!same(merged, local)) { applyLocal(merged); merged = readLocal(); }       // 시세트래킹이 정리(normalize)한 값 그대로
         }
         const out = { ...merged, ...extra };                                              // 모르는 항목도 그대로 다시 올림
         if (!doc || !same(out, doc.data)) {
-          try { await B.put(out, sha); } catch (e) { if (e.conflict && attempt < 2) continue; throw e; }
+          try { tag = await B.put(out, sha); } catch (e) { if (e.conflict && attempt < 2) continue; throw e; }
         }
         Store.set(baseKey(), merged);
         localHash = stable(merged);
+        cfg.seen = newer ? '' : seenTag(B, tag);
         cfg.last = Date.now(); saveCfg(); err = ''; needLogin = false;
         break;
       }
@@ -354,7 +388,7 @@ const AutoSync = (() => {
     $('asClose').onclick = () => { m.hidden = true; };
     $('asSafe').onclick = () => { m.hidden = true; if (typeof Safety !== 'undefined') Safety.open(); else U.toast('안전 보관 파일(js/safety.js)이 아직 올라가지 않았습니다.'); };
     $('asOn').onchange = () => { cfg.on = $('asOn').checked ? 1 : 0; saveCfg(); show(); if (cfg.on) sync(); };
-    $('asNow').onclick = () => { if (!connected()) return U.toast(fbOn() ? '먼저 Google로 로그인해 주세요.' : '먼저 Google 로그인 또는 저장소·토큰을 설정해 주세요.'); sync(); };
+    $('asNow').onclick = () => { if (!connected()) return U.toast(fbOn() ? '먼저 Google로 로그인해 주세요.' : '먼저 Google 로그인 또는 저장소·토큰을 설정해 주세요.'); sync(true); };
     $('asGLogin').onclick = async () => {
       if (!fbOn()) return U.toast('Firebase 설정값이 비어 있습니다. js/fbconfig.js 를 먼저 채워 주세요.');
       const was = cfg.mode; cfg.mode = 'google'; cfg.on = 1; saveCfg();             // 화면 이동 방식으로 로그인해도 돌아와서 이어지게 미리 저장
@@ -395,9 +429,9 @@ const AutoSync = (() => {
       : md === 'google' ? (u ? `로그인됨: <b>${U.esc(u.email || u.displayName || '')}</b>` : '로그인이 필요합니다. 아래 단추를 눌러 주세요.')
       : '아직 로그인하지 않았습니다.';
     if (newer) $('asState').innerHTML += '<br><span class="warn">⚠ 다른 기기가 더 새 버전입니다. 이 화면을 <b>새로고침(Ctrl+Shift+R)</b>해 주세요.</span>';
-    const sn = snaps();
-    $('asSnap').innerHTML = sn.length ? `<div style="padding:10px 12px;border:1px solid var(--line);border-radius:10px"><b>↩ 지워진 기록 되돌리기</b> <span class="hint" style="margin:0">(최근 ${SNAP_N}번까지 · 이 기기에만 보관)</span>
-      ${sn.map((e, i) => `<div class="bar" style="gap:8px;margin-top:6px"><span class="hint" style="margin:0;flex:1">${U.esc(new Date(e.t).toLocaleString())} · ${Object.keys(e.keys).map(k => `${U.esc(nm(k))} ${e.n[k][0].toLocaleString()}→${e.n[k][1].toLocaleString()}`).join(', ')}</span><button class="mini" data-rs="${i}">복구</button></div>`).join('')}</div>` : '';
+    const sn = snaps(), sf = cfg.snapFail;
+    $('asSnap').innerHTML = (sf ? `<p class="hint warn">⚠ ${U.esc(new Date(sf.t).toLocaleString())} · ${U.esc((sf.k || []).map(nm).join(', '))}: 복구용 복사본을 남기지 못했습니다. 위 [안전 보관]에서 되돌릴 수 있습니다.</p>` : '') + (sn.length ? `<div style="padding:10px 12px;border:1px solid var(--line);border-radius:10px"><b>↩ 지워진 기록 되돌리기</b> <span class="hint" style="margin:0">(최근 ${SNAP_N}번까지 · 이 기기에만 보관)</span>
+      ${sn.map((e, i) => `<div class="bar" style="gap:8px;margin-top:6px"><span class="hint" style="margin:0;flex:1">${U.esc(new Date(e.t).toLocaleString())} · ${Object.keys(e.n).map(k => `${U.esc(nm(k))} ${e.n[k][0].toLocaleString()}→${e.n[k][1].toLocaleString()}`).join(', ')}</span><button class="mini" data-rs="${i}">복구</button></div>`).join('')}</div>` : '');
     $('asGLogin').hidden = !!(md === 'google' && u); $('asGLogout').hidden = !(md === 'google' && u);
     $('asGLogin').disabled = !fbOn();
     $('asOld').open = $('asOld').open || (md === 'github');

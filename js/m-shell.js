@@ -718,7 +718,7 @@ const M = (() => {
     const timer = setInterval(() => { if (body.isConnected) draw(); else clearInterval(timer); }, 1500);
     body.addEventListener('click', (e) => {
       if (e.target.closest('[data-glogin]')) gLogin();
-      if (e.target.closest('[data-now]')) { if (typeof AutoSync !== 'undefined') { AutoSync.sync(); toast('맞추는 중…'); } }
+      if (e.target.closest('[data-now]')) { if (typeof AutoSync !== 'undefined') { AutoSync.sync(true); toast('맞추는 중…'); } }
       if (e.target.closest('[data-safe]')) { if (typeof Safety !== 'undefined' && Safety.open) Safety.open(); else toast('안전 보관 파일이 아직 없어요.'); }
     });
   }

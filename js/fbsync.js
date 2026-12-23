@@ -69,34 +69,41 @@ const FbSync = (() => {
   const wrap = async (fn) => { try { return await fn(); } catch (e) { if (e && e.conflict) throw e; const n = new Error(why(e)); n.transient = !!e.transient; throw n; } };
   const col = (u) => db.collection('users').doc(u.uid).collection('autosync');
 
+  /** 목차(meta)만 읽기 → 저장본의 꼬리표 글자 "버전|저장시각" 또는 null (기록 전체를 받지 않고 "바뀌었나?"만 확인할 때) */
+  const tagOf = (ver, savedAt) => `${ver}|${savedAt || ''}`;
+  function head(u) {
+    return wrap(async () => { const m = await col(u).doc('meta').get(); return m.exists ? tagOf(m.data().ver, m.data().savedAt) : null; });
+  }
+
   /** 받기 → { sha: 버전(숫자) 또는 null, doc: 저장된 기록 또는 null } */
   function get(u) {
     return wrap(async () => {
       const base = col(u), m = await base.doc('meta').get();
-      if (!m.exists) return { sha: null, doc: null };
-      const { ver, n } = m.data();
+      if (!m.exists) return { sha: null, doc: null, tag: null };
+      const { ver, n, savedAt } = m.data();
       const snaps = await Promise.all(Array.from({ length: n }, (_, i) => base.doc('c' + i).get()));
       if (snaps.some(s => !s.exists || s.data().v !== ver)) { const e = new Error('다른 기기가 올리는 중입니다. 잠시 뒤 다시 시도합니다.'); e.transient = true; throw e; }
       const doc = JSON.parse(snaps.map(s => s.data().t).join(''));
       if (!doc || doc.type !== 'apt-autosync' || !doc.data || typeof doc.data !== 'object') throw new Error('저장된 동기화 기록의 형식이 다릅니다.');
-      return { sha: ver, doc };
+      return { sha: ver, doc, tag: tagOf(ver, savedAt) };
     });
   }
 
-  /** 올리기 (expVer = 받을 때의 버전. 그 사이 다른 기기가 올렸으면 conflict) */
+  /** 올리기 → 올린 저장본의 꼬리표 (expVer = 받을 때의 버전. 그 사이 다른 기기가 올렸으면 conflict) */
   function put(u, data, expVer, device, extra) {       // extra: 기록 파일에 같이 적을 꼬리표 (예: 이 기기가 맡는 항목 목록·버전)
     return wrap(async () => {
       const doc = { type: 'apt-autosync', v: 1, savedAt: new Date().toISOString(), device, data, ...(extra || {}) };
       const text = JSON.stringify(doc), parts = [];
       for (let i = 0; i < text.length; i += CHUNK) parts.push(text.slice(i, i + CHUNK));
       const base = col(u), meta = base.doc('meta');
-      await db.runTransaction(async (tx) => {
+      return db.runTransaction(async (tx) => {
         const m = await tx.get(meta), cur = m.exists ? m.data().ver : null, oldN = m.exists ? m.data().n : 0;
         if ((cur == null ? null : cur) !== (expVer == null ? null : expVer)) { const e = new Error('다른 기기가 방금 올렸습니다.'); e.conflict = true; throw e; }
         const ver = (cur || 0) + 1;
         parts.forEach((t, i) => tx.set(base.doc('c' + i), { v: ver, t }));
         for (let i = parts.length; i < oldN; i++) tx.delete(base.doc('c' + i));
         tx.set(meta, { ver, n: parts.length, savedAt: doc.savedAt, device });
+        return tagOf(ver, doc.savedAt);
       });
     });
   }
@@ -128,5 +135,5 @@ const FbSync = (() => {
   }
 
   const listen = (fn) => { if (typeof fn === 'function') extra.push(fn); };
-  return { configured, load, user, current, signIn, signOut, get, put, setOnChange, listen, sleep, bkList, bkGet, bkPut };
+  return { configured, load, user, current, signIn, signOut, head, get, put, setOnChange, listen, sleep, bkList, bkGet, bkPut };
 })();

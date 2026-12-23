@@ -1549,13 +1549,14 @@ html.can-col .col-no { display: none !important; }
 .st-dong.sm { font-size: 11px; padding: 0 5px; border-width: 1px; }
 
 /* ── 전체화면 (홈 탭의 ⛶ 단추): 맨 위 제목·메뉴줄과 아래 단추 줄을 숨기고 지도만 ── */
-@media (min-width: 761px) { #tab-start .cxmloc.stfull { bottom: 72px; } }     /* PC: 내 위치 단추 바로 위 */
+@media (min-width: 761px) { #tab-start .cxmloc { bottom: 48px; } #tab-start .cxmloc.stfull { bottom: 92px; } }     /* PC: 오른쪽 아래 연식 범례 위로 (가리지 않게) */
 #tab-start .cxmloc.stfull.on { background: #e5322d; color: #fff; border-color: #e5322d; }
 #tab-start .cxmloc.stfull.on span { color: #fff; }
 body.st-full > header.top { display: none; }
 body.st-full .st-side, body.st-full .st-pop { display: none; }
 body.st-full #tab-start .cxmloc { bottom: 14px; }
 body.st-full #tab-start .cxmloc.stfull { bottom: 62px; }
+@media (min-width: 761px) { body.st-full #tab-start .cxmloc { bottom: 48px; } body.st-full #tab-start .cxmloc.stfull { bottom: 92px; } }
 body.st-full .st-ol { bottom: 10px; }
 body.st-full .st-msg { bottom: 12px; }
 /* ===== css/labels.css ===== */
