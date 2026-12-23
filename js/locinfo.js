@@ -10,6 +10,18 @@
    · 항목 이름은 눌러서 바꿀 수 있습니다. (예: "강남역 대중교통" → "KTX역까지 소요 시간")
    줄을 추가하거나 빼려면 아래 SECTIONS 를 고치면 됩니다.
    ───────────────────────────────────────────────────────── */
+/* 대중교통 계산 파일(js/transit.js)은 처음 쓸 때 받음 — 비교 탭(js/compare2.js)도 같이 씀 */
+let _transitP = null;
+function needTransit() {
+  if (typeof Transit !== 'undefined') return Promise.resolve();
+  if (!_transitP) _transitP = new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = 'js/transit.js' + (window.BUILD ? '?v=' + window.BUILD : '');
+    s.onload = () => res(); s.onerror = () => { _transitP = null; rej(new Error('대중교통 계산 기능(js/transit.js)을 불러오지 못했습니다. 파일이 js 폴더에 올라갔는지 확인하세요.')); };
+    document.head.appendChild(s);
+  });
+  return _transitP;
+}
+
 const Loc = (() => {
   const KEY = 'apt.loc.v1';
   const memo = new Map();               // 이번 접속 동안만 기억 (카카오 검색 결과는 저장하지 않음)

@@ -18,12 +18,20 @@ const App = (() => {
 
   /* 묶음에서 뺀 큰 탭(index.html 의 LAZY_JS): 처음 열 때 그 탭 파일을 받고, 다 받으면 다시 열기 */
   const jsDone = new Set(), jsLoading = new Map();
+  /** 열어 둔 화면보다 사이트가 새 버전이면(탭 파일 맨 앞에서 물어봄) 한 번 새로고침 → 옛 화면과 새 탭 파일이 섞이지 않게. true = 그 탭 파일은 실행하지 않음 */
+  let stale = false;
+  window.staleBuild = (v) => {
+    if (!window.BUILD || v === window.BUILD) return false;
+    try { if (sessionStorage.getItem('apt.reloadFor') === v) return false; sessionStorage.setItem('apt.reloadFor', v); } catch (e) { return false; }     // 이미 한 번 해 봤으면 그냥 실행 (끝없이 새로고침하지 않게)
+    stale = true; if (typeof U !== 'undefined' && U.toast) U.toast('새 버전이 올라와서 화면을 새로 엽니다.');
+    setTimeout(() => location.reload(), 900); return true;
+  };
   function lazyJs(name) {
     const map = window.LAZY_JS || {};
     if (window.LAZY_RAW || !map[name] || jsDone.has(name)) return null;
     if (!jsLoading.has(name)) jsLoading.set(name, new Promise((res, rej) => {
       const s = document.createElement('script'); s.src = `js/lazy-${name}.js?v=${window.BUILD || ''}`; s.async = false;
-      s.onload = () => { jsDone.add(name); res(); };
+      s.onload = () => { if (stale) return; jsDone.add(name); res(); };
       s.onerror = () => { jsLoading.delete(name); rej(new Error(`js/lazy-${name}.js 파일을 읽지 못했습니다`)); };
       document.body.appendChild(s);
     }));

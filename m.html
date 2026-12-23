@@ -13,7 +13,7 @@
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__atlasInstall = e; });
   window.addEventListener('appinstalled', function () { window.__atlasInstall = null; });
 </script>
-<script src="js/owner.js"></script>
+<script src="js/owner.js?v=5cf60137"></script>
 <script>
   /* 누가 쓰는지 먼저 표시 (js/access.js 가 로그인 확인 뒤 다시 맞춤) — 주인 파일(js/owner.js)이 없으면 지금까지처럼 모두 보임 */
   (function () { try { var c = document.documentElement.classList, r = JSON.parse(localStorage.getItem('atlas.role') || '{}');
@@ -42,8 +42,8 @@
 <span id="btnAutoSync" hidden></span>
 <div id="toast" hidden role="status"></div>
 
-<script src="js/config.js"></script>
-<script src="js/data.js"></script>
+<script src="js/config.js?v=892e0515"></script>
+<script src="js/data.js?v=2a951cf5"></script>
 <script>
 (function () {
   function add(src, onerror) { var s = document.createElement('script'); s.src = src; s.async = false; if (onerror) s.onerror = onerror; document.body.appendChild(s); }

@@ -13,7 +13,7 @@ const Infra = (() => {
   /** 입지 정리표는 2026.12 [비교] 탭의 비교표(입지 비교 양식)로 합침 → 단추로 이 단지를 비교표에 넣고 엶 */
   async function toCmp() {
     if (!cur || !cur.r) return U.toast('먼저 단지를 고르세요.');
-    try { await Cmp2.addFrom(cur.r, 'f_loc'); } catch (e) { console.error(e); }
+    try { await App.lazyJs('cmp2'); await Cmp2.addFrom(cur.r, 'f_loc'); } catch (e) { console.error(e); }
     App.showTab('cmp2', { exact: true });
   }
 

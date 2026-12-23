@@ -24,16 +24,6 @@ function needPptx2() {
   return _pptx2P;
 }
 
-let _transitP = null;
-function needTransit() {
-  if (typeof Transit !== 'undefined') return Promise.resolve();
-  if (!_transitP) _transitP = new Promise((res, rej) => {
-    const s = document.createElement('script'); s.src = 'js/transit.js';
-    s.onload = () => res(); s.onerror = () => { _transitP = null; rej(new Error('대중교통 계산 기능(js/transit.js)을 불러오지 못했습니다. 파일이 js 폴더에 올라갔는지 확인하세요.')); };
-    document.head.appendChild(s);
-  });
-  return _transitP;
-}
 
 const Cmp2 = (() => {
   const root = document.getElementById('tab-cmp2');

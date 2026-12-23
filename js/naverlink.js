@@ -312,6 +312,13 @@ const NaverLink = (() => {
 
   /* ── (2-5) 기록에 네이버 번호 붙이기: 시세트래킹·전수조사·랜드마크·1등뽑기 (앞마당은 이 기록들을 그대로 씀)
      이미 번호가 있는 기록은 건드리지 않음 · 네이버 단지 목록(data/naver)이 올라간 지역만 · 켤 때 한 번 자동으로 */
+  /** 1등뽑기 탭 파일(js/yard.js)을 아직 안 받았을 때: 저장된 기록에 바로 붙임 (Yard.fillNv 와 같은 규칙) */
+  function fillYard() {
+    const cx = Store.get('apt.yard.v1', {}) || {}; let n = 0;
+    for (const [cid, c] of Object.entries(cx)) { if (!c || c.nv) continue; const v = Finder.nvNo(c.code || cid.slice(0, 5), c.key || cid.slice(6)); if (v) { c.nv = v; n++; } }
+    if (n) Store.set('apt.yard.v1', cx);
+    return n;
+  }
   async function fillIds(quiet) {
     if (typeof Vault !== 'undefined' && Vault.isLocked && Vault.isLocked()) return null;
     if (typeof Finder === 'undefined') return null;
@@ -320,7 +327,7 @@ const NaverLink = (() => {
     const r = {
       T: typeof Tracking !== 'undefined' && Tracking.fillNv ? Tracking.fillNv() : 0,
       L: typeof Land !== 'undefined' && Land.fillNv ? Land.fillNv() : 0,
-      Y: typeof Yard !== 'undefined' && Yard.fillNv ? Yard.fillNv() : 0,
+      Y: typeof Yard !== 'undefined' && Yard.fillNv ? Yard.fillNv() : fillYard(),
     };
     if (r.T + r.L + r.Y) U.toast(`🔗 네이버 번호를 붙였어요 — 시세트래킹·전수조사 ${r.T}개 · 랜드마크 ${r.L}개 · 1등뽑기 ${r.Y}개`);
     return r;

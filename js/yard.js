@@ -661,6 +661,7 @@ const Yard = (() => {
   }
   /** 2026.12: [비교 평가] 탭 → [비교] 탭 비교표의 '비교평가 · 수도권/지방' 양식으로 보냄 (모두 지방이면 지방 양식) */
   async function sendEval(ids) {
+    try { await App.lazyJs('cmp2'); } catch (e) { console.error(e); }          // 비교 탭 파일은 처음 쓸 때 받음
     if (typeof Cmp2 === 'undefined' || !Cmp2.addFrom) return U.toast('비교 탭을 찾지 못했습니다.');
     const adds = sendRows(ids, '비교표'); if (!adds.length) return;
     const local = adds.every(a => !/^(서울|경기|인천)/.test(a.sido || ''));
