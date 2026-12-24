@@ -368,7 +368,7 @@ const SiseMap2 = (() => {
 #tab-smap .sm2gal .pv .sm2w{cursor:pointer}
 #tab-smap .sm2gal .pv .sm2w .pt,#tab-smap .sm2gal .pv .sm2w .ln{display:none}
 #tab-smap .sm2gal .ft{display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:12.5px;flex:none}
-#tab-smap .sm2gal .ft b{font-weight:700}
+#tab-smap .sm2gal .ft b{font-weight:700}#tab-smap .sm2gal .wy{margin:0;padding:0 9px 8px;font-size:12px;line-height:1.4;color:var(--sub);word-break:keep-all}
 #tab-smap .sm2gal .ft .star{border:0;background:none;font-size:17px;padding:0 2px;cursor:pointer;color:#f5b301}
 #tab-smap .sm2gal .ft small{color:var(--sub)}
 /* 가격 색 편집 */
@@ -790,7 +790,9 @@ const SiseMap2 = (() => {
     const idx = used.size ? [...used].sort((a, b) => a - b) : Array.from({ length: Math.min(nb, 8) }, (_, i) => i);
     const band = stl.col.off ? `<i style="background:${stl.col.one}"></i>한 가지 색` : idx.map(i => `<i style="background:${palAt(i)}"></i>${bandText(i)}`).join('');
     const showAge = mode !== 'dot' || st.sh.dot === 'age', showBand = mode !== 'dot' || st.sh.dot !== 'age';
-    box.innerHTML = `<b>${esc(head)}</b>` + (showBand ? `<br>${COL_BY[stl.col.by][0]} ${band}` : '') + (showAge ? `<br>연식 ${age}` : '') +
+    const lg = mode !== 'dot' && typeof CxLabels !== 'undefined' && /^N\d/.test(st.sh.design) ? CxLabels.legendOf(st.sh.design) : null;      // 새 디자인: 그림·모양이 뜻하는 것
+    const mean = !lg ? '' : lg.marks ? `<br>모양 ${lg.items.map(([, t, h]) => `${h}${t}`).join(' ')}` : lg.note ? `<br><span style="color:#444">${esc(lg.note)}</span>` : '';
+    box.innerHTML = `<b>${esc(head)}</b>` + mean + (showBand ? `<br>${COL_BY[stl.col.by][0]} ${band}` : '') + (showAge ? `<br>연식 ${age}` : '') +
       `<br><span style="color:#666">흐린 값 = ${st.vm ? '기준 달보다 전 기록' : `${OLD_M}개월 넘은 기록`} · 라벨은 끌어서 옮겨요</span>${mode === 'dot' ? '' : '<br><span id="sm2LvS" style="color:#666">라벨 자리 정하는 중…</span>'}`;
   }
 
@@ -1201,8 +1203,8 @@ const SiseMap2 = (() => {
     $('sm2Gal').innerHTML = `<div class="in"><div class="hd"><b style="font-size:15px">🎨 디자인 고르기</b>${SS.GROUPS.map(([k, t]) => `<button class="mini${galG === k ? ' on' : ''}" data-gg="${k}">${t}</button>`).join('')}
         ${typeof CxLabels !== 'undefined' ? '<button class="mini" data-mk="1">＋ 내 디자인 만들기</button>' : ''}<span class="grow"></span><small class="hint" style="margin:0">미리보기: ${esc(cx ? cx.nm : '예시 단지')} · 누르면 적용 · ☆ = 빠른 선택 목록에 넣기</small><button class="mini" data-galx="1">닫기 ✕</button></div>
       <div class="gr" style="--sf:${esc(getComputedStyle($('sm2Map')).getPropertyValue('--sf') || 'Pretendard')}">${list.map(d => `<div class="cardd${st.sh.design === d.id ? ' on' : ''}" data-ds="${d.id}">
-        <div class="pv"><div class="${wcls}" style="--pc:${pc};--pf:${SS.fgOf(pc)};--sc:1;font-family:var(--sf)"><div class="bx" style="margin:0">${SS.render(d.id, c)}</div></div></div>
-        <div class="ft"><button class="star" data-fav="${d.id}" title="빠른 선택 목록에 넣기·빼기">${stl.fav.includes(d.id) ? '★' : '☆'}</button><b>${d.g === 'M' ? '내' : d.id}</b> ${esc(d.name)}${d.one ? ' <small>(대표 평형)</small>' : ''}${st.sh.design === d.id ? ' <small>· 사용 중</small>' : ''}</div></div>`).join('')}</div></div>`;
+        <div class="pv"${d.id === 'N57' ? ' style="background:#26313c"' : ''}><div class="${wcls}" style="--pc:${pc};--pf:${SS.fgOf(pc)};--sc:1;font-family:var(--sf)"><div class="bx" style="margin:0">${SS.render(d.id, c)}</div></div></div>
+        <div class="ft"><button class="star" data-fav="${d.id}" title="빠른 선택 목록에 넣기·빼기">${stl.fav.includes(d.id) ? '★' : '☆'}</button><b>${d.g === 'M' ? '내' : d.id}</b> ${esc(d.name)}${d.one ? ' <small>(대표 평형)</small>' : ''}${d.top ? ' <small>· 추천</small>' : ''}${st.sh.design === d.id ? ' <small>· 사용 중</small>' : ''}</div>${d.why ? `<p class="wy">${esc(d.why)}</p>` : ''}</div>`).join('')}</div></div>`;
   }
   function galClick(e) {
     if (e.target === $('sm2Gal') || e.target.closest('[data-galx]')) { $('sm2Gal').hidden = true; return; }

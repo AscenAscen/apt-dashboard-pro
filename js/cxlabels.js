@@ -1,5 +1,6 @@
 /* ─────────────────────────────────────────────────────────
-   cxlabels.js — 새 단지 라벨 44가지 + 내 디자인 (2026.12.23)
+   cxlabels.js — 새 단지 라벨 86가지 + 내 디자인 (2026.12.23 · 45~86번 12.24)
+   · 1~44번 모양은 이 파일, 45~86번 모양은 js/cxlabels2.js (이 파일보다 먼저 읽힘)
    · PC 홈 지도(js/start.js) · 휴대폰 지도(js/m-map.js) · 시세지도(js/sisemap2.js)가 이 파일 하나를 함께 씀 → 디자인을 고치면 세 곳이 같이 바뀜
    · 라벨 내용: 단지명 · 연식 · 전체 세대수 + "평형 하나에 한 줄" (59㎡ 9.2억 전4 투5.2)
    · 홈·휴대폰의 값은 한판정리(apt.onepan.v1)에서 바로 읽음 (읽기만 하고 고치지 않음)
@@ -21,9 +22,16 @@ const CxLabels = (() => {
   const lum = (h) => { const m = String(h || '').replace('#', ''); const v = [0, 2, 4].map(i => (parseInt(m.slice(i, i + 2), 16) || 0) / 255).map(x => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
   const mix = (h, k, t) => { const p = (c) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) || 0), a = p(h), b = p(k); return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
   const dark = (h) => { let c = h, n = 0; while (lum(c) > 0.16 && n++ < 8) c = mix(c, '#000000', 0.2); return c; };          // 흰 바탕에서 읽히게
-  const lite = (h) => { let c = h, n = 0; while (lum(c) < 0.35 && n++ < 8) c = mix(c, '#ffffff', 0.25); return c; };        // 어두운 바탕에서 읽히게
+  /** 어두운 바탕에서 읽히게 밝힘 — 색기운은 남김 (흰색만 섞으면 10억 넘는 진한 빨강이 잿빛이 됐음) */
+  const lite = (h) => {
+    if (lum(h) >= 0.35) return h;
+    const [r, g, b] = [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) || 0) / 255), a = Math.max(r, g, b), z = Math.min(r, g, b), d = a - z;
+    const H = !d ? 0 : a === r ? ((g - b) / d + 6) % 6 : a === g ? (b - r) / d + 2 : (r - g) / d + 4, S = d && d / (1 - Math.abs(a + z - 1)) > 0.15 ? Math.max(0.85, d / (1 - Math.abs(a + z - 1))) : 0;
+    let c = h; for (let L = Math.max(0.5, (a + z) / 2); L < 0.95; L += 0.03) { const f = (n) => { const k = (n + H * 2) % 12; return Math.round((L - S * Math.min(L, 1 - L) * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255).toString(16).padStart(2, '0'); }; c = '#' + f(0) + f(8) + f(4); if (lum(c) >= 0.4) break; }
+    return c;
+  };
 
-  /* ═════════ 디자인 44가지 ═════════
+  /* ═════════ 디자인 1~44번 ═════════
      box 바깥 상자 · hs 이름 칸 · n 이름 색 · one 이름·연식·세대수를 한 줄로 · k 특별한 틀 · dk 어두운 바탕
      t: 평형 줄 { tr 줄, a 면적, s 매매, r 전세, i 투자금 } — 값은 글자(그대로) 또는 (x) => 글자.  x.k 어두운 가격색 · x.l 밝은 가격색 · x.b 옅은 바탕 */
   const W = 'background:#fff;color:#4b5563;border:1px solid #c3cad3;', Z = 'background:#101a16;color:#a9b8b0;border:1px solid #35463d;', PB = 'padding-bottom:3px;';
@@ -78,8 +86,13 @@ const CxLabels = (() => {
     ['코랄', 'color', paper('#FAECE7', '#F5C4B3', '#993C1D', '#4A1B0C', '#712B13')],
     ['딥 퍼플', 'color', { box: 'background:#26215C;color:#CECBF6;border:1px solid #7F77DD;' + PB, n: '#fff', dk: 1, t: { s: c('#FAC775'), r: c('#B5D4F4'), i: c('#9FE1CB') } }],
   ].map(([name, g, spec], i) => ({ id: 'N' + (i + 1), no: i + 1, name, g, spec }));
+  /* 45~86번 (js/cxlabels2.js): spec 대신 그리는 함수 f(q, 줄, o) 를 가짐 */
+  const NX = typeof CxLabels2 !== 'undefined' ? CxLabels2 : null;
+  if (NX) D.push(...NX.D);
   const BY = new Map(D.map(d => [d.id, d]));
-  const GROUPS = [['fav', '★ 즐겨찾기'], ['all', '전체'], ['info', '정보형'], ['dark', '어두운'], ['light', '밝은'], ['color', '색깔'], ['my', '내 디자인']];
+  const BASES = D.filter(d => d.spec), baseOk = (id) => BY.has(id) && !!BY.get(id).spec;      // 내 디자인의 바탕으로 쓸 수 있는 모양 (1~44번)
+  const KINDS = [['info', '정보형'], ['dark', '어두운'], ['light', '밝은'], ['color', '색깔'], ...(NX ? NX.GROUPS : [])];      // [묶음, 이름, 설명]
+  const GROUPS = [['fav', '★ 즐겨찾기'], ...(NX ? [['new', '새 시안 45~86']] : []), ['all', '전체'], ...KINDS, ['my', '내 디자인']];
 
   /* ═════════ 저장값 ═════════ */
   const DEF_MAP = { ds: '', fr: 1, only: 1, rent: 1, inv: 0, max: 3, sz: 1, pmin: 0, pmax: 0, pcs: [] };       // ds '' = 기존 라벨
@@ -101,15 +114,15 @@ const CxLabels = (() => {
   function reload() { load(); opAt = 0; fire(); if (ui) paint(); }
   const has = (id) => BY.has(id) || !!(st().my && st().my[id]);
   const active = (m) => !!cfg(m).ds;
-  const myList = () => Object.entries(st().my).filter(([, v]) => v && BY.has(v.base)).map(([id, v]) => ({ id, no: 0, name: v.name || '내 디자인', g: 'my', my: v }));
+  const myList = () => Object.entries(st().my).filter(([, v]) => v && baseOk(v.base)).map(([id, v]) => ({ id, no: 0, name: v.name || '내 디자인', g: 'my', my: v }));
   const all = () => [...D, ...myList()];
   const nameOf = (id) => { const d = BY.get(id) || myList().find(x => x.id === id); return d ? (d.no ? `${d.no} ${d.name}` : d.name) : '기존 라벨'; };
 
   /** 내 디자인 = 바탕이 되는 디자인 + 바꾼 색·테두리·모서리·글자 크기 */
   function specOf(id, my) {
     const o = my || st().my[id];
-    if (!o) return (BY.get(id) || D[0]).spec;
-    const b = (BY.get(o.base) || D[0]).spec, dk = lum(o.bg) < 0.3;
+    if (!o) { const d = BY.get(id) || D[0]; return d.spec || { dk: d.dk }; }
+    const b = (baseOk(o.base) ? BY.get(o.base) : D[0]).spec, dk = lum(o.bg) < 0.3;
     const box = (m) => (typeof b.box === 'function' ? b.box(m) : b.box) + `;background:${o.bg};color:${o.ink};border:${+o.bw}px solid ${o.bd};border-radius:${+o.rad}px;font-size:${+o.fs}em;`;
     const paint = (x) => o.pr || (dk ? x.l : x.k), filled = (x) => /background/.test(val(b.t.tr, x));                 // 줄에 바탕색이 있는 디자인은 그 줄의 글자색을 그대로 둠
     const t = { ...b.t };
@@ -122,14 +135,15 @@ const CxLabels = (() => {
   const val = (v, x) => (typeof v === 'function' ? v(x) : v || '');
 
   /* ═════════ 그리기 ═════════
-     q = { nm 이름, star, yy "'92", hh 1068, kt 종류, mo "9월", more 숨은 평형 수, rows: [{ gt "59㎡", sT "9.2억", rT "4", iT "5.2", sup "실", sk, eok, ratio, col? }] }
+     q = { nm 이름, star, yy "'92", hh 1068, kt 종류, mo "9월", more 숨은 평형 수, rep 대표 평형, rows: [{ gt "59㎡", sT "9.2억", rT "4", iT "5.2", sup "실", sk, eok, ratio, col?, dim? }] }
      o = { rent, inv, name(이름만) } */
   function render(id, q, o = {}, my) {
-    const sp = specOf(id, my), mx = Math.max(...q.rows.map(r => r.eok || 0), 0.01);
+    const nx = !my && BY.get(id) && BY.get(id).f ? BY.get(id) : null, sp = specOf(id, my), mx = Math.max(...q.rows.map(r => r.eok || 0), 0.01);
     const rows = q.rows.map(r => {
       const i = bandIx(r.eok || 0), col = r.col;                                    // col 이 있으면(시세지도) 그 지도의 가격 색을 씀
-      return { ...r, k: col ? dark(col) : CK[i], l: col ? lite(col) : CL[i], b: col ? mix(col, '#ffffff', 0.84) : CB[i], p: Math.max(4, (r.eok || 0) / mx * 100), q: Math.max(0, Math.min(100, r.ratio || 0)) };
+      return { ...r, ix: i, k: col ? dark(col) : CK[i], l: col ? lite(col) : CL[i], b: col ? mix(col, '#ffffff', 0.84) : CB[i], p: Math.max(4, (r.eok || 0) / mx * 100), q: Math.max(0, Math.min(100, r.ratio || 0)) };
     });
+    if (nx) return rows.length ? nx.f(q, rows, { rent: o.rent, inv: o.inv, mx: heat() }) : NX.plain(nx, q, '#64748b');
     const top = rows[rows.length - 1] || { k: '#64748b', l: '#94a3b8', b: '#f1f5f9' }, k = sp.k;
     const box = typeof sp.box === 'function' ? sp.box(top) : sp.box;
     const nm = `<b class="cl-n" style="color:${sp.n}">${q.star ? '<i class="cl-s">★</i>' : ''}${E(q.nm)}</b>${q.mo ? `<small class="cl-m">${E(q.mo)}</small>` : ''}${q.more ? `<small class="cl-m">+${q.more}</small>` : ''}`;
@@ -153,18 +167,27 @@ const CxLabels = (() => {
   function table(t, rows, o) {
     const cell = (s, h) => `<span style="${s}">${h}</span>`;
     const hd = t.hd ? `<div style="${t.hd}">${cell('', '면적')}${cell('', '매매')}${o.rent ? cell('', '전세') : ''}${o.inv ? cell('', '투자') : ''}</div>` : '';
-    return `<div class="cl-t">${hd}${rows.map(x => `<div class="cl-r" style="${val(t.tr, x)}">${cell(val(t.a, x), `${val(t.pre, x)}${t.ar ? t.ar(x) : E(x.gt)}`)}${cell(`font-size:${t.z || 1.09}em;${val(t.s, x)}`, `${t.hi ? `<i style="background:${t.hi};padding:0 3px">${E(x.sT)}</i>` : E(x.sT)}${x.sk ? '<small>세</small>' : ''}`)}` +
+    return `<div class="cl-t">${hd}${rows.map(x => `<div class="cl-r" style="${val(t.tr, x)}${x.dim ? ';opacity:.55' : ''}">${cell(val(t.a, x), `${val(t.pre, x)}${t.ar ? t.ar(x) : E(x.gt)}`)}${cell(`font-size:${t.z || 1.09}em;${val(t.s, x)}`, `${t.hi ? `<i style="background:${t.hi};padding:0 3px">${E(x.sT)}</i>` : E(x.sT)}${x.sk ? '<small>세</small>' : ''}`)}` +
       `${o.rent ? cell(val(t.r, x), `${t.hd ? '' : '전'}${E(x.rT || '-')}${x.sup ? `<small>${E(x.sup)}</small>` : ''}`) : ''}${o.inv ? cell(val(t.i, x), `${t.hd ? '' : '투'}${E(x.iT || '-')}`) : ''}</div>`).join('')}</div>`;
   }
   /** 이름만 (지도를 멀리 볼 때) */
   function nameOnly(id, q) {
+    const d = BY.get(id); if (d && d.f) return NX.nameOnly(d, q, tone(q, id));
     const sp = specOf(id), box = typeof sp.box === 'function' ? sp.box({ k: '#64748b' }) : sp.box;
     return `<div class="cl"><div class="cl-b" style="${box};padding:0"><div class="cl-h" style="${val(sp.hs)}"><b class="cl-n" style="color:${sp.n}">${q.star ? '<i class="cl-s">★</i>' : ''}${E(q.nm)}</b></div></div></div>`;
   }
   /** 자리가 좁을 때: 단지명 + 대표 평형 한 줄 (js/labfree.js 의 1단계) */
-  const short = (id, q, o) => (q.rep ? render(id, { nm: q.nm, star: q.star, rows: [q.rep] }, o) : nameOnly(id, q));
-  /** 이 라벨의 꼬리·점 색 (가장 큰 평형의 가격 색, 호가가 없으면 회색) */
-  const tone = (q) => (q.rows.length ? CK[bandIx(q.rows[q.rows.length - 1].eok)] : '#64748b');
+  const short = (id, q, o) => (q.rep ? render(id, { nm: q.nm, star: q.star, rep: q.rep, rows: [q.rep] }, o) : nameOnly(id, q));
+  /** 이 라벨의 꼬리·점 색 (가장 큰 평형의 가격 색, 호가가 없으면 회색). 색약 배려·흑백 인쇄용은 자기 색을 씀 */
+  const tones = (id) => (BY.get(id) || {}).tones || CK;
+  const tone = (q, id) => (q.rows.length ? tones(id)[bandIx(q.rows[q.rows.length - 1].eok)] : '#64748b');
+  /** 가격 온도계가 가득 차는 값(억) = 가격 색 기준의 마지막 값 × 4/3 (12억 → 16억) */
+  const heat = () => band()[2] * 4 / 3;
+  /** 지도 범례에 적을 것: items = 가격대 네 칸 [색, 글자, 모양(있을 때)] · note = 그림이 뜻하는 것 */
+  function legendOf(id) {
+    const d = BY.get(id) || {}, b = band(), c = tones(id), t = [`${b[0]}억 미만`, `${b[0]}~${b[1]}억`, `${b[1]}~${b[2]}억`, `${b[2]}억 이상`];
+    return { items: t.map((x, i) => [c[i], x, d.marks ? d.marks[i] : '']), marks: !!d.marks, note: typeof d.note === 'function' ? d.note({ mx: heat() }) : d.note || '' };
+  }
 
   /* ═════════ 한판정리 호가 읽기 ═════════ */
   const NOW = () => { const d = new Date(); return d.getFullYear() * 100 + d.getMonth() + 1; };
@@ -227,8 +250,9 @@ const CxLabels = (() => {
   /* ═════════ 시세지도(js/smapstyles.js)에서 쓰기 ═════════ */
   function fromSmap(id, x) {
     const eokT = (t) => (/^-?[\d.]+$/.test(t) ? t + '억' : t);
-    const rows = x.rows.filter(r => r.sN != null).map(r => ({ gt: /^\d+$/.test(r.gs) ? r.gs + '㎡' : r.gs, sT: eokT(r.sP), rT: r.rN == null ? '' : r.rP, iT: r.iN == null ? '' : r.iP, sup: r.rx ? '실' : '', sk: r.sk, eok: r.sN, ratio: r.ratio || 0, col: r.col }));
-    return render(id, { nm: x.nm, yy: x.yy, hh: x.hhN, kt: x.kt, rows }, { rent: x.show.r, inv: x.show.inv });
+    const gT = (r) => (/^\d+$/.test(r.gs) ? r.gs + '㎡' : r.gs);
+    const rows = x.rows.filter(r => r.sN != null).map(r => ({ gt: gT(r), sT: eokT(r.sP), rT: r.rN == null ? '' : r.rP, iT: r.iN == null ? '' : r.iP, sup: r.rx ? '실' : '', sk: r.sk, dim: r.dim, eok: r.sN, ratio: r.ratio || 0, col: r.col }));
+    return render(id, { nm: x.nm, yy: x.yy, hh: x.hhN, kt: x.kt, rows, rep: x.rep ? { gt: gT(x.rep) } : null }, { rent: x.show.r, inv: x.show.inv });
   }
   const isDark = (id) => has(id) && !!specOf(id).dk;
 
@@ -238,12 +262,17 @@ const CxLabels = (() => {
   function mountUi(host, m, opt = {}) { css(); const f = st().fav.length; ui = { host, m, grp: opt.grp || (f && cfg(m).ds ? 'fav' : 'all'), edit: null, sample: opt.sample || null, close: opt.close || (() => {}), after: opt.after }; host.classList.add('clu'); host.onclick = click; host.oninput = input; host.onchange = input; paint(); if (opt.make) startEdit(null, opt.base); return ui; }
   const unmountUi = () => { ui = null; };
   const smp = () => (ui && ui.sample && ui.sample.rows.length ? ui.sample : SAMPLE);
+  /** 지금 묶음에서 보여 줄 디자인 (새 시안은 추천이 먼저) */
+  const pickList = () => { const g = ui.grp; return g === 'all' ? all() : g === 'fav' ? all().filter(d => st().fav.includes(d.id)) : g === 'new' ? D.filter(d => d.f) : all().filter(d => d.g === g); };
   const seg = (k, list, v) => `<span class="sg">${list.map(([a, t]) => `<button type="button" data-k="${k}" data-v="${a}" class="${String(v) === String(a) ? 'on' : ''}">${t}</button>`).join('')}</span>`;
   function paint() {
     if (!ui) return;
     if (ui.edit) return paintEdit();
-    const m = ui.m, o = m === 'smap' ? { rent: 1, inv: 1, ds: '' } : cfg(m), top = ui.host.scrollTop, on = !!o.ds;
-    const list = ui.grp === 'all' ? all() : ui.grp === 'fav' ? all().filter(d => st().fav.includes(d.id)) : all().filter(d => d.g === ui.grp);
+    const m = ui.m, o = m === 'smap' ? { rent: 1, inv: 1, ds: '' } : cfg(m), top = ui.host.scrollTop, on = !!o.ds, lg = legendOf(o.ds);
+    const list = pickList(), card = (d) => `<div class="cd${o.ds === d.id ? ' on' : ''}" data-d="${d.id}" role="button" tabindex="0"><div class="pv${d.no === 57 ? ' nt' : ''}">${render(d.id, smp(), o)}</div>${d.why ? `<p class="wy">${E(d.why)}</p>` : ''}<div class="ft"><button type="button" data-f="${d.id}" aria-label="즐겨찾기 ${st().fav.includes(d.id) ? '빼기' : '넣기'}">${st().fav.includes(d.id) ? '★' : '☆'}</button><span>${d.no ? d.no + ' ' : ''}${E(d.name)}</span>${d.top ? '<em class="rc">추천</em>' : ''}${d.my ? `<button type="button" data-e="${d.id}">고치기</button>` : ''}</div></div>`;
+    /* 전체·새 시안은 묶음마다 제목을 달아 나눠 보여 줌 */
+    const best = ui.grp === 'new' ? list.filter(d => d.top).sort((a, b) => a.top - b.top) : [], head = (t, s) => `<div class="gh"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</div>`;
+    const cards = ui.grp !== 'all' && ui.grp !== 'new' ? list.map(card).join('') : (best.length ? head('먼저 볼 만한 것') + best.map(card).join('') : '') + [...KINDS, ['my', '내 디자인', '']].map(([k, t, w]) => { const a = list.filter(d => d.g === k && !best.includes(d)); return a.length ? head(t, w || '') + a.map(card).join('') : ''; }).join('');
     const opts = m === 'smap' ? '' : `<div class="bx${on ? '' : ' off'}">${on ? '' : '<p class="nt">지금은 기존 라벨이에요. 아래에서 새 디자인을 고르면 이 설정이 쓰여요.</p>'}
       <div class="ln"><label>보이는 단지</label>${seg('only', [[1, '한판 호가만'], [0, '전체 단지']], o.only)}</div>
       <div class="ln"><label>넣을 값</label><button type="button" class="tg${o.rent ? ' on' : ''}" data-t="rent">전세</button><button type="button" class="tg${o.inv ? ' on' : ''}" data-t="inv">투자금</button></div>
@@ -252,18 +281,18 @@ const CxLabels = (() => {
       <div class="ln"><label>매매 호가</label><input type="number" inputmode="decimal" min="0" step="0.5" data-n="pmin" value="${o.pmin || ''}" placeholder="처음" aria-label="매매 호가 최저(억)">~<input type="number" inputmode="decimal" min="0" step="0.5" data-n="pmax" value="${o.pmax || ''}" placeholder="끝" aria-label="매매 호가 최고(억)">억</div>
       ${m === 'm' ? `<div class="ln"><label>전용면적</label>${PCS.map(([k, t]) => `<button type="button" class="tg${o.pcs.includes(k) ? ' on' : ''}" data-pc="${k}">${t}</button>`).join('')}</div>` : ''}
       <div class="ln"><label>가격 색 기준</label>${band().map((b, i) => `<input type="number" inputmode="decimal" min="0.5" step="0.5" data-b="${i}" value="${b}" aria-label="가격 색 기준 ${i + 1}(억)">`).join('')}억</div>
-      <div class="ln cols">${CK.map((k, i) => `<span><i style="background:${k}"></i>${i === 0 ? `${band()[0]}억 미만` : i === 3 ? `${band()[2]}억 이상` : `${band()[i - 1]}~${band()[i]}억`}</span>`).join('')}</div></div>`;
-    ui.host.innerHTML = `<div class="hd"><b>🏷 ${m === 'smap' ? '내 디자인' : '라벨'}</b><small>${m === 'smap' ? '시세지도 · 홈 · 휴대폰에서 함께 써요' : `지금: ${E(nameOf(o.ds))}`}</small><span class="gw"></span><button type="button" class="x" data-a="close" aria-label="닫기">✕</button></div>${opts}
+      <div class="ln cols">${lg.items.map(([k, t, h]) => `<span>${h || `<i style="background:${k}"></i>`}${t}</span>`).join('')}</div>${lg.note ? `<p class="nt">그림의 뜻: ${E(lg.note)}</p>` : ''}</div>`;
+    ui.host.innerHTML = `<div class="hd"><b>🏷 ${m === 'smap' ? '내 디자인' : '라벨'}</b><small>${m === 'smap' ? '시세지도 · 홈 · 휴대폰에서 함께 써요' : `지금: ${E(nameOf(o.ds))}`}</small><span class="gw"></span>${m === 'smap' ? '' : '<button type="button" class="x" data-a="prev" title="지도를 보면서 앞 디자인으로" aria-label="앞 디자인">◀</button><button type="button" class="x" data-a="next" title="지도를 보면서 다음 디자인으로" aria-label="다음 디자인">▶</button>'}<button type="button" class="x" data-a="close" aria-label="닫기">✕</button></div>${opts}
       ${m === 'smap' ? '' : `<div class="ln" style="margin:0 0 10px"><label>겹칠 때</label>${seg('fr', [[1, '모두 펼치기'], [0, '점으로 줄이기']], cfg(m).fr)}</div>`}
-      <div class="gp">${GROUPS.map(([k, t]) => `<button type="button" data-g="${k}" class="${ui.grp === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div class="gp">${m === 'smap' ? '' : GROUPS.map(([k, t]) => `<button type="button" data-g="${k}" class="${ui.grp === k ? 'on' : ''}">${t}</button>`).join('')}</div>
       <div class="gr">${m !== 'smap' && ['all', 'fav'].includes(ui.grp) ? `<div class="cd${on ? '' : ' on'}" data-d="" role="button" tabindex="0"><div class="pv"><span class="old">기존 라벨<br>지금까지 쓰던 모양</span></div><div class="ft">기존 라벨</div></div>` : ''}
-      ${list.map(d => `<div class="cd${o.ds === d.id ? ' on' : ''}" data-d="${d.id}" role="button" tabindex="0"><div class="pv">${render(d.id, smp(), o)}</div><div class="ft"><button type="button" data-f="${d.id}" aria-label="즐겨찾기 ${st().fav.includes(d.id) ? '빼기' : '넣기'}">${st().fav.includes(d.id) ? '★' : '☆'}</button><span>${d.no ? d.no + ' ' : ''}${E(d.name)}</span>${d.my ? `<button type="button" data-e="${d.id}">고치기</button>` : ''}</div></div>`).join('')}
+      ${cards}
       ${ui.grp === 'my' && !list.length ? '<p class="nt">아직 만든 디자인이 없어요. 아래 버튼으로 만들어 보세요.</p>' : ''}${ui.grp === 'fav' && !list.length ? '<p class="nt">☆를 누르면 여기에 모여요.</p>' : ''}</div>
       <div class="bt"><button type="button" data-a="new">＋ 내 디자인 만들기</button>${m === 'm' ? '<button type="button" data-a="same">PC와 똑같이</button>' : ''}</div>`;
     ui.host.scrollTop = top;
   }
   function startEdit(id, base) {
-    const b = id && st().my[id] ? { ...st().my[id] } : { ...MY0, base: BY.has(base) ? base : BY.has(cfg(ui.m).ds) ? cfg(ui.m).ds : 'N1', name: `내 디자인 ${Object.keys(st().my).length + 1}` };
+    const b = id && st().my[id] ? { ...st().my[id] } : { ...MY0, base: baseOk(base) ? base : baseOk(cfg(ui.m).ds) ? cfg(ui.m).ds : 'N1', name: `내 디자인 ${Object.keys(st().my).length + 1}` };
     ui.edit = { id: id || '', v: b }; paint(); ui.host.scrollTop = 0;
   }
   function paintEdit() {
@@ -271,7 +300,7 @@ const CxLabels = (() => {
     ui.host.innerHTML = `<div class="hd"><b>${id ? '내 디자인 고치기' : '＋ 내 디자인 만들기'}</b><span class="gw"></span><button type="button" class="x" data-a="back" aria-label="목록으로">←</button></div>
       <div class="pv big" data-pv>${render('', smp(), { rent: 1, inv: 1 }, v)}</div>
       <div class="ln"><label>이름</label><input type="text" maxlength="16" data-ed="name" value="${E(v.name)}" aria-label="디자인 이름"></div>
-      <div class="ln"><label>바탕 모양</label><select data-ed="base" aria-label="바탕 모양">${D.map(d => `<option value="${d.id}"${d.id === v.base ? ' selected' : ''}>${d.no} ${E(d.name)}</option>`).join('')}</select></div>
+      <div class="ln"><label>바탕 모양</label><select data-ed="base" aria-label="바탕 모양">${BASES.map(d => `<option value="${d.id}"${d.id === v.base ? ' selected' : ''}>${d.no} ${E(d.name)}</option>`).join('')}</select></div>${NX ? `<p class="nt">색과 테두리를 바꿀 수 있는 1~${BASES.length}번 모양이에요.</p>` : ''}
       <div class="ln wr">${col('bg', '바탕색')}${col('ink', '글자색')}${col('nm', '이름색')}${col('bd', '테두리색')}</div>
       <div class="ln"><label>매매가 색</label><button type="button" class="tg${v.pr ? '' : ' on'}" data-a="prauto">가격대별 색</button><button type="button" class="tg${v.pr ? ' on' : ''}" data-a="prone">한 가지 색</button>${v.pr ? `<input type="color" data-ed="pr" value="${v.pr}" aria-label="매매가 색">` : ''}</div>
       ${[['bw', '테두리 두께', 0, 4, 0.5, 'px'], ['rad', '모서리 둥글기', 0, 18, 1, 'px'], ['fs', '글자 크기', 0.8, 1.4, 0.05, '배']].map(([k, t, a, z, s, u]) => `<div class="ln"><label>${t}</label><input type="range" min="${a}" max="${z}" step="${s}" data-ed="${k}" value="${v[k]}" aria-label="${t}"><em data-em="${k}">${F(v[k])}${u}</em></div>`).join('')}
@@ -289,6 +318,11 @@ const CxLabels = (() => {
     if (d.t) { set(m, { [d.t]: cfg(m)[d.t] ? 0 : 1 }); return paint(); }
     if (d.pc) { const a = cfg(m).pcs; set(m, { pcs: a.includes(d.pc) ? a.filter(x => x !== d.pc) : [...a, d.pc] }); return paint(); }
     if (d.a === 'close') return ui.close();
+    if (d.a === 'prev' || d.a === 'next') {                                          // 지금 묶음 안에서 하나씩 넘겨 보기 (화면에 보이는 순서대로)
+      const ids = [...ui.host.querySelectorAll('.cd[data-d]')].map(x => x.dataset.d).filter(Boolean), i = ids.indexOf(cfg(m).ds); if (!ids.length) return;
+      choose(m, ids[i < 0 ? (d.a === 'next' ? 0 : ids.length - 1) : (i + (d.a === 'next' ? 1 : ids.length - 1)) % ids.length]); paint();
+      const on = ui.host.querySelector('.cd.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' }); return;
+    }
     if (d.a === 'back') { ui.edit = null; return paint(); }
     if (d.a === 'new') return startEdit(null);
     if (d.a === 'same') { st().maps.m = { ...(st().maps.pc || {}) }; save(); fire(); paint(); return say(`PC와 똑같이 맞췄어요 (${nameOf(cfg('m').ds)})`); }
@@ -305,12 +339,14 @@ const CxLabels = (() => {
       delete st().my[id]; st().fav = st().fav.filter(x => x !== id); Object.values(st().maps).forEach(o => { if (o && o.ds === id) o.ds = ''; });
       save(); ui.edit = null; fire(); after(); return paint();
     }
-    if (d.d !== undefined && m !== 'smap') {
-      const first = !('ds' in (st().maps[m] || {})), p = { ds: d.d };
-      if (first && d.d && !hasOp()) { p.only = 0; say('한판정리에 넣은 단지가 없어서 전체 단지로 보여 드려요.'); }
-      set(m, p); return paint();
-    }
+    if (d.d !== undefined && m !== 'smap') { choose(m, d.d); return paint(); }
     if (d.d && m === 'smap' && st().my[d.d]) return startEdit(d.d);
+  }
+  /** 디자인 바꾸기 */
+  function choose(m, id) {
+    const first = !('ds' in (st().maps[m] || {})), p = { ds: id };
+    if (first && id && !hasOp()) { p.only = 0; say('한판정리에 넣은 단지가 없어서 전체 단지로 보여 드려요.'); }
+    set(m, p);
   }
   let inT = null;
   function input(e) {
@@ -338,7 +374,7 @@ const CxLabels = (() => {
   function css() {
     if (cssOn) return; cssOn = true;
     const s = document.createElement('style'); s.id = 'cxLabelsCss';
-    s.textContent = `
+    s.textContent = (NX ? NX.CSS : '') + `
 .cl{display:inline-block;font-size:11px;line-height:1.45;font-weight:500;letter-spacing:0;text-align:center;white-space:nowrap;vertical-align:top}
 .cl .cl-b{border-radius:8px;overflow:hidden;text-align:center;box-sizing:border-box}
 .cl .cl-h{padding:3px 8px 2px}
@@ -377,10 +413,15 @@ const CxLabels = (() => {
 .clu input[type=color]{width:44px;height:34px;padding:2px;border-radius:8px;border:1px solid var(--line2,var(--line));background:var(--p2)}.clu .cl-i{display:inline-flex;align-items:center;gap:6px;width:auto!important;font-size:12.5px;margin-right:8px}
 .clu .cols{gap:10px;font-size:11.5px;color:var(--sub)}.clu .cols i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
 .clu .gp{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:4px;scrollbar-width:none}
-.clu .gr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.clu .gr .nt{grid-column:1/-1}
+.cl-dw .hd{position:sticky;top:-14px;z-index:3;margin:-14px -16px 8px;padding:12px 16px 8px;background:var(--panel)}      /* 아래로 내려도 ◀ ▶ 가 보이게 */
+.m-sheet-body.clu .hd{position:sticky;top:-8px;z-index:3;margin:-8px -16px 6px;padding:8px 16px;background:var(--input)}
+.sm2w.pn .nmx :is(.cl-n,.clx-n,.clx-e){color:inherit!important}      /* 시세지도 [칠할 곳: 이름 칸]: 이름 글자도 칠한 색에 맞춤 */
+.cl-dw .gp{flex-wrap:wrap;overflow:visible}.cl-dw .gp button{min-height:30px;padding:0 9px;font-size:12.5px}
+.clu .gr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.clu .gr .nt,.clu .gh{grid-column:1/-1}
+.clu .gh{display:flex;align-items:baseline;gap:8px;margin:8px 0 0}.clu .gh:first-child{margin-top:0}.clu .gh b{font-size:14px}.clu .gh small{color:var(--sub);font-size:12px}
 .clu .cd{border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}.clu .cd.on{border-color:var(--a);box-shadow:0 0 0 1px var(--a)}
-.clu .pv{flex:1;min-height:104px;padding:10px 2px;display:flex;align-items:center;justify-content:center;background:#dfe6dd;color:#222;overflow:hidden}.clu .pv.big{border-radius:12px;margin-bottom:8px;min-height:120px}.clu .old{font-size:12px;color:#475569;text-align:center}
-.clu .ft{display:flex;align-items:center;gap:4px;padding:4px 6px;font-size:12px;min-height:38px}.clu .ft span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.clu .ft button{min-height:30px;padding:0 7px;border:0;background:none;color:var(--gold,#d99a00);font-size:14px}.clu .ft [data-e]{font-size:12px;color:var(--a)}
+.clu .pv{flex:1;min-height:104px;padding:10px 2px;display:flex;align-items:center;justify-content:center;background:#dfe6dd;color:#222;overflow:hidden}.clu .pv.big{border-radius:12px;margin-bottom:8px;min-height:120px}.clu .pv.nt{background:#26313c}.clu .old{font-size:12px;color:#475569;text-align:center}.clu .wy{margin:0;padding:6px 8px 0;font-size:12px;line-height:1.4;color:var(--sub);word-break:keep-all}
+.clu .ft{display:flex;align-items:center;gap:4px;padding:4px 6px;font-size:12px;min-height:38px}.clu .ft span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.clu .ft button{min-height:30px;padding:0 7px;border:0;background:none;color:var(--gold,#d99a00);font-size:14px}.clu .ft [data-e]{font-size:12px;color:var(--a)}.clu .ft .rc{min-width:0;padding:0 6px;border-radius:99px;background:var(--a);color:var(--ai);font-size:11px;font-weight:700;line-height:18px;text-align:center}
 .clu .bt{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .cl-dw{position:fixed;top:0;right:0;bottom:0;width:min(420px,100vw);z-index:100000;overflow-y:auto;padding:14px 16px 24px;background:var(--panel);border-left:1px solid var(--line);box-shadow:-10px 0 30px rgba(0,0,0,.35);box-sizing:border-box}
 .m-sheet.cl-live{background:transparent}.m-sheet.cl-live .m-sheet-box{max-height:54vh;max-height:54dvh;box-shadow:0 -8px 30px rgba(0,0,0,.5)}
@@ -389,5 +430,5 @@ html[data-font="l"] .clw .cl{font-size:calc(12.3px*var(--clz,1))}`;
   }
   css();
 
-  return { D, GROUPS, PCS, CK, cfg, set, active, has, all, myList, nameOf, band, reload, onChange, fresh, hasOp, quotes, filter, filtering, pack, render, short, nameOnly, tone, listHtml, fromSmap, isDark, pcOf, mountUi, unmountUi, openDrawer, closeDrawer };
+  return { D, GROUPS, PCS, CK, cfg, set, active, has, all, myList, nameOf, band, reload, onChange, fresh, hasOp, quotes, filter, filtering, pack, render, short, nameOnly, tone, legendOf, listHtml, fromSmap, isDark, pcOf, mountUi, unmountUi, openDrawer, closeDrawer };
 })();

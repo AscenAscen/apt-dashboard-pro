@@ -105,8 +105,8 @@
   function clLabel(x, id) {
     const o = CL.cfg('m'), trk = st.ly.trk && trkSet.has(id), q = CL.pack({ nm: x.nvName || x.name, star: trk, yr: x.yr, hh: x.hh, kt: KIND[x.kind] }, clRows(x), o.max);
     const near = freeOn() || (map && map.getLevel() <= PR_LV);          // 멀리서는 이름만, 확대하면 평형별 호가까지 (모두 펼치기일 땐 자리에 맞춰 js/labfree.js 가 고름)
-    if (freeOn()) return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q)};--clz:${o.sz}"><div class="cl-fu">${CL.render(o.ds, q, o)}</div><div class="cl-on">${CL.short(o.ds, q, o)}</div><div class="cl-nm">${CL.nameOnly(o.ds, q)}</div></div>`;
-    return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q)};--clz:${o.sz}">${near ? CL.render(o.ds, q, o) : CL.nameOnly(o.ds, q)}</div>`;
+    if (freeOn()) return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q, o.ds)};--clz:${o.sz}"><div class="cl-fu">${CL.render(o.ds, q, o)}</div><div class="cl-on">${CL.short(o.ds, q, o)}</div><div class="cl-nm">${CL.nameOnly(o.ds, q)}</div></div>`;
+    return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q, o.ds)};--clz:${o.sz}">${near ? CL.render(o.ds, q, o) : CL.nameOnly(o.ds, q)}</div>`;
   }
   async function drawCx() {
     const my = ++seq, lv = map.getLevel(), b = bounds();

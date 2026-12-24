@@ -92,11 +92,11 @@ const SmapStyles = (() => {
       `<span style="background:#f8fafc;color:#475569;padding:0 5px">평형</span><span style="background:#f8fafc;color:#475569;padding:0 5px">매매</span>${c.show.r ? '<span style="background:#f8fafc;color:#475569;padding:0 5px">전세</span>' : ''}` +
       col(c, r => `<span style="${op(r)}padding:0 5px;color:#111">${E(r.gs)}</span><span style="${op(r)}background:${r.col};color:${r.fg};padding:0 5px;font-weight:700">${r.sT}</span>${c.show.r ? `<span style="${op(r)}background:${r.pbg};color:${r.pfg};padding:0 5px">${r.rT}</span>` : ''}`) + '</div>'],
   };
-  const GROUPS = [['all', '전체'], ['S', '세련'], ['C', '깔끔'], ['D', '단순'], ['I', '정보 특화'], ['base', '기본 (A~O)'], ['N', '새 디자인 44'], ['M', '내 디자인']];
+  const GROUPS = [['all', '전체'], ['S', '세련'], ['C', '깔끔'], ['D', '단순'], ['I', '정보 특화'], ['base', '기본 (A~O)'], ['N', '새 디자인 1~44'], ['N2', '새 시안 45~86'], ['M', '내 디자인']];
   const LIST0 = Object.keys(D).map(id => ({ id, g: D[id][0], name: D[id][1], one: !!D[id][2] }));
-  /* 2026.12.23: 세 지도가 함께 쓰는 새 디자인 44가지 + 내 디자인 (js/cxlabels.js) — 평형 하나에 한 줄 */
+  /* 2026.12.23: 세 지도가 함께 쓰는 새 디자인 86가지 + 내 디자인 (js/cxlabels.js · 45~86번 모양은 js/cxlabels2.js) — 평형 하나에 한 줄 */
   const NEW = typeof CxLabels !== 'undefined' ? CxLabels : null;
-  const list = () => (NEW ? [...LIST0, ...NEW.all().map(d => ({ id: d.id, g: d.my ? 'M' : 'N', name: d.name, one: false }))] : LIST0);
+  const list = () => (NEW ? [...LIST0, ...NEW.all().map(d => ({ id: d.id, g: d.my ? 'M' : d.f ? 'N2' : 'N', name: d.name, one: false, why: d.why || '', top: !!d.top }))] : LIST0);
   const DARK = new Set(['S1', 'D', 'G']);                         // 이름만 있는 단지(시세 없음)를 어두운 모양으로
   const FAV0 = ['S1', 'S3', 'A', 'C1', 'C2', 'C6', 'D2', 'D3', 'J', 'I3', 'I6'];   // 처음 즐겨찾기 (추천)
 

@@ -259,7 +259,7 @@ const LabelKit = (() => {
    */
   const KEEP = ['mini', 'sp-dot', 'sp-hide', 'lf-off', 'lf-out', 'lf-grp', 'lf-new'];      // 다시 그려도 남길 표시 (lf-* = js/labfree.js 가 정한 자리·가림 → 잠깐 겹쳐 보이지 않게)
   function render(el, m, d) {
-    if (d.cl) return renderCl(el, m, d);                       // 새 라벨 44가지 (js/cxlabels.js)
+    if (d.cl) return renderCl(el, m, d);                       // 새 라벨 86가지 (js/cxlabels.js · cxlabels2.js)
     const s = get(m), kind = kindOf(m) === 'sup' ? 'sup' : 'cx', c = colorOf(m, d), e = E(d.id);
     const nm = esc(e.n || d.name), star = e.s ? '<b class="lk-star">★</b>' : '', bd = d.badges || '';
     const ps = parts(s, d, kind);
@@ -295,7 +295,7 @@ const LabelKit = (() => {
     const s = get(m), e = E(d.id), o = d.cl;
     const keep = KEEP.filter(k => el.classList.contains(k));
     el.className = ['lk', 'lk-cl', d.emph || e.s ? 'emph' : '', d.on ? 'on' : '', (d.hh || 0) < (s.du || 0) && !o.q.rows.length && !d.emph && !e.s ? 'lk-small' : '', e.h ? 'lk-hid' : '', d.cls || '', ...keep].filter(Boolean).join(' ');
-    el.style.setProperty('--lkc', CxLabels.tone(o.q));
+    el.style.setProperty('--lkc', CxLabels.tone(o.q, o.ds));
     el.style.setProperty('--clz', o.sz);
     el.style.setProperty('--lkr', Math.round(7 + Math.min(d.hh || 0, 3000) / 3000 * 15) + 'px');
     el._lkm = m; el._lkid = d.id;
@@ -395,12 +395,13 @@ const LabelKit = (() => {
     if (!(k === 'cx' || k === 'sup') || s.ds === 'legacy') { mt.legend.hidden = !mt.opt.legendBox; return; }   // 예전 디자인: 그 지도가 직접 범례를 씀
     if (!s.lg) { mt.legend.hidden = true; return; }
     mt.legend.hidden = false;
-    if (clOn(m)) { const b = CxLabels.band(), n = [`${b[0]}억 미만`, `${b[0]}~${b[1]}억`, `${b[1]}~${b[2]}억`, `${b[2]}억 이상`]; paintLegend(mt, m, '매매 호가', [...CxLabels.CK.map((c, i) => [c, n[i]]), ['#64748b', '호가 없음']]); return; }
+    if (clOn(m)) { const g = CxLabels.legendOf(CxLabels.cfg('pc').ds); paintLegend(mt, m, '매매 호가', [...g.items, ['#64748b', '호가 없음']], g.note); return; }
     const t = { age: '연식', move: '입주 시기', hh: '세대수', one: '' }[s.cm] || '';
     paintLegend(mt, m, t, legendItems(m));
   }
-  function paintLegend(mt, m, t, items) {
-    const body = `${t ? `<b>${t}</b>` : ''}${items.map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('')}${mt.opt.legendSub ? `<span class="sub">${mt.opt.legendSub()}</span>` : ''}`;
+  /** items = [색, 글자, 모양(색 네모 대신 쓸 것)] · note = 라벨 그림이 뜻하는 것 한 줄 */
+  function paintLegend(mt, m, t, items, note) {
+    const body = `${t ? `<b>${t}</b>` : ''}${items.map(([c, n, h]) => `<span>${h || `<i style="background:${c}"></i>`}${n}</span>`).join('')}${note ? `<span class="sub">${esc(note)}</span>` : ''}${mt.opt.legendSub ? `<span class="sub">${mt.opt.legendSub()}</span>` : ''}`;
     if (mt.opt.legendBox) { mt.legend.classList.remove('lk-fold'); mt.legend.innerHTML = body; return; }   // 따로 칸이 있는 지도는 접지 않음
     const folded = lgFolded(m);      // 지도 위에 떠 있는 범례만 접고 펼 수 있음
     mt.legend.classList.toggle('lk-fold', folded);
@@ -430,7 +431,7 @@ const LabelKit = (() => {
     const nHid = Object.values(edits).filter(x => x.h).length, nPos = nMoved(m);
     const legacy = s.ds === 'legacy';
     mt.panel.innerHTML = `<div class="lk-ph"><b>🏷 라벨 설정</b><small>${esc(info.name || m)}</small><span class="grow"></span><button type="button" class="lk-x" data-act="close" aria-label="닫기">✕</button></div>
-      ${m === 'start' && typeof CxLabels !== 'undefined' ? `<div class="lk-sec"><span>새 디자인 (한판정리 호가 · 평형마다 한 줄)</span><button type="button" class="lk-edit${clOn(m) ? ' on' : ''}" data-act="cxl">🎨 ${clOn(m) ? `${esc(CxLabels.nameOf(CxLabels.cfg('pc').ds))} 사용 중 — 바꾸기` : '새 디자인 44가지에서 고르기'}</button>
+      ${m === 'start' && typeof CxLabels !== 'undefined' ? `<div class="lk-sec"><span>새 디자인 (한판정리 호가 · 평형마다 한 줄)</span><button type="button" class="lk-edit${clOn(m) ? ' on' : ''}" data-act="cxl">🎨 ${clOn(m) ? `${esc(CxLabels.nameOf(CxLabels.cfg('pc').ds))} 사용 중 — 바꾸기` : `새 디자인 ${CxLabels.D.length}가지에서 고르기`}</button>
         ${clOn(m) ? '<p class="lk-note">전세·투자금·크기·보이는 단지도 이 버튼 안에서 바꿔요. 아래 기존 디자인을 누르면 예전 모양으로 돌아가요.</p>' : ''}</div>` : ''}
       ${full ? `<div class="lk-sec"><span>${m === 'start' ? '기존 디자인' : '디자인'}</span>${seg('ds', [...DESIGNS, ...(info.legacy ? [['legacy', '예전 디자인']] : [])], clOn(m) ? '' : s.ds)}
         ${legacy ? `<p class="lk-note">${esc(info.legacy)} — 아래 [이 지도만의 설정]에서 꾸밉니다.</p>` : ''}</div>` : ''}
