@@ -41,7 +41,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <script>
   /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
-  var BUILD = '173a4e19';
+  var BUILD = '19165344';
   var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css'];
   var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
   function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
@@ -1596,7 +1596,7 @@
 </div>
 
 <script src="js/config.js?v=892e0515"></script>
-<script src="js/data.js?v=9459a493"></script>
+<script src="js/data.js?v=78aacaff"></script>
 <script>
 /* 나머지 파일 읽기. 새 js 파일을 만들면 이 목록에 추가하세요. (app.js 는 항상 맨 끝)
    · 예전: 한 파일이 다 받아져야 다음 파일을 요청 → 48번 기다림

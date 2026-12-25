@@ -332,8 +332,27 @@ const AutoSync = (() => {
       n++;
     }
     nApplied += n;
-    if (n) U.toast(msg || '☁ 다른 기기에서 고친 시세트래킹·1등뽑기·앞마당·지도 라벨·원페이지·비교·랜드마크·임장지도·공급지도·시세지도 기록을 받아 왔습니다.');
+    if (n && msg !== false) U.toast(msg || '☁ 다른 기기에서 고친 시세트래킹·1등뽑기·앞마당·지도 라벨·원페이지·비교·랜드마크·임장지도·공급지도·시세지도 기록을 받아 왔습니다.');
   }
+
+  /* ── 같은 기기에서 창을 여러 개 열어 둔 경우 (js/data.js Store.connect) ── */
+  function linkWindows() {
+    if (!Store.connect) return;
+    Store.connect({
+      keys: KEYS,
+      merge: (k, was, now, cur) => (k === OPK ? m3op(was, now, cur, false) : m3(was, now, cur, false, 1)),
+      apply: (ks, val) => {
+        const m = { ...readLocal() }; ks.forEach(k => { const v = trim(k, val(k)); if (v === undefined) delete m[k]; else m[k] = v; });
+        const go = () => applyLocal(m, false), n = nApplied; if (typeof Undo !== 'undefined' && Undo.quiet) Undo.quiet(go); else go();
+        if (nApplied !== n && typeof M !== 'undefined' && M.refresh) M.refresh();
+      },
+    });
+  }
+  /** 두 창이 동시에 동기화하지 않게 차례를 잡음 → 끝나면 부를 함수. 다른 창이 하는 중이면 null */
+  const grab = () => new Promise(res => {
+    if (!navigator.locks || !navigator.locks.request) return res(() => {});
+    navigator.locks.request('atlas.sync', { ifAvailable: true }, (l) => (l ? new Promise(end => res(end)) : res(null))).catch(() => res(() => {}));
+  });
 
   /** 되돌리기(js/undo.js)용: 몇 가지 값만 바꿔 넣고 그 탭을 다시 그림. 이 파일이 맡지 않는 값이 있으면 false */
   function applyVals(vals, msg) {
@@ -517,7 +536,9 @@ const AutoSync = (() => {
     if (busy) { again = true; return; }
     if (editing()) return later(15000);             // 칸에 적는 중이면 잠시 뒤에
     busy = true; lastTry = Date.now(); show('busy');
+    const done = await grab();
     try {
+      if (!done || (Store.fresh && !(await Store.fresh([baseKey(), SAME])))) { busy = false; return later(done ? 3000 : 8000); }      // 다른 창이 하는 중이거나, 다른 창에서 고친 것을 아직 못 옮김 → 잠시 뒤
       for (let attempt = 0; attempt < 3; attempt++) {
         const B = await backend();
         const still = B.head && force !== true && cfg.seen && cfg.seen === seenTag(B, await B.head().catch(() => null)), fast = still && await sameFast();
@@ -582,7 +603,7 @@ const AutoSync = (() => {
       }
     } catch (e) { err = e.message || String(e); needLogin = !!e.login; console.error('자동 동기화', e); }
     finally {
-      busy = false; show();
+      busy = false; if (done) done(); show();
       if (again) { again = false; setTimeout(sync, 500); }
     }
   }
@@ -759,6 +780,7 @@ const AutoSync = (() => {
       if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(b, anchor.nextSibling); else document.querySelector('header.top')?.appendChild(b);
       b.onclick = openModal;
     }
+    linkWindows();
     takeHash();
     markNow();
     show();

@@ -536,17 +536,103 @@ const Store = (() => {
      → 적는 중인 이름을 예전 저장소에 표시해 두고(1 = 고침 · 0 = 지움), 다음에 켤 때 표시가 남아 있으면 바로 적어 둔 사본(작은 값은 늘 예전 저장소에도 먼저 적음)을 씀 */
   const PEND = 'atlas.pend', pend = new Map(); let putN = 0;
   const mark = () => { try { if (pend.size) localStorage.setItem(PEND, JSON.stringify(Object.fromEntries([...pend].map(([k, x]) => [k, x.on])))); else localStorage.removeItem(PEND); } catch (e) { /* 무시 */ } };
-  /** 큰 저장소에 적기(v 가 undefined 면 지우기). mir: 예전 저장소에도 같은 값을 적어 뒀는지 */
+  /** 큰 저장소에 적기(v 가 undefined 면 지우기). mir: 예전 저장소에도 같은 값을 적어 뒀는지
+      적을 때마다 도장(VK+이름)을 같은 묶음에 찍음. 적기 전 도장이 이 창이 알던 것이 아니면 = 다른 창이 먼저 적음 → 합쳐서 적음 */
   const put = (k, v, mir) => {
+    const was = base.get(k) || { raw: null }, st = `${WIN}.${++stN}`; base.set(k, { raw: v ?? null, st });
     if (!db) return;
     try {
-      const t = db.transaction('kv', 'readwrite'), os = t.objectStore('kv'), del = v === undefined, n = ++putN;
-      if (del) os.delete(k); else os.put(v, k);
-      if (mir || del) { pend.set(k, { n, on: del ? 0 : 1 }); mark(); t.oncomplete = () => { const x = pend.get(k); if (x && x.n === n) { pend.delete(k); mark(); } }; }
-      else if (pend.delete(k)) mark();
-      if (t.commit) t.commit();                                         // 기다리지 않고 바로 마무리 (빠질 틈을 줄임)
+      const t = db.transaction('kv', 'readwrite'), os = t.objectStore('kv'), del = v === undefined, n = ++putN, g = os.get(VK + k); let m = v, over = null;
+      if (del) os.delete(k); else if (!others) { if (v.length <= MIRROR_MAX) over = os.get(k); os.put(v, k); }      // 창이 하나: 기다리지 않고 바로 적음
+      else g.onsuccess = () => {                                       // 창이 여럿: 확인하고, 다르면 합쳐서 (한 묶음이라 다른 창이 끼어들지 못함)
+        if (g.result === was.st) { os.put(v, k); os.put(st, VK + k); return; }
+        const c = os.get(k); c.onsuccess = () => { m = blend(k, was.raw, v, c.result ?? null); os.put(m, k); os.put(st + 'm', VK + k); };
+      };
+      if (del || !others) os.put(st, VK + k);
+      if ((mir && !stale.has(k)) || del) { pend.set(k, { n, on: del ? 0 : 1 }); mark(); } else if (pend.delete(k)) mark();
+      const fast = del || !others;
+      t.oncomplete = () => {
+        const x = pend.get(k); if (x && x.n === n) { pend.delete(k); mark(); }
+        if (over && g.result !== was.st && over.result != null && over.result !== was.raw && over.result !== v) {      // 다른 창이 있는 줄 모르고 덮었음 → 덮인 것을 다시 합침
+          others = true; const w = base.get(k), z = blend(k, was.raw, w.raw, over.result); if (z !== w.raw) { put(k, z, mirror(k, z)); stale.add(k); later(k); return; }
+        }
+        if (m !== v) { mirror(k, m); stale.add(k); later(k); }
+        tell(k);
+      };
+      if (fast && t.commit) t.commit();                                 // 기다리지 않고 바로 마무리 (빠질 틈을 줄임)
     } catch (e) { console.error(e); }
   };
+  /* ── 창(탭)을 여러 개 열어 둔 경우 (2026.12.25) ──
+     창마다 기록을 따로 기억하고 있어서, 한 창에서 고친 뒤 다른 창에서 저장하면 앞의 것이 옛 기록으로 덮였음.
+     · 저장이 끝나면 다른 창에 이름만 알림(BroadcastChannel). 받은 창은 새 기록을 읽어 화면까지 바꿈 (js/autosync.js 가 맡은 기록). 칸에 적는 중이면 다 적은 뒤에
+     · 아직 못 바꾼 창에서 저장하면: 덮어쓰지 않고 [그 창이 알던 것 · 고친 것 · 저장돼 있는 것]을 합쳐서 적음 (위의 put)
+     화면을 바꾸지 못하는 기록은 다시 열 때까지 cache 를 그대로 두고 저장할 때마다 합침.  base = 이 창이 알고 있는 기록과 그 도장 */
+  const VK = 'v:', WIN = Math.random().toString(36).slice(2, 9), base = new Map(), stale = new Set(), wrote = new Map(), due = new Set();
+  let link = null, applying = null, stN = 0, dueT = 0, bc = null, others = false;
+  const say = (m) => { if (bc) try { bc.postMessage(m); } catch (e) { /* 무시 */ } }, tell = (k) => say({ k });
+  const LSget = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  /** 작은 값은 예전 저장소에도 적어 둠. 못 적었으면 false */
+  const mirror = (k, v) => { try { if (v.length <= MIRROR_MAX || !db) { localStorage.setItem(k, v); return true; } localStorage.removeItem(k); } catch (e) { try { localStorage.removeItem(k); } catch (e2) { /* 무시 */ } } return false; };
+  /** 셋을 합친 글자 (같은 칸이면 now). 못 합치면 now */
+  function blend(k, was, now, cur) {
+    if (cur == null || cur === was || cur === now || !link || !k.startsWith('apt.')) return now;
+    try { const p = (t) => (t == null ? undefined : JSON.parse(t)), r = link.merge(k, p(was), p(now), p(cur)); return r === undefined ? now : JSON.stringify(r); } catch (e) { console.warn('[창 합치기]', k, e); return now; }
+  }
+  /** 저장된 값과 도장을 한 번에 읽음 → { 이름: { raw, st } }. vals 가 없으면 도장만 */
+  async function disk(ks, vals) {
+    const R = new Map(); if (!db) { ks.forEach(k => { const raw = LSget(k); R.set(k, { raw, st: raw }); }); return R; }
+    const os = db.transaction('kv').objectStore('kv');
+    await Promise.all(ks.map(async k => { const [st, raw] = await Promise.all([req(os.get(VK + k)), vals ? req(os.get(k)) : null]); R.set(k, { raw: raw ?? null, st }); }));
+    return R;
+  }
+  const same = (k, d) => { const b = base.get(k); return db ? (b ? b.st : undefined) === d.st : (b ? b.raw : null) === d.raw; };
+  const typing = () => { const a = document.activeElement; return document.hasFocus() && !!a && (a.isContentEditable || a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|file|color)$/.test(a.type))); };
+  function later(k) { if (link && link.keys.has(k)) { due.add(k); if (!dueT) dueT = setTimeout(flush, 200); } }
+  /** 밀린 기록을 읽어 이 창에 반영 (칸에 적는 중이면 나중에) */
+  async function flush() {
+    clearTimeout(dueT); dueT = 0; if (!link || !due.size) return;
+    if (typing()) { dueT = setTimeout(flush, 1000); return; }
+    const ks = [...due], n0 = ks.map(k => wrote.get(k) || 0); due.clear();
+    let D; try { D = await disk(ks, 1); } catch (e) { ks.forEach(later); return; }
+    if (typing()) { ks.forEach(later); return; }
+    const go = new Map();
+    ks.forEach((k, i) => {
+      if ((wrote.get(k) || 0) !== n0[i]) return later(k);              // 읽는 사이 이 창에서 또 고침 → 다시
+      const d = D.get(k); base.set(k, d); stale.delete(k);
+      if (d.raw !== (cache.get(k) ?? null)) go.set(k, d.raw);
+    });
+    if (!go.size) return;
+    applying = go;
+    try { link.apply([...go.keys()], (k) => { const v = go.get(k); return v == null ? undefined : JSON.parse(v); }); } catch (e) { console.error('[다른 창 반영]', e); }
+    finally { applying = null; go.forEach((v, k) => { if (v == null) cache.delete(k); else cache.set(k, v); }); }
+  }
+  /** 알림을 놓쳤을 때를 위해 도장을 훑어봄 (창으로 돌아올 때) */
+  async function look() {
+    if (!link || document.visibilityState !== 'visible') return;
+    try { (await disk([...link.keys])).forEach((d, k) => { if (!same(k, d) && !pendingOwn(k)) { stale.add(k); later(k); } }); } catch (e) { /* 다음에 */ }
+  }
+  const pendingOwn = (k) => { const t = wrote.get(k + '\n'); return !!t && Date.now() - t < 1500; };      // 이 창에서 방금 적어 아직 도장이 안 끝난 것
+  /** 뒤처진 기록을 모두 맞춤. extra: 화면과 상관없이 값만 새로 읽을 이름들. 다 맞췄으면 true */
+  async function fresh(extra) {
+    if (!link) return true;
+    try {
+      if (others) { await look(); await flush(); if (due.size || [...link.keys].some(k => stale.has(k))) return false; }
+      const ks = (extra || []).filter(k => stale.has(k)), D = ks.length ? await disk(ks, 1) : null;
+      ks.forEach(k => { const d = D.get(k); if (d.raw == null) cache.delete(k); else cache.set(k, d.raw); base.set(k, d); stale.delete(k); });
+    } catch (e) { return false; }
+    return true;
+  }
+  function listen() {
+    if (typeof BroadcastChannel === 'undefined' || bc) return;
+    bc = new BroadcastChannel('atlas.store');
+    bc.onmessage = (e) => { const m = e.data || {}; others = true; if (m.hi) say({ yo: 1 }); if (m.k) { stale.add(m.k); later(m.k); } };
+    say({ hi: 1 });
+  }
+  /** 창 사이 맞추기 켜기: { keys: 화면까지 바꿀 이름들, merge(이름, 알던 것, 고친 것, 저장된 것), apply(이름들, 값 읽기) } */
+  function connect(o) {
+    link = { ...o, keys: new Set(o.keys) }; link.keys.forEach(k => { if (stale.has(k)) later(k); });
+    document.addEventListener('visibilitychange', look); window.addEventListener('focus', look); window.addEventListener('pageshow', look);
+  }
   /** 지난번에 적다 만 값 되살리기 */
   function redo() {
     let p = null; try { p = JSON.parse(localStorage.getItem(PEND) || 'null'); } catch (e) { /* 무시 */ } if (!p) return;
@@ -562,9 +648,11 @@ const Store = (() => {
     started = (async () => {
       try {
         db = await Promise.race([openDb(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))]);
+        listen();                                                        // 읽기 전부터 알림을 받아 둠
         const os = db.transaction('kv').objectStore('kv');
         const [keys, vals] = await Promise.all([req(os.getAllKeys()), req(os.getAll())]);
-        keys.forEach((k, i) => cache.set(k, vals[i])); redo();
+        const sts = new Map(); keys.forEach((k, i) => { if (String(k).startsWith(VK)) sts.set(k.slice(VK.length), vals[i]); else cache.set(k, vals[i]); });
+        cache.forEach((v, k) => base.set(k, { raw: v, st: sts.get(k) })); sts.forEach((st, k) => { if (!base.has(k)) base.set(k, { raw: null, st }); }); redo();
       } catch (e) { console.warn('큰 저장소(IndexedDB)를 쓸 수 없어 예전 저장소를 씁니다.', e); db = null; }
       try {                          // 예전 저장소에만 있는 값 옮기기
         for (let i = 0; i < localStorage.length; i++) {
@@ -598,17 +686,21 @@ const Store = (() => {
   /** 이미 JSON 글자로 된 값을 그대로 저장 (큰 기록을 풀었다가 다시 글자로 만들지 않게) */
   function setText(key, v) {
     if (v && db && cache.get(key) === v) return true;                   // 바뀐 것이 없으면 다시 쓰지 않음
-    cache.set(key, v);
-    let mirrored = false;
-    try { if (v.length <= MIRROR_MAX) { localStorage.setItem(key, v); mirrored = true; } else localStorage.removeItem(key); } catch (e) { try { localStorage.removeItem(key); } catch (e2) { /* 무시 */ } }      // 예전 저장소가 가득 참 → 큰 저장소에만 (옛 사본은 지움)
-    if (db) put(key, v, mirrored);
-    else if (!mirrored) { U.toast('브라우저 저장에 실패했습니다. 백업 파일로 저장해 두세요.'); return false; }
+    if (applying && applying.has(key)) { cache.set(key, v); return true; }      // 다른 창에서 고친 것을 화면에 옮기는 중 → 이미 적혀 있음
+    const was = cache.get(key) ?? null; cache.set(key, v); wrote.set(key, (wrote.get(key) || 0) + 1); wrote.set(key + '\n', Date.now());
+    if (!db) {
+      const d = LSget(key), m = d !== was ? blend(key, was, v, d) : v; base.set(key, { raw: m, st: m });
+      if (!mirror(key, m)) { U.toast('브라우저 저장에 실패했습니다. 백업 파일로 저장해 두세요.'); return false; }
+      if (m !== v) { stale.add(key); later(key); } tell(key); return true;
+    }
+    put(key, v, mirror(key, v));
     return true;
   }
   function remove(key) {
-    cache.delete(key);
+    if (applying && applying.has(key)) { cache.delete(key); return; }
+    cache.delete(key); stale.delete(key); wrote.set(key, (wrote.get(key) || 0) + 1); wrote.set(key + '\n', Date.now());
     try { localStorage.removeItem(key); } catch (e) { /* 무시 */ }
-    put(key, undefined);
+    put(key, undefined); if (!db) tell(key);
   }
   /** 쓰고 있는 용량(바이트)과 저장소 종류 */
   function usage() { let n = 0; for (const [k, v] of cache) if (k.startsWith('apt.')) n += (k.length + v.length) * 2; return { bytes: n, big: !!db }; }
@@ -620,7 +712,7 @@ const Store = (() => {
   };
   /** 저장된 이름 목록 (apt. 로 시작하는 것만) */
   const keys = () => [...cache.keys()].filter(k => String(k).startsWith('apt.'));
-  return { ready, get, view, share, raw, set, setText, remove, usage, saves, keys };
+  return { ready, get, view, share, raw, set, setText, remove, usage, saves, keys, connect, fresh, _win: { stale, due, base } };
 })();
 
 /* ─────────────────────────────────────────────────────────
