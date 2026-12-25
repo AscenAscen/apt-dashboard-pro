@@ -53,10 +53,10 @@ const SiseMap2 = (() => {
   const MAX_FULL = 450;                                           // 화면 안 단지가 이보다 많으면 이름만으로 줄임 (느려지지 않게)
   const OLD_M = 2;                                                // 이보다 오래된 호가(개월)는 흐리게
   const SS = typeof SmapStyles !== 'undefined' ? SmapStyles : null;            // 라벨 디자인·색 프리셋 (js/smapstyles.js)
-  const DEF_F = { kinds: ['A01', 'A04', 'B01'], dosi: true, unit: 'm2', gMin: '', gMax: '', hhMin: 200, hhMax: '', hhNa: true, yFrom: '', yTo: '', priced: false, sMin: '', sMax: '', iMin: '', iMax: '' };
-  const DEF_SH = { design: 'S1', py: 'm2', dot: 'price', old: true, num: '1', showR: true, inv: false, ratio: false, rep: 'auto', sc: 1, font: 'pretendard', cut: 10, autoWhen: 'move', noX: true, fit: true, lmax: 140, arrK: 's-', keep: false, legend: true, findOpen: false, src: true };
+  const DEF_F = { kinds: ['A01', 'A04', 'B01'], dosi: true, unit: 'm2', gMin: '', gMax: '', hhMin: 200, hhMax: '', hhNa: true, yFrom: '', yTo: '', priced: false, mine: false, sMin: '', sMax: '', iMin: '', iMax: '' };
+  const DEF_SH = { design: 'S1', py: 'm2', dot: 'price', old: true, num: '1', showR: true, inv: false, ratio: false, rep: 'auto', sc: 1, font: 'pretendard', cut: 10, autoWhen: 'move', noX: true, fit: true, lmax: 140, arrK: 's-', keep: false, legend: true, findOpen: false, src: true, per: 24, auN: '4' };
   const DEF_COL = { by: 's', pre: 'yr', mode: 'step', lo: 3, w: 1, cuts: '', pal: null, tgt: { chip: true, name: false, bd: false }, off: false, one: '#2563eb' };
-  const DEF = { v: 1, codes: [], auto: true, view: null, vm: 0, fold: null, f: { ...DEF_F }, sh: { ...DEF_SH } };
+  const DEF = { v: 1, codes: [], auto: true, view: null, vm: 0, au: 'all', fold: null, f: { ...DEF_F }, sh: { ...DEF_SH } };
 
   let st = null, data = {}, stl = null, inited = false, map = null, geocoder = null;
   let nvIdx = null, nvIdxP = null;                                // { 지역코드: { label, n, … } }
@@ -92,8 +92,9 @@ const SiseMap2 = (() => {
   function loadPos() { memPos.clear(); arrIds.clear(); if (!st.sh.keep) return; const v = Store.get(PKEY, null) || {}; Object.keys(v).forEach(k => { if (Array.isArray(v[k])) { memPos.set(k, [v[k][0], v[k][1], v[k][3] || 0]); if (v[k][2]) arrIds.add(k); } }); }
   function savePos() { if (!st.sh.keep) return; const o = {}; memPos.forEach((v, k) => { o[k] = arrIds.has(k) ? [Math.round(v[0]), Math.round(v[1]), 1, v[2] || 0] : [Math.round(v[0]), Math.round(v[1])]; }); Store.set(PKEY, o); }
   const save = () => Store.set(OKEY, st);
-  function loadData() { const v = Store.get(DKEY, null); data = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  function loadData() { rowV++; const v = Store.get(DKEY, null); data = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
   function saveData() {
+    rowV++;
     for (const k of Object.keys(data)) {                          // 빈 기록 정리
       const H = (data[k] && data[k].h) || {};
       for (const g of Object.keys(H)) { for (const y of Object.keys(H[g])) if (!H[g][y]) delete H[g][y]; if (!Object.keys(H[g]).length) delete H[g]; }
@@ -152,10 +153,13 @@ const SiseMap2 = (() => {
 
   /* ── 네이버 단지 목록 읽기 (바뀐 파일만 새로 받음 — js/data.js) ── */
   const getJson = (f) => Data.naver(f);
+  const RGN = new Map();                                          // 전국 시군구: 지역코드 → '시도 시군구' (네이버 목록이 없는 곳까지)
   function index() {
     if (nvIdx) return Promise.resolve(nvIdx);
-    return nvIdxP || (nvIdxP = getJson('index.json').then(d => { nvIdx = (d && d.r) || {}; return nvIdx; }));
+    return nvIdxP || (nvIdxP = Promise.all([getJson('index.json'), Kit.regions().catch(() => new Map())]).then(([d, rs]) => { rs.forEach((r, c) => RGN.set(c, `${r[1]} ${r[2]}`)); nvIdx = (d && d.r) || {}; return nvIdx; }));
   }
+  /** 네이버 단지 목록이 아직 없는 시군구 → 실거래 단지를 주소로 찾아 보여 줌 (js/smapauto.js) */
+  const isReal = (code) => !!nvIdx && !nvIdx[code] && RGN.has(code) && typeof SmapAuto !== 'undefined';
   /** 네이버 평형 [평형번호, 전용, 공급, 타입, 세대수, …] → 전용㎡ 정수로 묶은 목록 (한판정리와 같은 묶음) */
   function pyeongs(it) {
     const m = new Map();
@@ -173,16 +177,34 @@ const SiseMap2 = (() => {
       yr, ym: yr ? ua.slice(2, 4) + '.' + (ua.slice(4, 6) || '01') : '', lat: +it.y, lng: +it.x, ps: pyeongs(it), rd: it.rd || '', j: it.j || '',
       dosi: DOSI.test(it.nm || ''), a: Array.isArray(it.a) ? it.a : [] };
   }
+  const realAll = new Map();                                      // 네이버 목록이 없는 지역: 지역코드 → 실거래 단지 모두 (위치를 찾은 것만 loaded 로)
   function regionFile(code) {
     if (!regFiles.has(code)) {
-      regFiles.set(code, getJson(`${code}.json`).then(d => {
+      regFiles.set(code, (isReal(code) ? SmapAuto.complexes(code).then(all => {
+        if (!all.length) regFiles.delete(code);
+        realAll.set(code, all); loaded.set(code, all.filter(cx => cx.lat != null)); return all;
+      }) : getJson(`${code}.json`).then(d => {
         const list = ((d && d.items) || []).filter(it => it && it.x && it.y).map(it => toCx(code, it));
-        loaded.set(code, list); return list;
-      }).catch(() => { regFiles.delete(code); return []; }));
+        adopt(list); loaded.set(code, list); return list;
+      })).catch(() => { regFiles.delete(code); return []; }));
     }
     return regFiles.get(code);
   }
-  const regLabel = (code) => ((nvIdx && nvIdx[code] && nvIdx[code].label) || code).replace(/^(\S+?)(특별자치시|특별자치도|특별시|광역시|도)\s/, '');
+  /** 실거래 단지에 적어 둔 호가: 나중에 네이버 목록이 생긴 지역이면 그 네이버 단지로 옮김 */
+  function adopt(list) {
+    let n = 0;
+    for (const cx of list) for (const [c, k] of cx.a) { const o = `r:${c}|${k}`; if (data[o] && !data[String(cx.n)]) { data[String(cx.n)] = { ...data[o], nm: cx.nm, code: cx.code }; delete data[o]; n++; } }
+    if (n) saveData();
+  }
+  /** 지역의 단지 목록과 시세 자료를 함께 읽음 (시세가 늦으면 라벨부터 보여 주고, 오는 대로 다시 그림) */
+  async function prep(code) {
+    const l = await regionFile(code); if (!auOn()) return;
+    const cs = new Set([code]); l.forEach(cx => (cx.a || []).forEach(a => cs.add(String(a[0])))); if ([...cs].every(SmapAuto.has)) return;
+    let late = false;
+    const p = SmapAuto.load([...cs]).then(ch => { if (ch) { rowV++; if (late) redraw(); } }).catch(e => console.warn('[smap] 시세', e));
+    await Promise.race([p, new Promise(r => setTimeout(r, 1500))]); late = true;
+  }
+  const regLabel = (code) => ((nvIdx && nvIdx[code] && nvIdx[code].label) || RGN.get(code) || code).replace(/^(\S+?)(특별자치시|특별자치도|특별시|광역시|도)\s/, '');
 
   /* ── 평형 ── */
   const pOf = (cx, g) => (cx.ps || []).find(p => p.g === +g) || null;
@@ -195,7 +217,7 @@ const SiseMap2 = (() => {
   const H = (cx) => (data[String(cx.n)] && data[String(cx.n)].h) || {};
   const ymsOf = (map) => Object.keys(map || {}).map(Number).filter(y => y && has(map[y])).sort((a, b) => b - a);
   /** 단지의 평형별 표시 값 [{ g, q, ym, dim }] — 기준 달이면 그 달(없으면 그 전 기록을 흐리게), 최신이면 가장 최근 기록 */
-  function rowsOf(cx) {
+  function ownRows(cx) {
     const out = [], h = H(cx);
     for (const g of Object.keys(h)) {
       const ys = ymsOf(h[g]); if (!ys.length) continue;
@@ -207,12 +229,43 @@ const SiseMap2 = (() => {
     }
     return out.sort((a, b) => a.g - b.g);
   }
+  /* 저절로 채우는 시세 (2026.12.25 · js/smapauto.js): 내가 적은 호가가 없는 칸에 시세트래킹 → 한판정리 → 최근 실거래 순으로. 화면에서만 채우고 저장하지 않음
+     줄에 붙는 표시: auto = 내가 적은 것이 하나도 없는 평형 · au = { s, r } 저절로 채운 칸의 출처 ('t' 시세트래킹 · 'o' 한판 · 'o3' 지난달 한판 전세 · 'x' 실거래) */
+  let rowV = 0, auS = ''; const rowMemo = new Map();                 // 단지 id → 만들어 둔 줄 (기록·설정·자료가 바뀌면 rowV 가 올라가 새로 만듦)
+  const auOn = () => st.au !== 'me' && typeof SmapAuto !== 'undefined';
+  const autoRows = (cx, vm = st.vm) => (auOn() ? SmapAuto.of(cx, { vm, au: st.au || 'all', per: +st.sh.per || 24, old: !!st.sh.old }) : null);
+  function rowsOf(cx) {
+    const m = rowMemo.get(cx.id); if (m && m.v === rowV && m.cx === cx) return m.rows;
+    const rows = joinRows(cx); rowMemo.set(cx.id, { v: rowV, cx, rows }); return rows;
+  }
+  function joinRows(cx) {
+    const own = st.au === 'x' ? [] : ownRows(cx), A = autoRows(cx); if (!A) return own;
+    const by = new Map(own.map(r => [r.g, r])), out = own.map(r => {
+      const a = A.get(r.g), q = r.q; if (!a || (q.s != null && q.r != null)) return r;
+      const n = { ...q, src: { ...(q.src || {}) } }, au = {};                       // 매매나 전세 한쪽만 적은 평형 → 빈 쪽만 채움
+      if (q.s == null && a.q.s != null) { n.s = a.q.s; au.s = a.au.s; if (a.q.sk) n.sk = true; if (a.q.sd) { n.sd = a.q.sd; n.sf = a.q.sf; } }
+      if (q.r == null && a.q.r != null) { n.r = a.q.r; au.r = a.au.r; if (a.q.rd) n.rd = a.q.rd; if (a.q.rym) n.rym = a.q.rym; }
+      return au.s || au.r ? { ...r, q: n, au } : r;
+    });
+    A.forEach((a, g) => { if (!by.has(g)) out.push({ g, q: a.q, ym: a.ym, ry: a.ry, dim: a.dim, au: a.au, auto: true, hs: a.hs }); });
+    return out.sort((a, b) => a.g - b.g);
+  }
+  /** 라벨에 보일 줄: 내가 적은 평형은 모두 · 저절로 채운 평형은 멀면 대표 하나, 가까이(지도 3단계 아래) 보면 세대수 많은 것부터 모두 4줄까지 (🏷 표시에서 바꿈) */
+  function labelRows(cx, lv) {
+    const rows = shownRows(cx), au = rows.filter(r => r.auto); if (!au.length) return rows;
+    const nOwn = rows.length - au.length, k = String(st.sh.auN), n = k === 'all' ? 99 : k === '1' || lv > 3 ? (nOwn ? 0 : 1) : Math.max(nOwn ? 0 : 1, 4 - nOwn);
+    if (au.length <= n) return rows;
+    const rep = nOwn ? null : repOf(rows), hh = (r) => (pOf(cx, r.g) || {}).hh || SmapAuto.trades(cx, r.g);
+    const keep = new Set(au.slice().sort((a, b) => (b === rep) - (a === rep) || hh(b) - hh(a) || a.g - b.g).slice(0, n));
+    return rows.filter(r => !r.auto || keep.has(r));
+  }
   /** 평형 필터(최소~최대)에 맞는 줄만 */
   function inGRange(cx, g) { const a = num(st.f.gMin), b = num(st.f.gMax), v = unitVal(cx, g); return (a == null || v >= a) && (b == null || v <= b); }
   function shownRows(cx) { return rowsOf(cx).filter(r => inGRange(cx, r.g) && passPrice(r)); }
   /** 대표 평형: 84㎡에 가장 가까운 줄 */
   function repOf(rows) {                                          // 대표 평형 (🏷 표시 → 대표 평형): 자동 = 84㎡에 가장 가까운 평형
     if (!rows.length) return null;
+    if (rows.some(r => r.auto) && rows.some(r => !r.auto)) rows = rows.filter(r => !r.auto);      // 내가 적은 평형이 있으면 그중에서
     const k = st.sh.rep;
     if (k === 'max') return rows.reduce((a, b) => (b.g > a.g ? b : a));
     if (k === 'min') return rows.reduce((a, b) => (b.g < a.g ? b : a));
@@ -245,10 +298,11 @@ const SiseMap2 = (() => {
       const gs = new Set([...(cx.ps || []).map(p => p.g), ...Object.keys(H(cx)).map(Number)]);
       if (gs.size && ![...gs].some(g => inGRange(cx, g))) return false;
     }
+    if (f.mine && !ownRows(cx).length) return false;
     if (f.priced || priceFilterOn()) { if (!shownRows(cx).length) return false; }
     return true;
   }
-  const filterOn = () => { const f = st.f; return ['gMin', 'gMax', 'hhMax', 'yFrom', 'yTo', 'sMin', 'sMax', 'iMin', 'iMax'].some(k => num(f[k]) != null) || num(f.hhMin) !== 200 || f.kinds.length !== 3 || !f.hhNa || !f.dosi || f.priced; };
+  const filterOn = () => { const f = st.f; return ['gMin', 'gMax', 'hhMax', 'yFrom', 'yTo', 'sMin', 'sMax', 'iMin', 'iMax'].some(k => num(f[k]) != null) || num(f.hhMin) !== 200 || f.kinds.length !== 3 || !f.hhNa || !f.dosi || f.priced || f.mine; };
 
   /* ── 화면 ── */
   function css() {
@@ -317,8 +371,9 @@ const SiseMap2 = (() => {
 .sm2w .cp b{background:var(--pc,#64748b);color:var(--pf,#fff);border-radius:4px;padding:0 4px;font-weight:800;line-height:14px}.sm2w .cp span:last-child{padding-right:2px}
 .sm2w[data-k="2"] .fu{display:none}.sm2w[data-k="2"] .cp{display:flex}
 .sm2w.hv[data-k="2"]:not(.drag) .fu{display:flex}.sm2w.hv[data-k="2"]:not(.drag) .cp{display:none}.sm2w.hv:not(.drag){--ss:1!important}
-#sm2Map.wt .sm2w:not(.m-dot)>.bx,#sm2Map.wt .sm2w>.ln,#sm2Map .sm2w.nw>.bx,#sm2Map .sm2w.nw>.ln,#sm2Map .sm2w.so>.bx,#sm2Map .sm2w.so>.ln{visibility:hidden!important}
-@keyframes sm2In{from{opacity:0}to{opacity:1}}.sm2w>.bx.in{animation:sm2In .22s ease-out}
+#sm2Map.wt .sm2w:not(.m-dot)>.bx,#sm2Map.wt .sm2w>.ln,#sm2Map .sm2w.nv>.bx,#sm2Map .sm2w.nv>.ln,#sm2Map .sm2w.so>.bx,#sm2Map .sm2w.so>.ln{visibility:hidden!important}
+#sm2Map .sm2w.nw>*{display:none!important}
+@keyframes sm2In{from{opacity:0}to{opacity:1}}@keyframes sm2In2{from{opacity:0}to{opacity:1}}.sm2w>.bx.in{animation:sm2In .22s ease-out}.sm2w>.bx.in2{animation:sm2In2 .22s ease-out}
 .sm2w.sel .cp{outline:3px solid #ff3b30;outline-offset:1px}
 .sm2w .ln{position:absolute;left:50%;bottom:-1px;height:2px;border-radius:2px;background:var(--lc,#475569);transform-origin:0 50%;display:none;pointer-events:none;box-shadow:0 0 0 1px rgba(255,255,255,.85);opacity:.8;transition:opacity .12s}
 .sm2w .ln::after{content:'';position:absolute;right:-3px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:inherit;box-shadow:0 0 0 1px rgba(255,255,255,.85)}
@@ -389,6 +444,8 @@ const SiseMap2 = (() => {
 #tab-smap .sm2fdrop small{color:var(--sub)}#tab-smap .sm2fdrop small.no{color:#f59e0b}
 #tab-smap .sm2fdrop .fo{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--sub);padding:6px 8px;border-top:1px solid var(--line);margin-top:4px}
 #tab-smap .tg{display:inline-block;font-size:10px;font-weight:700;padding:0 4px;border-radius:3px;background:#475569;color:#fff;margin-left:2px;vertical-align:1px}
+#tab-smap .tg.au{background:transparent;color:var(--sub,#64748b);border:1px solid var(--line,#cbd5e1);font-weight:600}
+#tab-smap .sm2list .am{font-size:10px;color:var(--sub,#64748b);margin-left:2px;display:inline-block;min-width:22px;text-align:left}
 #tab-smap .sm2regs{font-size:12.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 #tab-smap .sm2regs b{color:var(--text);font-weight:600}
 #tab-smap .sm2regs.ch{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;white-space:normal;overflow:visible}
@@ -421,7 +478,8 @@ const SiseMap2 = (() => {
 #tab-smap .sm2list table{width:100%;border-collapse:collapse;font-size:12px}
 #tab-smap .sm2list th{position:sticky;top:0;background:var(--panel2);color:var(--sub);font-weight:500;padding:3px;cursor:pointer;white-space:nowrap;z-index:1}
 #tab-smap .sm2list td{border-bottom:1px solid var(--line);padding:2px 3px;text-align:center;white-space:nowrap}
-#tab-smap .sm2list td.l,#tab-smap .sm2list th.l{text-align:left;white-space:normal}
+/* 줄 높이가 모두 같아야 보이는 줄만 그릴 수 있음 → 긴 이름은 … (마우스를 올리면 전체 이름) */
+#tab-smap .sm2list td.l,#tab-smap .sm2list th.l{text-align:left}#tab-smap .sm2list th.l{width:42%}#tab-smap .sm2list td.l{max-width:0;overflow:hidden;text-overflow:ellipsis}
 #tab-smap .sm2list td.l a{color:var(--text);text-decoration:none;font-weight:600}
 #tab-smap .sm2list td.l a:hover{text-decoration:underline}
 #tab-smap .sm2list tr.dim td{opacity:.75}
@@ -464,13 +522,14 @@ const SiseMap2 = (() => {
     const f = st.f, ck = (k) => (f.kinds.includes(k) ? 'checked' : '');
     root.innerHTML = `
 <section class="panel">
-  <div class="sm2top"><h2>시세지도</h2><span class="hint" style="margin:0">네이버 단지 위에 내가 적은 호가를 보는 지도 · 라벨을 누르면 호가를 적고, 끌면 옮겨요</span></div>
+  <div class="sm2top"><h2>시세지도</h2><span class="hint" style="margin:0">어느 지역이든 옮겨 가면 시세가 저절로 나와요 (내가 적은 호가 → 시세트래킹 → 한판정리 → 최근 실거래) · 라벨을 누르면 호가를 적고, 끌면 옮겨요</span></div>
   <div class="sm2bar">
     <span class="sm2find"><input type="search" id="sm2Find" placeholder="🔎 지역·단지 찾기 (예: 동안구, 평촌 래미안)" autocomplete="off"><div class="sm2fdrop" id="sm2FDrop" hidden></div></span>
     <button id="sm2RegBtn" class="mini" title="시·도 → 시군구를 골라 그곳으로 이동">🗺 지역 이동</button>
     <button id="sm2ArBtn" class="mini" title="시군구·동(법정동)별로 단지를 켜고 꺼요 — 끈 곳은 작은 회색 점으로">🏘 지역별 보기</button>
     <span id="sm2Chips" class="sm2regs"></span>
     <span class="grow"></span>
+    <label title="내가 적은 호가가 없는 단지에 어떤 값을 저절로 채울지 (화면에서만 채우고 저장하지 않아요)">시세 <select id="sm2Au"><option value="all">자동 (호가 → 실거래)</option><option value="q">호가만</option><option value="x">실거래만</option><option value="me">내가 적은 것만</option></select></label>
     <label title="최신 기록 = 평형마다 가장 최근에 적은 호가 · 달을 고르면 그 달 호가 (그 달 기록이 없으면 그 전 기록을 흐리게)">기준 달 <select id="sm2Vm"></select></label>
     <label title="라벨 디자인 (☆ 즐겨찾기한 것만 · 전체는 🎨 디자인 고르기)">디자인 <select id="sm2Ds"></select></label>
     <button id="sm2GalBtn" class="mini" title="39가지 디자인을 미리 보고 고르기">🎨 디자인 고르기</button>
@@ -495,7 +554,8 @@ const SiseMap2 = (() => {
       <label><input type="checkbox" data-kind="B01" ${ck('B01')}> 분양권</label>
       <label title="이름에 '도시형'·'생활형'이 붙은 도시형 생활주택을 지도에서 뺍니다"><input type="checkbox" id="sm2Dosi" ${f.dosi ? 'checked' : ''}> 도시형·생활형 숨기기</label></span>
     <span class="grp"><b>시세</b>
-      <label title="호가를 적어 둔 단지만 보여 줘요" style="margin-right:8px"><input type="checkbox" id="sm2Priced" ${f.priced ? 'checked' : ''}> 시세 있는 단지만</label>
+      <label title="값이 하나도 없는 단지는 빼요"><input type="checkbox" id="sm2Priced" ${f.priced ? 'checked' : ''}> 시세 있는 단지만</label>
+      <label title="이 탭에 내가 직접 호가를 적어 둔 단지만 보여 줘요" style="margin-right:8px"><input type="checkbox" id="sm2Mine" ${f.mine ? 'checked' : ''}> 내가 적은 단지만</label>
       <span>매매</span> <input type="number" id="sm2SMin" min="0" step="0.5" placeholder="억" value="${esc(f.sMin)}"> ~ <input type="number" id="sm2SMax" min="0" step="0.5" placeholder="억" value="${esc(f.sMax)}">
       <span style="margin-left:6px">투자금</span> <input type="number" id="sm2IMin" step="0.5" placeholder="억" value="${esc(f.iMin)}"> ~ <input type="number" id="sm2IMax" step="0.5" placeholder="억" value="${esc(f.iMax)}"></span>
     <button id="sm2FReset" class="mini">필터 초기화</button>
@@ -517,6 +577,7 @@ const SiseMap2 = (() => {
   <div class="sm2dlg" id="sm2Dlg" hidden></div>
 </section>`;
     $('sm2Unit').value = f.unit === 'py' ? 'py' : 'm2';
+    $('sm2Au').value = st.au || 'all';
   }
   /** 기준 달 목록: 최신 기록 + 기록이 있는 달 + 이번 달 */
   function fillVm() {
@@ -542,7 +603,7 @@ const SiseMap2 = (() => {
   }
   const regCen = new Map();
   function centerOf(code) {
-    if (regCen.has(code)) return regCen.get(code);
+    if (regCen.has(code) && !realAll.has(code)) return regCen.get(code);      // 위치를 찾는 중인 지역은 그때그때 다시
     const l = loaded.get(code); if (!l || !l.length) return null;
     const c = { lat: l.reduce((a, x) => a + x.lat, 0) / l.length, lng: l.reduce((a, x) => a + x.lng, 0) / l.length }; regCen.set(code, c); return c;
   }
@@ -560,11 +621,11 @@ const SiseMap2 = (() => {
   }
   async function addRegion(code, opt = {}) {
     await index();
-    if (!nvIdx[code]) { if (!opt.quiet) U.toast(`${regLabel(code)} 지역은 네이버 단지 목록이 아직 없어요.`); return false; }
+    if (!nvIdx[code] && !isReal(code)) { if (!opt.quiet) U.toast(`${regLabel(code)} 지역은 단지 자료가 아직 없어요.`); return false; }
     if (!st.codes.includes(code)) { st.codes.push(code); save(); }
     chips();
     if (!loaded.has(code)) say(`${regLabel(code)} 단지 불러오는 중…`);
-    await regionFile(code);
+    await prep(code);
     trimRegions(opt.keep || new Set([code]));
     chips(); redraw();
     if (opt.fit) fitTo([code]);
@@ -574,16 +635,27 @@ const SiseMap2 = (() => {
     for (const cx of loaded.get(code) || []) { const o = ovs.get(cx.id); if (o) { if (o === hovO) hover(o, false); ovMap(o, null); ovs.delete(cx.id); } }
     if (cur && cur.code === code && !cur.custom) closePop(true);
   }
+  /* 네이버 목록이 없는 지역: 필터를 통과한 실거래 단지의 위치를 주소로 찾아 올림 (세대수 큰 것부터 · 6곳씩 · 찾은 위치는 이번 접속 동안만 기억) */
+  let locTot = 0, locDone = 0, locT = null;
+  function findPos() {
+    if (locTot || !map || root.hidden) return;
+    const q = st.codes.flatMap(c => (realAll.get(c) || []).filter(cx => cx.lat == null && !(cx.nf && (cx.nt > 1 || Date.now() - cx.nf < 300000)) && passCx(cx))); if (!q.length) return;
+    q.sort((a, b) => (b.hh || 0) - (a.hh || 0) || b.tn - a.tn); locTot = q.length; locDone = 0;
+    const on = () => { if (!locT) locT = setTimeout(() => { locT = null; if (!root.hidden) redraw(); }, 700); };
+    SmapAuto.locate(q, (cx) => { locDone++; if (cx.lat != null) { const l = loaded.get(cx.code); if (l && !l.includes(cx)) l.push(cx); } on(); }, (cx) => { const ok = st.codes.includes(cx.code); if (!ok) locDone++; return ok; })
+      .catch(e => console.warn('[smap] 위치 찾기', e)).then(() => { locTot = 0; clearTimeout(locT); locT = null; chips(); if (!root.hidden) redraw(); });
+  }
   /** 지역으로 이동: 불러온 뒤 그 지역 단지가 다 보이게 */
   async function goRegion(code) {
     if (typeof RegSync !== 'undefined') RegSync.pick(code);          // 다른 탭도 이 지역으로 열리게
-    $('sm2RegPop').hidden = true;
-    const ok = await addRegion(code, { quiet: true });
-    if (ok) { fitTo([code]); return; }
-    const lab = (nvIdx[code] && nvIdx[code].label) || ((await Kit.regions()).get(code) || []).slice(1, 3).join(' ');
-    if (!lab || !geocoder) return;
-    geocoder.addressSearch(lab, (rs, stt) => { if (stt === kakao.maps.services.Status.OK && rs[0]) { map.setLevel(6); map.setCenter(KMap.LL({ lat: +rs[0].y, lng: +rs[0].x })); } });
-    U.toast(`${lab}: 네이버 단지 목록이 아직 없는 지역이라 단지 라벨은 안 나와요. ${typeof Access === 'undefined' || Access.isOwner() ? '(가이드·설정의 수집 버튼으로 "단지 목록"을 올리면 나와요)' : '(준비되는 대로 추가돼요)'}`);
+    $('sm2RegPop').hidden = true; await index();
+    if (isReal(code)) {                                               // 네이버 목록이 없는 곳: 시군구 가운데로 먼저 옮기고, 실거래 단지를 주소로 찾아 올림
+      const p = geocoder && await new Promise(r => geocoder.addressSearch(RGN.get(code), (rs, stt) => r(stt === kakao.maps.services.Status.OK && rs[0] ? { lat: +rs[0].y, lng: +rs[0].x } : null)));
+      if (p) { map.setLevel(6); map.setCenter(KMap.LL(p)); }
+      U.toast(`${regLabel(code)}: 네이버 단지 목록이 아직 없어, 최근 2년 실거래가 있는 단지를 주소로 찾아 올려요.`);
+      await addRegion(code, { quiet: true }); return;
+    }
+    if (await addRegion(code, { quiet: true })) fitTo([code]);
   }
   function fitTo(codes) {
     let cs = codes.flatMap(c => (loaded.get(c) || []).filter(passCx)); const on = cs.filter(cx => !areaOff(cx)); if (on.length) cs = on;     // 켠 지역 단지 위주로
@@ -596,12 +668,12 @@ const SiseMap2 = (() => {
     p.style.left = Math.max(0, Math.min(b.left - host.left, host.width - w)) + 'px'; p.style.top = (b.bottom - host.top + 6) + 'px';
   }
   function regPop() {
-    const p = $('sm2RegPop'), list = Object.entries(nvIdx || {}).map(([code, v]) => ({ code, label: v.label || code, n: v.n || 0 }));
+    const p = $('sm2RegPop'), nv = nvIdx || {}, list = [...new Set([...RGN.keys(), ...Object.keys(nv)])].map(code => ({ code, label: (nv[code] && nv[code].label) || RGN.get(code) || code, n: (nv[code] && nv[code].n) || 0 }));
     const sidoOf = (l) => l.split(/\s+/)[0];
-    const sidos = [...new Set(list.map(x => sidoOf(x.label)))], cs = p.dataset.sido || sidoOf((nvIdx[st.codes[0]] || {}).label || '') || sidos[0] || '';
+    const sidos = [...new Set(list.map(x => sidoOf(x.label)))], cs = p.dataset.sido || sidoOf((list.find(x => x.code === st.codes[0]) || {}).label || '') || sidos[0] || '';
     p.innerHTML = `<div class="sm2bar" style="margin:0"><b>지역 이동</b><select id="sm2Sido">${sidos.map(s0 => `<option${s0 === cs ? ' selected' : ''}>${esc(s0)}</option>`).join('')}</select>
-      <span class="hint" style="margin:0">누르면 그 지역으로 이동해요 · 네이버 단지 목록이 올라간 지역</span><span class="grow"></span><button class="mini" data-close="1">닫기 ✕</button></div>
-      <div class="gus">${list.filter(x => sidoOf(x.label) === cs).map(x => `<button class="mini${st.codes.includes(x.code) ? ' on' : ''}" data-go="${x.code}">${esc(x.label.replace(/^\S+\s/, ''))} <small>${x.n}</small></button>`).join('')}</div>`;
+      <span class="hint" style="margin:0">누르면 그 지역으로 이동해요 · 숫자 = 네이버 단지 수 · <b>실거래</b> = 목록이 아직 없어 실거래 단지로 보여 주는 곳</span><span class="grow"></span><button class="mini" data-close="1">닫기 ✕</button></div>
+      <div class="gus">${list.filter(x => sidoOf(x.label) === cs).map(x => `<button class="mini${st.codes.includes(x.code) ? ' on' : ''}" data-go="${x.code}">${esc(x.label.replace(/^\S+\s/, ''))} <small>${x.n || '실거래'}</small></button>`).join('')}</div>`;
     placePop(p, $('sm2RegBtn'));
   }
   /** 좌표 → 지역코드 (카카오 행정구역 → 네이버 목록 코드, 코드가 다르면 이름으로) */
@@ -620,8 +692,10 @@ const SiseMap2 = (() => {
             if (!nvIdx[code] && typeof RegFix !== 'undefined' && nvIdx[RegFix.newCode(code)]) code = RegFix.newCode(code);   // 2026.12 예전 광주·전남 코드 → 새 코드
             if (!nvIdx[code]) {                              // 코드가 다르면 (예: 새로 바뀐 구) 이름으로 맞춤
               const want = (((typeof RegFix !== 'undefined' && RegFix.sidoName(b.region_1depth_name, b.region_2depth_name)) || String(b.region_1depth_name || '').slice(0, 2)) + ' ' + String(b.region_2depth_name || '')).replace(/\s+/g, '');
-              const hit = Object.entries(nvIdx).find(([, v]) => { const l = String(v.label || ''); return (l.slice(0, 2) + ' ' + l.replace(/^\S+\s/, '')).replace(/\s+/g, '') === want; });
-              code = hit ? hit[0] : null;
+              const same = (l) => (l.slice(0, 2) + ' ' + l.replace(/^\S+\s/, '')).replace(/\s+/g, '') === want;
+              const hit = Object.entries(nvIdx).find(([, v]) => same(String(v.label || '')));
+              if (hit) code = hit[0];
+              else if (!isReal(code)) { const nc = typeof RegFix !== 'undefined' && RegFix.newCode(code), h2 = nc && isReal(nc) ? [nc] : [...RGN].find(([c, l]) => isReal(c) && same(l)); code = h2 ? h2[0] : null; }      // 네이버 목록이 없는 지역 (실거래 단지로)
             }
           }
         }
@@ -643,7 +717,7 @@ const SiseMap2 = (() => {
       const keep = new Set(codes);
       for (const code of codes.slice(0, MAX_REG)) if (!st.codes.includes(code)) await addRegion(code, { quiet: true, keep });
       trimRegions(keep); chips();
-      if (!codes.length) say('지도 가운데 지역은 네이버 단지 목록이 아직 없어요. ' + (typeof Access === 'undefined' || Access.isOwner() ? '(가이드·설정의 수집 버튼으로 "단지 목록"을 올리면 나와요)' : '(준비되는 대로 추가돼요)'));
+      if (!codes.length) say('지도 가운데에는 단지 자료가 있는 시군구가 없어요. 지도를 조금 옮겨 보세요.');
     } finally { autoBusy = false; }
   }
 
@@ -661,16 +735,32 @@ const SiseMap2 = (() => {
   const gShort = (cx, g) => (st.sh.py === 'py' ? `${pyOf(cx, g)}평` : st.sh.py === 'both' ? `${g}·${pyOf(cx, g)}평` : `${g}`);
   /** 긴 이름 줄이기 (N글자 넘으면 …) */
   function shortName(nm) { const n = +st.sh.cut || 0, t = String(nm || '').replace(/\s*아파트$/, ''); return n && t.length > n ? t.slice(0, n - 1) + '…' : t; }
+  /* 저절로 채운 값의 출처: 트 = 시세트래킹 · 한 = 한판정리 · 실 = 석 달 안의 실거래 · 25.9 = 그보다 앞선 실거래(그 거래 달) */
+  const AU_NM = { t: '시세트래킹', o: '한판정리', o3: '한판정리', x: '실거래' }, dOf = (d) => String(d || '').replace(/(\d{4})(\d{2})(\d{2})/, (m, y, a, b) => `${y.slice(2)}.${a}.${b}`);
+  function auMark(q, k, s0) {
+    if (s0 === 't') return '트'; if (s0 === 'o') return '한'; if (s0 === 'o3') return `${(q.rym || 0) % 100}월`; if (s0 !== 'x') return '';
+    const d = k === 's' ? q.sd : q.rd, ym = d ? Math.floor(d / 100) : 0; return ym && ym < ymAdd(NOW_YM, -3) ? `${Math.floor(ym / 100) % 100}.${ym % 100}` : '실';
+  }
+  /** 마우스를 올렸을 때 보일 값과 출처 (모든 평형) */
+  function tipOf(cx, rows) {
+    const one = (r, k) => {
+      const v = r.q[k], a = (r.au || {})[k], y = k === 'r' && r.ry ? r.ry : r.ym; if (v == null) return '';
+      const from = !a ? `직접 적음 ${ymText(r.ym)}` : a === 'x' ? `실거래${(k === 's' ? r.q.sd : r.q.rd) ? ' ' + dOf(k === 's' ? r.q.sd : r.q.rd) : ' 1년 안'}${k === 's' && r.q.sf > 0 ? ` ${r.q.sf}층` : ''}` : `${AU_NM[a]}${y ? ' ' + ymText(a === 'o3' ? r.q.rym : y) : ''}`;
+      return `${k === 's' ? '매매' : '전세'} ${fmt(v)} (${from})`;
+    };
+    return rows.slice(0, 9).map(r => `\n${gText(cx, r.g)}  ${[one(r, 's'), one(r, 'r')].filter(Boolean).join(' · ')}`).join('') + (rows.length > 9 ? `\n… 평형 ${rows.length - 9}개 더` : '');
+  }
   /** 한 평형 줄 → 디자인에 넘길 값 */
   function rowCtx(cx, r) {
     const q = r.q, iv = invOf(q), ratio = q.s && q.r != null ? q.r / q.s * 100 : null;
     const paint = stl.col.tgt.chip !== false, c = paint ? colorOfQ(q) : '#64748b';
-    const h = H(cx)[r.g] || {}, ys = ymsOf(h).sort((a, b) => a - b), prev = ys.filter(y => y < r.ym);
+    const h = r.hs || (r.auto ? {} : H(cx)[r.g]) || {}, ys = ymsOf(h).sort((a, b) => a - b), prev = ys.filter(y => y < r.ym);
     const pS = prev.slice().reverse().map(y => h[y]).find(x => x.s != null), pR = prev.slice().reverse().map(y => h[y]).find(x => x.r != null);
     const pz = SS ? SS.pastel(c) : { bg: '#f1f5f9', fg: '#111' };
-    const sup = (t) => (st.sh.src ? `<sup style="font-size:8px;opacity:.85;margin-left:1px">${t}</sup>` : ''), src = q.src || {};
-    return { sP: fmt(q.s), rP: fmt(q.r), iP: iv ? fmt(iv.v) : '', sk: !!q.sk, rx: src.r === 'x',      // 새 디자인(js/cxlabels.js)용: 표시 없는 숫자
-      g: r.g, gt: gText(cx, r.g), gs: gShort(cx, r.g), sT: fmt(q.s) + (q.sk ? sup('세') : ''), rT: fmt(q.r) + (src.r === 'x' ? sup('실') : ''), iT: iv ? fmt(iv.v) + (iv.man ? '✎' : '') : '',
+    const sup = (t) => (st.sh.src && t ? `<sup style="font-size:8px;opacity:.85;margin-left:1px">${t}</sup>` : ''), src = q.src || {}, au = r.au || {};
+    const sM = au.s ? auMark(q, 's', au.s) : src.s === 'x' ? '실' : '', rM = au.r ? (au.s && au.r === au.s ? '' : auMark(q, 'r', au.r)) : src.r === 'x' ? '실' : '';      // 저절로 채운 값의 출처 (매매·전세가 같은 곳에서 왔으면 매매에만)
+    return { sP: fmt(q.s), rP: fmt(q.r), iP: iv ? fmt(iv.v) : '', sk: !!q.sk, sm: st.sh.src ? sM : '', rm: st.sh.src || !r.au ? rM : '',      // 새 디자인(js/cxlabels.js)용: 표시 없는 숫자 + 출처 글자
+      g: r.g, gt: gText(cx, r.g), gs: gShort(cx, r.g), sT: fmt(q.s) + (q.sk ? sup('세') : '') + sup(sM), rT: fmt(q.r) + sup(rM), iT: iv ? fmt(iv.v) + (iv.man ? '✎' : '') : '',
       sN: q.s == null ? null : q.s / 10000, rN: q.r == null ? null : q.r / 10000, iN: iv ? iv.v / 10000 : null, ratio, ratioT: ratio == null ? '' : Math.round(ratio) + '%',
       col: c, fg: SS ? SS.fgOf(c) : '#fff', lite: SS ? SS.liteOf(c) : c, pbg: pz.bg, pfg: pz.fg, dim: r.dim,
       dS: q.s != null && pS ? (q.s - pS.s) / 10000 : null, dR: q.r != null && pR ? (q.r - pR.r) / 10000 : null,
@@ -685,14 +775,21 @@ const SiseMap2 = (() => {
       kt: cx.kind === 'A04' ? '재건축' : cx.kind === 'B01' ? '분양권' : '', mode, show: { r: !!st.sh.showR, inv: !!st.sh.inv, ratio: !!st.sh.ratio },
       rows: rc, rep: rep ? rc[use.indexOf(rep)] || rowCtx(cx, rep) : null };
   }
+  /** 라벨 모양을 바꾸는 설정들 (한 번 그리는 동안은 한 번만 만듦) — 바뀌면 기억해 둔 라벨 크기도 버림 */
+  let optS = '', optT = -1;
+  function optSig() {
+    if (optT !== drawN) { optT = drawN; const v = JSON.stringify([st.sh, stl.col, st.f.unit]) + (typeof LabFree !== 'undefined' ? LabFree.ver() : ''); if (v !== optS) { optS = v; SZ.clear(); } }
+    return optS;
+  }
+  const SZ = new Map(); let drawN = 0;                                  // SZ: 라벨 내용 → 잰 크기 (같은 내용이면 다시 재지 않음)
   function fill(o, cx) {
-    const rows = shownRows(cx), mode = o.mode || 'full';
-    const sig = JSON.stringify([rows.map(r => [r.g, r.q, r.ym, r.dim]), mode, st.sh, stl.col, st.f.unit, !!o.ar]);
+    const rows = labelRows(cx, map.getLevel() + (big ? big.d : 0)), mode = o.mode || 'full';
+    const sig = optSig() + JSON.stringify([rows.map(r => [r.g, r.q, r.ym, r.dim, r.au]), mode, !!o.ar]);
     if (o.sig === sig) return;
     o.sig = sig;
     const el = o.el, c = ctxOf(cx, mode, rows), rep = repOf(rows);
     const html = SS ? (rows.length ? SS.render(st.sh.design, c) : SS.bare(st.sh.design, c)) : esc(cx.nm);
-    o.bx.innerHTML = `<div class="fu">${html}</div>${chip(cx, rep)}`;
+    const H1 = `<div class="fu">${html}</div>${chip(cx, rep)}`; o.bx.innerHTML = H1; o.hk = `${cx.kind}|${rep ? 1 : 0}|${H1}`;
     el.classList.toggle('has', !!rows.length);
     const pc = rep ? colorOfQ(rep.q) : '#cbd5e1';
     el.style.setProperty('--pc', pc); el.style.setProperty('--pf', SS ? SS.fgOf(pc) : '#fff');
@@ -700,7 +797,7 @@ const SiseMap2 = (() => {
     el.classList.toggle('pn', !!rep && !!stl.col.tgt.name); el.classList.toggle('pb', !!rep && !!stl.col.tgt.bd);
     el.style.setProperty('--d', dotSize(cx) + 'px');
     el.style.setProperty('--c', st.sh.dot === 'age' ? ageColor(cx) : rep ? pc : '#cbd5e1');
-    o.el2.title = el.title = o.ar ? `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''} — 🏘 숨긴 지역 (누르면 호가 창)` : `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''}${rows.length ? '' : ' — 누르면 호가를 적어요'} (끌면 옮기기 · 두 번 누르면 원위치)`;
+    o.el2.title = el.title = o.ar ? `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''} — 🏘 숨긴 지역 (누르면 호가 창)` : `${cx.nm}${cx.dn ? ' · ' + cx.dn : ''}${rows.length ? '' : ' — 누르면 호가를 적어요'} (끌면 옮기기 · 두 번 누르면 원위치)${rows.length ? tipOf(cx, shownRows(cx)) : ''}`;
     o.size = null;
     sync(o);
   }
@@ -724,11 +821,12 @@ const SiseMap2 = (() => {
     el.innerHTML = '<div class="bx"></div>';
     el2.innerHTML = '<i class="ln"></i><i class="pt"></i>';
     const o = { ov: null, ov2: null, el, el2, bx: el.firstChild, ln: el2.firstChild, mode: '', sig: '', cx, off: [0, 0], k: 0, auto: null, size: null, z: 3, hv: false, ar: false };
-    [el, el2].forEach(x => x.classList.add('nw'));                    // 자리를 정한 뒤에 보여 줌 (겹친 채로 잠깐 보이지 않게)
+    [el, el2].forEach(x => x.classList.add('nw'));                    // 지도에 올릴 땐 비워 두고(카카오가 올릴 때마다 크기를 재서 느림), 자리를 정한 뒤에 보여 줌 (겹친 채로 잠깐 보이지 않게)
     wireDrag(o);
     [el, el2].forEach(x => { x.addEventListener('mouseenter', () => hover(o, true)); x.addEventListener('mouseleave', () => hover(o, false)); });
-    o.ov = new kakao.maps.CustomOverlay({ position: KMap.LL(cx), content: el, xAnchor: 0.5, yAnchor: 1, zIndex: Z_LAB, clickable: true });
-    o.ov2 = new kakao.maps.CustomOverlay({ position: KMap.LL(cx), content: el2, xAnchor: 0.5, yAnchor: 1, zIndex: Z_DOT, clickable: true });
+    /* 라벨과 선·점을 모두 한 판('sm2')에 모아 지도에 한 번만 올림 (js/kakao.js 의 label — 단지마다 따로 올리면 카카오가 하나하나 크기를 재서 버벅임) */
+    o.ov = KMap.label({ position: KMap.LL(cx), content: el, xAnchor: 0.5, yAnchor: 1, zIndex: Z_LAB, clickable: true, sheet: 'sm2', sheetZ: Z_LAB });
+    o.ov2 = KMap.label({ position: KMap.LL(cx), content: el2, xAnchor: 0.5, yAnchor: 1, zIndex: Z_DOT, clickable: true, sheet: 'sm2', sheetZ: Z_LAB });
     return o;
   }
   /** 마우스를 올린 단지: 그 선·점만 진하게 + 맨 위로, 다른 선은 흐리게 (휴대폰은 누르면 .sel 로 같은 효과) */
@@ -741,8 +839,10 @@ const SiseMap2 = (() => {
     const m = $('sm2Map'); if (m) m.classList.toggle('hv', !!hovO && hovO.mode !== 'dot' && !hovO.ar);
   }
   function redraw() {
-    opBadge();
+    if (root.hidden) return;                                          // 다른 탭을 보는 중이면 다시 열 때 그림 (open)
+    drawN++; opBadge();
     if (!map) return;
+    if (auOn()) { const s = SmapAuto.sig(); if (s !== auS) { auS = s; rowV++; } }      // 시세트래킹·한판정리에서 고친 호가 반영
     const lv = map.getLevel(), b = map.getBounds(), sw = b.getSouthWest(), ne = b.getNorthEast();
     if (lv !== layLv && modeOf(lv) !== 'dot') wait(true);             // 단계가 바뀌면 라벨 내용도 달라짐 → 자리를 다시 정할 때까지 가림
     const dy = (ne.getLat() - sw.getLat()) * 0.15, dx = (ne.getLng() - sw.getLng()) * 0.15;
@@ -754,7 +854,7 @@ const SiseMap2 = (() => {
     if (mode === 'full' && vis.length > MAX_FULL) mode = 'name';
     const want = new Set([...vis, ...gray].map(cx => cx.id));
     for (const [id, o] of ovs) if (!want.has(id)) { if (o === hovO) hover(o, false); ovMap(o, null); ovs.delete(id); }
-    let priced = 0;
+    let priced = 0, mine = 0;
     const put = (cx, m, ar) => {
       let o = ovs.get(cx.id), fresh = false;
       if (!o) { o = build(cx); ovs.set(cx.id, o); fresh = true; }
@@ -763,7 +863,7 @@ const SiseMap2 = (() => {
       fill(o, cx);
       if (fresh) ovMap(o, map);
       o.el.classList.toggle('sel', !!cur && cur.id === cx.id); sync(o);
-      const hp = !ar && o.el.classList.contains('has'); if (hp) priced++;
+      const hp = !ar && o.el.classList.contains('has'); if (hp) { priced++; if (rowsOf(cx).some(r => !r.auto)) mine++; }
       o.z = (cur && cur.id === cx.id) ? 9 : ar ? 1 : memPos.has(cx.id) ? 8 : hp ? 6 : m === 'dot' ? 2 : (cx.hh || 0) >= 1000 ? 4 : 3;     // 시세 있는 단지가 위로
       zOf(o);
     };
@@ -775,13 +875,14 @@ const SiseMap2 = (() => {
     const hid = all.length - pass.length, arN = pass.length - shown.length;
     if (!st.codes.length) say('지역을 골라 주세요. 📍 내 위치를 누르거나 ＋ 지역에서 고르면 그 지역 네이버 단지가 나와요.');
     else if (st.codes.some(c => !loaded.has(c))) say('단지 불러오는 중…');
-    else say(`불러온 단지 ${all.length.toLocaleString()}개 · 필터 통과 ${pass.length.toLocaleString()}개${hid ? ` (필터로 ${hid.toLocaleString()}개 숨김)` : ''}${arN ? ` · 🏘 숨긴 지역 ${arN.toLocaleString()}개 (회색 점)` : ''} · 화면 안 ${vis.length.toLocaleString()}개 (시세 있음 ${priced}개)`);
-    queueLayout(); queueList();
+    else if (locTot) say(`실거래 단지 위치 찾는 중… ${locDone.toLocaleString()}/${locTot.toLocaleString()} (네이버 목록이 없는 지역은 주소로 찾아 올려요)`);
+    else say(`불러온 단지 ${all.length.toLocaleString()}개 · 필터 통과 ${pass.length.toLocaleString()}개${hid ? ` (필터로 ${hid.toLocaleString()}개 숨김)` : ''}${arN ? ` · 🏘 숨긴 지역 ${arN.toLocaleString()}개 (회색 점)` : ''} · 화면 안 ${vis.length.toLocaleString()}개 (시세 있음 ${priced}개${auOn() && mine ? ` · 내가 적은 단지 ${mine}개` : ''})`);
+    queueLayout(); queueList(); findPos();
   }
   function legend(mode, lv, n) {
     const box = $('sm2Lv'); if (!box) return;
     box.hidden = st.sh.legend === false;
-    const head = { dot: '멀리: 점 (크기 = 세대수)', name: '중간: 대표 평형', full: '가까이: 평형별 호가' }[mode] + (mode === 'name' && modeOf(lv) === 'full' ? ` (화면 안 ${n}개라 줄임)` : '');
+    const head = { dot: '멀리: 점 (크기 = 세대수)', name: '중간: 대표 평형', full: auOn() ? '가까이: 평형별 시세' : '가까이: 평형별 호가' }[mode] + (mode === 'name' && modeOf(lv) === 'full' ? ` (화면 안 ${n}개라 줄임)` : '');
     const age = AGE.map(([c, t]) => `<i style="background:${c};border-radius:50%"></i>${t}`).join('');
     const nb = nBands(), used = new Set();
     for (const o of ovs.values()) { if (o.ar) continue; const rows = shownRows(o.cx); rows.forEach(r => { const v = colVal(r.q); if (v != null) used.add(bandOf(v)); }); }
@@ -791,7 +892,8 @@ const SiseMap2 = (() => {
     const lg = mode !== 'dot' && typeof CxLabels !== 'undefined' && /^N\d/.test(st.sh.design) ? CxLabels.legendOf(st.sh.design) : null;      // 새 디자인: 그림·모양이 뜻하는 것
     const mean = !lg ? '' : lg.marks ? `<br>모양 ${lg.items.map(([, t, h]) => `${h}${t}`).join(' ')}` : lg.note ? `<br><span style="color:#444">${esc(lg.note)}</span>` : '';
     box.innerHTML = `<b>${esc(head)}</b>` + mean + (showBand ? `<br>${COL_BY[stl.col.by][0]} ${band}` : '') + (showAge ? `<br>연식 ${age}` : '') +
-      `<br><span style="color:#666">흐린 값 = ${st.vm ? '기준 달보다 전 기록' : `${OLD_M}개월 넘은 기록`} · 라벨은 끌어서 옮겨요</span>${mode === 'dot' ? '' : '<br><span id="sm2LvS" style="color:#666">라벨 자리 정하는 중…</span>'}`;
+      (auOn() && mode !== 'dot' && st.sh.src ? `<br><span style="color:#444">작은 글자: ${st.au === 'x' ? '' : '트 = 시세트래킹 · 한 = 한판정리 · '}${st.au === 'q' ? '' : '실 = 최근 실거래 · 25.9 = 그 달 실거래'}</span>` : '') +
+      `<br><span style="color:#666">흐린 값 = ${st.vm ? '기준 달보다 전 기록' : `${OLD_M}개월 넘은 ${auOn() ? '호가 · 6개월 넘은 실거래' : '기록'}`} · 라벨은 끌어서 옮겨요</span>${mode === 'dot' ? '' : '<br><span id="sm2LvS" style="color:#666">라벨 자리 정하는 중…</span>'}`;
   }
 
   /* ── 자동 정렬: 라벨끼리·점·버튼 자리와 겹치지 않게 놓고, 멀어지면 가는 선으로 이음 ── */
@@ -809,29 +911,37 @@ const SiseMap2 = (() => {
    *  남은 얽힘은 가만히 있는 동안 몇 번 더 다듬음. opt.deep = ✨ 라벨 정리(옮긴 위치는 무시하고 더 오래) · opt.ret = 위치만 돌려줌 */
   let lastClash = 0, lastShort = 0, moreT = null, waitT = null, layLv = 0;
   const KS = [1, .85, 1, .85];                                        // 모양 번호 → 배율 (0 원래 · 1 조금 작게 · 2 한 줄 · 3 한 줄 작게)
-  /** 확대·축소하는 순간엔 라벨을 가렸다가 자리를 정한 뒤 보여 줌 (만약을 위해 1.5초 뒤엔 꼭 보임) */
-  function wait(on) { const m = $('sm2Map'); clearTimeout(waitT); if (!m) return; m.classList.toggle('wt', on); if (on) waitT = setTimeout(() => m.classList.remove('wt'), 1500); }
-  /** 라벨 크기 재기 — 내용이 바뀐 라벨만 */
-  function sizes(list) {
-    const a = list.filter(o => !o.size); if (!a.length) return;
-    a.forEach(o => { o.el.dataset.k = 0; }); a.forEach(o => { o.size = { f: [o.bx.offsetWidth, o.bx.offsetHeight] }; });
-    a.forEach(o => { o.el.dataset.k = 2; }); a.forEach(o => { o.size.c = [o.bx.offsetWidth, o.bx.offsetHeight]; o.el.dataset.k = o.k > 1 ? 2 : 0; });
+  /** 확대·축소하는 순간엔 라벨을 가렸다가 자리를 정한 뒤 보여 줌 (만약을 위해 1.5초 뒤엔 꼭 보임 — 아직 계산 중이면 끝날 때까지, 길어도 6초) */
+  let layTok = 0, layBusy = false; const LAYK = {}, RETK = {};
+  function wait(on) {
+    const m = $('sm2Map'); clearTimeout(waitT); if (!m) return; m.classList.toggle('wt', on); if (!on) return;
+    let n = 0; const end = () => { if (layBusy && n++ < 9) waitT = setTimeout(end, 500); else m.classList.remove('wt'); }; waitT = setTimeout(end, 1500);
   }
-  function layout(opt = {}) {
-    const res = new Map(); clearTimeout(moreT); moreT = null;
+  /** 라벨 크기 재기 — 내용이 바뀐 라벨만, 처음 보는 내용만 */
+  function sizes(list) {
+    const a = []; for (const o of list) { if (o.size) continue; const c = SZ.get(o.hk); if (c) o.size = c; else a.push(o); } if (!a.length) return;
+    a.forEach(o => { o.el.dataset.k = 0; }); a.forEach(o => { o.size = { f: [o.bx.offsetWidth, o.bx.offsetHeight] }; });
+    a.forEach(o => { o.el.dataset.k = 2; }); a.forEach(o => { o.size.c = [o.bx.offsetWidth, o.bx.offsetHeight]; }); a.forEach(o => { o.el.dataset.k = o.k > 1 ? 2 : 0; });      // 재기와 바꾸기를 섞으면 라벨마다 화면 배치를 다시 하게 됨
+    if (SZ.size > 6000) SZ.clear(); a.forEach(o => { if (o.size.f[0]) SZ.set(o.hk, o.size); });
+  }
+  const mark = (o, c, on) => { o.el.classList.toggle(c, on); o.el2.classList.toggle(c, on); };
+  /** 계산은 화면과 따로 돌고(js/labfree.js ask), 끝나면 라벨을 옮김 → 기다리면 { 단지: 위치 } (opt.ret 일 때만 채움) */
+  async function layout(opt = {}) {
+    const res = new Map(), my = opt.ret ? layTok : ++layTok; if (!opt.ret) { clearTimeout(moreT); moreT = null; }
     if (!map || !map.getProjection || typeof LabFree === 'undefined') return res;
     const proj = map.getProjection(), mapEl = $('sm2Map'), W = mapEl.clientWidth, H = mapEl.clientHeight, sc = +st.sh.sc || 1, lv = map.getLevel(), on = [];
     if (!W || !H) return res; layLv = lv;
     for (const o of ovs.values()) {
-      [o.el, o.el2].forEach(x => x.classList.remove('nw'));
-      if (o.mode === 'dot' || o.ar) { if (!opt.ret) setOff(o, [0, 0], 0); continue; }
+      if (o.mode === 'dot' || o.ar) { if (!opt.ret) { mark(o, 'nw', false); mark(o, 'nv', false); setOff(o, [0, 0], 0); } continue; }
       const p = proj.containerPointFromCoords(KMap.LL(o.cx)), man = opt.deep || (st.sh.autoWhen === 'move' && arrIds.has(o.cx.id)) ? null : memPos.get(o.cx.id) || null, inn = p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H;
-      [o.el, o.el2].forEach(x => x.classList.toggle('so', !inn));                                  // 단지가 화면 밖 → 라벨도 가림 (화면 안 라벨과 겹치거나 가장자리에서 잘리지 않게)
+      if (!opt.ret && o.el.classList.contains('nw')) { mark(o, 'nv', true); mark(o, 'nw', false); }
+      if (o.el.classList.contains('so') && inn) mark(o, 'nv', true);                               // 화면 밖에 있다 들어온 라벨: 자리를 정할 때까지 가림
+      mark(o, 'so', !inn);                                                                        // 단지가 화면 밖 → 라벨도 가림 (화면 안 라벨과 겹치거나 가장자리에서 잘리지 않게)
       if (!inn) { if (!opt.ret) setOff(o, man || [0, 0], 0); continue; }
       on.push({ o, p, man, me: !!cur && cur.id === o.cx.id, pri: (cur && cur.id === o.cx.id ? 1e7 : 0) + (man ? 5e6 : 0) + (o.el.classList.contains('has') ? 1e6 : 0) + (o.cx.hh || 0) });
     }
     on.sort((a, b) => b.pri - a.pri); sizes(on.map(q => q.o));
-    const N = on.length, z = zones(W, H), fit = st.sh.fit !== false; if (!N) { lastClash = lastShort = 0; if (!opt.ret) { clashMsg(); wait(false); } return res; }
+    const N = on.length, z = zones(W, H), fit = st.sh.fit !== false; if (!N) { lastClash = lastShort = 0; if (!opt.ret) { layBusy = false; clashMsg(); wait(false); } return res; }
     const items = on.map((q, i) => {
       const o = q.o, k = 1.5 - i / N, [w, h] = o.size.f, [cw, ch] = o.size.c, f = [[w * sc, h * sc, 0]];
       if (fit && !q.me) { f.push([w * sc * KS[1], h * sc * KS[1], 50 * k]); if (cw * ch < w * h * .85) f.push([cw * sc, ch * sc, 110 * k], [cw * sc * KS[3], ch * sc * KS[3], 150 * k]); }      // 줄인 값: 큰 단지일수록 덜 줄임
@@ -839,36 +949,44 @@ const SiseMap2 = (() => {
       if (q.man) it.pin = at(q.man, Math.min(q.man[2] || 0, f.length - 1)); else if (!opt.deep && o.auto && o.auto[3] === lv && o.auto[2] < f.length) it.at = at(o.auto, o.auto[2]);
       return it;
     });
-    const LM = +st.sh.lmax || 140, base = { W, H, up: 9, len: LM < 120 ? 40 : LM > 180 ? 130 : 70, cross: st.sh.noX === false ? 40 : 200 };
-    const go = (ms, list, zz) => LabFree.arrange({ ...base, zones: zz || z, items: list || items, ms });
-    let r = go(big ? 1500 : opt.deep ? 400 : N > 90 ? 110 : 80), sq = 1;
+    const LM = +st.sh.lmax || 140, base = { W, H, zones: z, up: 9, len: LM < 120 ? 40 : LM > 180 ? 130 : 70, cross: st.sh.noX === false ? 40 : 200 };
     /* 가장 짧게 줄여도 다 못 놓으면(휴대폰에서 구 전체를 볼 때 등) 라벨 전체를 조금씩 더 작게 — 숨기거나 겹치지는 않음 */
-    for (const s of [.8, .65, .5, .4]) { if (r) break; sq = s; const l2 = items.map(it => ({ x: it.x, y: it.y, f: it.f.map(q => [q[0] * s, q[1] * s, q[2]]) })); r = go(150, l2) || (s < .6 ? go(150, l2, []) : null); }
-    if (!r) { wait(false); return res; }
+    const ms0 = big ? 1500 : opt.deep ? 400 : N > 90 ? 110 : 80;
+    if (!opt.ret) layBusy = true;
+    const r = await LabFree.ask(opt.ret ? RETK : LAYK, { ...base, items, sqs: [[1, ms0], [.8, 150], [.65, 150], [.5, 150], [.4, 150]] });
+    if (r === undefined || (!opt.ret && my !== layTok) || !map) return res;                         // 그사이 다시 부탁함 → 새 결과를 기다림
+    if (!opt.ret) layBusy = false;
+    if (map.getLevel() !== lv) return res;                                                         // 그사이 확대·축소함 → 곧 다시 계산
+    if (!r) { on.forEach(q => mark(q.o, 'nv', false)); if (!opt.ret) wait(false); return res; }
+    const sq = r.sq || 1;
     const apply = (r1, soft) => {
-      lastClash = r1.bad; lastShort = 0;
+      lastClash = r1.bad; lastShort = 0; sizes(on.map(q => q.o));      // 계산하는 사이 글꼴이 도착해 크기를 버렸으면 한꺼번에 다시 잼
       r1.at.forEach((a, i) => {
         const q = on[i], d = [Math.round((a.x0 + a.x1) / 2 - q.p.x), Math.round(a.y1 + 9 - q.p.y), a.k, lv]; if (a.k) lastShort++;
         if (opt.ret) { res.set(q.o.cx.id, d.slice(0, 3)); return; }
+        if (q.o.el.classList.contains('drag')) return;               // 끌고 있는 라벨은 그대로 둠
         if (!q.man) q.o.auto = sq < 1 ? null : d;                    // 끌어 옮긴 라벨은 자리가 겹쳐 잠깐 비켜도 기억한 위치는 그대로
-        if (soft && Math.hypot(d[0] - q.o.off[0], d[1] - q.o.off[1]) > 2) { q.o.bx.classList.remove('in'); void q.o.bx.offsetWidth; q.o.bx.classList.add('in'); }
-        setOff(q.o, d, a.k, sq);
+        if (soft && Math.hypot(d[0] - q.o.off[0], d[1] - q.o.off[1]) > 2) fadeIn(q.o.bx);
+        setOff(q.o, d, a.k, sq); mark(q.o, 'nv', false);
       });
       if (!opt.ret) clashMsg();
     };
-    apply(r); if (!opt.ret) wait(false);
+    apply(r); if (opt.ret) return res; wait(false);
     /* 얽힌 곳이 남았으면 가만히 있는 동안 몇 번 더 다듬음 */
     let n = 0, cost = r.cost, last = r;
-    const more = () => {
-      moreT = null; if (!map || root.hidden || document.hidden || map.getLevel() !== lv || n++ >= 5 || on.some(q => !q.o.el.isConnected || q.o.el.classList.contains('drag'))) return;
+    const okNow = () => my === layTok && map && !root.hidden && map.getLevel() === lv && !on.some(q => !q.o.el.isConnected || q.o.el.classList.contains('drag'));
+    const more = async () => {
+      moreT = null; if (document.hidden || n++ >= 5 || !okNow()) return;
       items.forEach((it, i) => { if (!it.pin) { const a = last.at[i]; it.at = [a.x0, a.y0, a.k]; } });
-      const r2 = go(big ? 500 : 90); if (!r2) return;
+      const r2 = await LabFree.ask(LAYK, { ...base, items, ms: big ? 500 : 90 }); if (!r2 || !okNow()) return;
       if (r2.cost < cost * .99) { cost = r2.cost; last = r2; apply(r2, true); }
       if (last.bad) moreT = setTimeout(more, 320);
     };
-    if (!opt.ret && r.bad && sq === 1) moreT = setTimeout(more, 260);
+    if (r.bad && sq === 1) moreT = setTimeout(more, 260);
     return res;
   }
+  /** 나타나는 효과를 처음부터 다시 — 똑같은 효과 두 개를 번갈아 켬 (화면 배치를 다시 재게 하지 않고) */
+  const fadeIn = (e) => { const b = e.classList.contains('in'); e.classList.toggle('in', !b); e.classList.toggle('in2', b); };
   /** 위쪽 알림: ②를 못 지킨 라벨 수 */
   function clashMsg() {
     const b = $('sm2Warn'); if (!b) return;
@@ -881,7 +999,7 @@ const SiseMap2 = (() => {
   function setOff(o, d, k, sq) {
     o.off = d; if (k != null) { o.k = k; o.sq = sq || 1; o.el.dataset.k = k > 1 ? 2 : 0; o.el.style.setProperty('--ss', KS[k] * o.sq); }
     o.el.style.setProperty('--dx', d[0] + 'px'); o.el.style.setProperty('--dy', d[1] + 'px');
-    if (o.mode === 'dot') { o.ln.style.display = 'none'; return; }
+    if (o.mode === 'dot' || o.el.classList.contains('so')) { o.ln.style.display = 'none'; return; }      // 화면 밖 라벨은 크기를 재지 않음 (들어오면 다시 정함)
     if (!o.size) sizes([o]);
     const sc = (+st.sh.sc || 1) * KS[o.k] * (o.sq || 1), [w0, h0] = o.k > 1 ? o.size.c : o.size.f, w = w0 * sc, h = h0 * sc;
     const x0 = d[0] - w / 2, x1 = d[0] + w / 2, y1 = d[1] - 9, y0 = y1 - h;                      // 점 기준 라벨 상자 (라벨은 점보다 9px 위)
@@ -942,31 +1060,42 @@ const SiseMap2 = (() => {
     const cx = cur; if (!cx || !ed) return;
     const h = H(cx), ym = ed.ym, rows = edRows(cx);
     const yOpts = (() => { const s = new Set([NOW_YM, ym, ymAdd(NOW_YM, -1), ymAdd(NOW_YM, -2)]); Object.values(h).forEach(m => Object.keys(m).forEach(y => s.add(+y))); return [...s].sort((a, b) => b - a); })();
-    const fRange = num(st.f.gMin) != null || num(st.f.gMax) != null;
+    const fRange = num(st.f.gMin) != null || num(st.f.gMax) != null, A = autoRows(cx, ym === NOW_YM ? 0 : ym);
+    let nA = 0;                                                       // 저절로 채운 값(흐린 글씨)이 있는 빈칸 수
     const tr = rows.map(g => {
-      const q = (h[g] || {})[ym] || {}, p = pOf(cx, g), iv = invOf(q);
+      const q = (h[g] || {})[ym] || {}, p = pOf(cx, g), iv = invOf(q), a = (A && A.get(g)) || null;
       const auto = q.inv == null && q.s != null && q.r != null ? eok(q.s - q.r) : '';
+      const ph = (k) => { if (q[k] != null || !a || a.q[k] == null) return ['억', '']; nA++; return [eok(a.q[k]), `<span class="tg au" title="${esc(srcLong(a, k))} — 저절로 채운 값이에요 (저장된 것이 아니에요)">${auMark(a.q, k, a.au[k])}</span>`]; }, ps = ph('s'), pr = ph('r');
       return `<tr data-g="${g}"${fRange && !inGRange(cx, g) ? ' class="out"' : ''}><td class="g">${esc(gText(cx, g, 'both'))}<small>${p ? `${p.hh ? p.hh.toLocaleString() + '세대' : ''}${p.types.length ? ' · ' + esc(p.types.slice(0, 3).join(',')) : ''}` : '직접 추가'}</small></td>` +
-        `<td><input class="e" data-k="s" inputmode="decimal" value="${eok(q.s)}" placeholder="억">${srcTag(q, 's')}</td><td><input class="e" data-k="r" inputmode="decimal" value="${eok(q.r)}" placeholder="억">${srcTag(q, 'r')}</td>` +
+        `<td><input class="e" data-k="s" inputmode="decimal" value="${eok(q.s)}" placeholder="${ps[0]}">${srcTag(q, 's')}${ps[1]}</td><td><input class="e" data-k="r" inputmode="decimal" value="${eok(q.r)}" placeholder="${pr[0]}">${srcTag(q, 'r')}${pr[1]}</td>` +
         `<td><input class="e${q.inv == null ? ' auto' : ''}" data-k="inv" inputmode="decimal" value="${q.inv != null ? eok(q.inv) : ''}" placeholder="${auto || '자동'}" title="비우면 매매−전세 자동 · 적으면 그 값이 우선"></td>` +
         `<td><input class="e m" data-k="memo" value="${esc(q.memo || '')}" placeholder="메모"></td></tr>`;
     }).join('');
     const hist = ed.hist ? histHtml(cx) : '';
-    $('sm2Pop').innerHTML = `<div class="hd"><div style="flex:1"><b>${esc(cx.nm)}</b><small>${esc(regLabel(cx.code))} ${esc(cx.dn)}${cx.j ? ' ' + esc(cx.j) : ''} · ${KIND[cx.kind] || cx.kind} · ${cx.yr ? `${cx.yr}년 (${NOW_Y - cx.yr}년차)` : cx.kind === 'B01' ? '입주 예정' : '연식 모름'} · ${cx.hh ? cx.hh.toLocaleString() + '세대' : '세대수 모름'}</small></div>
-        ${cx.custom ? '<button class="mini" data-pp="del" title="직접 추가한 단지 지우기">지우기</button>' : `<a class="btn mini" href="https://fin.land.naver.com/complexes/${encodeURIComponent(cx.n)}" target="_blank" rel="noopener" title="네이버페이 부동산">네이버</a>`}<button class="mini" data-pp="hide" title="이 단지를 지도에서 숨기기 (위쪽 '숨긴 단지'에서 되살려요)">숨기기</button><button class="mini" data-pp="close" title="닫기 (Esc)">✕</button></div>
+    $('sm2Pop').innerHTML = `<div class="hd"><div style="flex:1"><b>${esc(cx.nm)}</b>${typeof Rules !== 'undefined' && Rules.badge ? Rules.badge(cx.code) : ''}<small>${esc(regLabel(cx.code))} ${esc(cx.dn)}${cx.j ? ' ' + esc(cx.j) : ''} · ${KIND[cx.kind] || cx.kind} · ${cx.yr ? `${cx.yr}년 (${NOW_Y - cx.yr}년차)` : cx.kind === 'B01' ? '입주 예정' : '연식 모름'} · ${cx.hh ? cx.hh.toLocaleString() + '세대' : '세대수 모름'}</small></div>
+        ${cx.custom ? '<button class="mini" data-pp="del" title="직접 추가한 단지 지우기">지우기</button>' : `<a class="btn mini" href="${esc(cx.real ? CONFIG.landLink('', cx.dn, cx.nm, null) : `https://fin.land.naver.com/complexes/${encodeURIComponent(cx.n)}`)}" target="_blank" rel="noopener" title="네이버페이 부동산${cx.real ? '에서 이름으로 찾기' : ''}">네이버</a>`}<button class="mini" data-pp="hide" title="이 단지를 지도에서 숨기기 (위쪽 '숨긴 단지'에서 되살려요)">숨기기</button><button class="mini" data-pp="close" title="닫기 (Esc)">✕</button></div>
       <div class="sm2bar" style="margin:6px 0 0"><label>기록할 달 <select id="sm2EdYm">${yOpts.map(y => `<option value="${y}"${y === ym ? ' selected' : ''}>${Math.floor(y / 100)}년 ${y % 100}월${y === NOW_YM ? ' (이번 달)' : ''}</option>`).join('')}</select></label>
         <label title="목록에 없는 달 고르기">다른 달 <input type="month" id="sm2EdYm2" style="width:140px"></label></div>
       ${rows.length ? `<table><tr><th style="text-align:left">평형</th><th>매매</th><th>전세</th><th>투자금</th><th>메모</th></tr>${tr}</table>` : '<p class="hint">평형 정보가 없어요. ＋ 평형 추가로 넣어 주세요.</p>'}
       <div class="bar" style="margin:4px 0 0;flex-wrap:wrap;gap:6px"><button class="primary" data-pp="save">저장</button><button data-pp="addg">＋ 평형 추가</button><button data-pp="clr" title="이 달에 적은 이 단지 호가를 모두 지움">이 달 지우기</button>
-        ${cx.custom ? '' : '<button data-pp="op" title="이 단지의 한판정리 최신 호가를 입력 칸에 채워요 (확인 후 저장)">🔄 한판 호가</button>'}<button data-pp="hist">${ed.hist ? '지난 기록 닫기' : '지난 기록'}</button><span id="sm2EdOk" class="ok"></span></div>
+        ${cx.custom || cx.real ? '' : '<button data-pp="op" title="이 단지의 한판정리 최신 호가를 입력 칸에 채워요 (확인 후 저장)">🔄 한판 호가</button>'}${nA ? `<button data-pp="auto" title="흐리게 보이는 값(시세트래킹·한판정리·실거래)을 입력 칸에 옮겨 적어요 (확인 후 저장)">⬇ 흐린 값 옮겨 적기</button>` : ''}${cxKey(cx) ? '<button data-pp="cx" title="실거래 내역·그래프가 있는 단지 창을 열어요">📈 실거래 보기</button>' : ''}<button data-pp="hist">${ed.hist ? '지난 기록 닫기' : '지난 기록'}</button><span id="sm2EdOk" class="ok"></span></div>
       ${hist}
-      <p class="nx">억 단위로 적어요 (예: 7.5). 투자금은 비우면 매매−전세로 자동 계산되고, 적으면 그 값을 써요(✎). 엑셀에서 <b>매매·전세·투자금·메모</b> 순서로 여러 줄을 복사해 칸에 붙여넣으면 아래로 채워져요. Enter = 아래 칸 · Ctrl+Enter = 저장</p>`;
+      <p class="nx">${nA ? '<b>흐린 숫자</b>는 저절로 채워 보여 주는 값이에요 (트 = 시세트래킹 · 한 = 한판정리 · 실·25.9 = 실거래). 직접 적으면 적은 값이 먼저예요. ' : ''}억 단위로 적어요 (예: 7.5). 투자금은 비우면 매매−전세로 자동 계산되고, 적으면 그 값을 써요(✎). 엑셀에서 <b>매매·전세·투자금·메모</b> 순서로 여러 줄을 복사해 칸에 붙여넣으면 아래로 채워져요. Enter = 아래 칸 · Ctrl+Enter = 저장</p>`;
     $('sm2Pop').hidden = false;
     markBad();
   }
-  /** 값 출처 표시: 한 = 한판정리 · 3개월 = 지난 전세 호가 · 실 = 실거래 · 세낀 */
+  /** 이 단지의 실거래 자료 이름 (없으면 '') */
+  const cxKey = (cx) => { const a = (cx.a || [])[0]; return a ? `${a[0]}|${a[1]}` : ''; };
+  /** 저절로 채운 값의 출처를 풀어 쓴 말 */
+  function srcLong(a, k) {
+    const s0 = a.au[k], d = k === 's' ? a.q.sd : a.q.rd;
+    return s0 === 'x' ? `국토부 ${k === 's' ? '매매' : '전세'} 실거래${d ? ' ' + dOf(d) : ' (1년 안)'}${k === 's' && a.q.sf > 0 ? ` · ${a.q.sf}층` : ''}` : `${AU_NM[s0] || ''} ${k === 's' ? '매매' : '전세'} 호가 ${ymText(s0 === 'o3' ? a.q.rym : k === 'r' && a.ry ? a.ry : a.ym)}`;
+  }
+  /** 값 출처 표시: 한 = 한판정리 · 3개월 = 지난 전세 호가 · 실 = 실거래 · 트 = 시세트래킹 · 세낀 */
   function srcTag(q, k) {
     const s0 = (q && q.src) || {}, t = [];
+    if (s0[k] === 't') t.push(['트', `시세트래킹에 적은 ${k === 's' ? '매매' : '전세'} 호가`]);
+    if (k === 's' && s0.s === 'x') t.push(['실', `최근 매매 실거래${q.sd ? ' (' + dOf(q.sd) + ')' : ''}`]);
     if (k === 's' && s0.s === 'o') t.push(['한', '한판정리 매매 호가']);
     if (k === 's' && q && q.sk) t.push(['세낀', '세 낀 매물만 있어 그 최저가']);
     if (k === 'r' && s0.r === 'o') t.push(['한', '한판정리 전세 호가']);
@@ -1014,14 +1143,14 @@ const SiseMap2 = (() => {
       if (old && old.s === q.s && old.r === q.r && (old.inv ?? null) === (q.inv ?? null) && (old.memo || '') === (q.memo || '')) return;   // 그대로면 날짜도 그대로
       if (old && old.src) {                                                // 안 고친 칸은 출처(한판·실거래)를 그대로 둠
         const src = {};
-        if (old.s === q.s && old.src.s) { src.s = old.src.s; if (old.sk) q.sk = true; }
+        if (old.s === q.s && old.src.s) { src.s = old.src.s; if (old.sk) q.sk = true; if (old.sd) q.sd = old.sd; }
         if (old.r === q.r && old.src.r) { src.r = old.src.r; if (old.rym) q.rym = old.rym; if (old.rd) q.rd = old.rd; }
         if (Object.keys(src).length) q.src = src;
       }
       const pd = ed.pend && ed.pend[g];                                     // [🔄 한판 호가]로 채운 칸은 출처를 남김
       if (pd) {
         const src = { ...(q.src || {}) };
-        if (pd.s && q.s === pd.s.v) { src.s = pd.s.src; if (pd.s.sk) q.sk = true; }
+        if (pd.s && q.s === pd.s.v) { src.s = pd.s.src; if (pd.s.sk) q.sk = true; if (pd.s.sd) q.sd = pd.s.sd; }
         if (pd.r && q.r === pd.r.v) { src.r = pd.r.src; if (pd.r.rym) q.rym = pd.r.rym; if (pd.r.rd) q.rd = pd.r.rd; }
         if (Object.keys(src).length) q.src = src;
       }
@@ -1058,6 +1187,8 @@ const SiseMap2 = (() => {
     if (a === 'close') return closePop();
     if (a === 'hide') return hideCx(cur, true);
     if (a === 'op') return opFillEditor().catch(er => U.toast('한판정리 호가를 읽지 못했어요: ' + (er.message || er)));
+    if (a === 'auto') return autoToEd();
+    if (a === 'cx') { const k = cxKey(cur), r = repOf(shownRows(cur)); return typeof CxView !== 'undefined' && k ? CxView.open(`${k}#${r ? r.g : 0}`) : null; }
     if (a === 'del') return delCustom(cur);
     if (a === 'save') return saveEd();
     if (a === 'hist') { ed.hist = !ed.hist; const d = ed.dirty; keepInputs(() => drawEd()); ed.dirty = d; return; }
@@ -1077,6 +1208,19 @@ const SiseMap2 = (() => {
       if (!confirm(`${cur.nm}의 ${Math.floor(ym / 100)}년 ${ym % 100}월 호가 ${n}줄을 지울까요? (다른 달 기록은 그대로)`)) return;
       Object.keys(h).forEach(g => { delete h[g][ym]; }); saveData(); ed.dirty = false; fillVm(); drawEd(); redraw(); U.toast('이 달 기록을 지웠어요.');
     }
+  }
+  /** ⬇ 흐린 값 옮겨 적기: 저절로 채워 보여 주던 값을 빈칸에 적음 (출처는 그대로 남고, 저장은 [저장]을 눌러야) */
+  function autoToEd() {
+    const A = autoRows(cur, ed.ym === NOW_YM ? 0 : ed.ym); if (!A) return; ed.pend = ed.pend || {}; let n = 0;
+    $('sm2Pop').querySelectorAll('tr[data-g]').forEach(tr => {
+      const a = A.get(+tr.dataset.g); if (!a) return;
+      for (const k of ['s', 'r']) {
+        const inp = tr.querySelector(`[data-k="${k}"]`), v = a.q[k]; if (v == null || inp.value.trim()) continue;
+        inp.value = String(+(v / 10000).toFixed(4)); (ed.pend[tr.dataset.g] || (ed.pend[tr.dataset.g] = {}))[k] = k === 's' ? { v, src: a.au.s, sk: a.q.sk, sd: a.q.sd } : { v, src: a.au.r, rym: a.q.rym, rd: a.q.rd }; n++;
+      }
+    });
+    if (n) ed.dirty = true; markBad();
+    const ok = $('sm2EdOk'); if (ok) ok.textContent = n ? `흐린 값 ${n}칸을 옮겨 적었어요 — 확인 후 [저장]` : '옮겨 적을 빈칸이 없어요';
   }
   /** 화면을 다시 그리는 동안 적던 값을 지킴 */
   function keepInputs(fn) {
@@ -1120,7 +1264,9 @@ const SiseMap2 = (() => {
       <div class="row"><b>글꼴</b><select data-sel="font">${FONTS().map(f => `<option value="${f.k}" ${s.font === f.k ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div>
       <div class="row"><b>긴 이름</b><select data-sel="cut">${[[0, '줄이지 않음'], [8, '8글자 넘으면 …'], [10, '10글자 넘으면 …'], [12, '12글자 넘으면 …']].map(([v, t]) => `<option value="${v}" ${+s.cut === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="row"><b>멀리 볼 때 점</b>${r('dot', 'price', '가격 색')}${r('dot', 'age', '연식 색')}</div>
-      <div class="row"><b>기타</b>${ck('old', `${OLD_M}개월 넘은 호가 흐리게`)}${ck('legend', '범례 보이기')}</div>
+      <div class="row" title="내가 적은 호가가 없는 단지에 저절로 채우는 값"><b>자동 시세</b><select data-sel="per">${[[6, '실거래 6개월 안'], [12, '실거래 1년 안'], [24, '실거래 2년 안']].map(([v, t]) => `<option value="${v}" ${+s.per === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <select data-sel="auN" title="가까이(지도 3단계 아래) 봤을 때 라벨에 보일 평형 수">${[['1', '대표 평형만'], ['4', '확대하면 4개 평형까지'], ['all', '늘 모든 평형']].map(([v, t]) => `<option value="${v}" ${String(s.auN) === v ? 'selected' : ''}>${t}</option>`).join('')}</select>${ck('src', '출처 작은 글자', '트 = 시세트래킹 · 한 = 한판정리 · 실 = 최근 실거래 · 25.9 = 그 달 실거래')}${typeof Basis !== 'undefined' ? Basis.chip() : ''}</div>
+      <div class="row"><b>기타</b>${ck('old', `${OLD_M}개월 넘은 호가 흐리게`, '저절로 채운 실거래는 6개월이 넘으면 흐리게 보여요')}${ck('legend', '범례 보이기')}</div>
       <div class="row"><b>라벨 위치</b>${ck('fit', '붐비면 작게', '자리가 모자란 곳의 라벨만 조금 작게 → 이름+대표 매매가 한 줄로 줄여서, 라벨끼리도 선과도 겹치지 않게 해요 (끄면 늘 원래 모양)')}${ck('noX', '선 엇갈림 줄이기', '선끼리 X자로 엇갈리는 자리를 되도록 피해요 (라벨끼리는 이 설정과 상관없이 절대 안 겹쳐요)')}${ck('keep', '위치 기억하기', '끌어 옮긴 위치를 저장해 새로고침·다른 기기에서도 그대로')}<button class="mini" data-act="rst">↺ 모두 원위치</button></div>
       <div class="row" title="자동 정렬이 라벨을 점에서 얼마나 멀리까지 보낼지 (짧을수록 선이 덜 엉키고, 길수록 라벨이 덜 겹쳐요)"><b>선 길이</b><select data-sel="lmax">${[[90, '짧게'], [140, '보통 (기본)'], [220, '길게']].map(([v, t]) => `<option value="${v}" ${+s.lmax === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <details id="sm2ColD" ${p.dataset.col ? 'open' : ''}><summary>🎨 가격 색</summary><div class="sm2col">${colHtml()}</div></details>`;
@@ -1144,7 +1290,7 @@ const SiseMap2 = (() => {
     const t = e.target, s = st.sh, c = stl.col;
     let redrawPop = t.type !== 'range' && t.type !== 'color' && t.type !== 'number' && !(t.dataset.col === 'cuts');
     if (t.dataset.r) s[t.dataset.r] = t.value;
-    else if (t.dataset.sel) { s[t.dataset.sel] = t.dataset.sel === 'cut' || t.dataset.sel === 'lmax' ? +t.value : t.value; if (t.dataset.sel === 'font') applyFont(); if (t.dataset.sel === 'design') fillDs(); }
+    else if (t.dataset.sel) { s[t.dataset.sel] = ['cut', 'lmax', 'per'].includes(t.dataset.sel) ? +t.value : t.value; if (t.dataset.sel === 'font') applyFont(); if (t.dataset.sel === 'design') fillDs(); }
     else if (t.dataset.sh === 'sc') { s.sc = +t.value; const v = $('sm2ScV'); if (v) v.textContent = s.sc.toFixed(2) + '배'; applyFont(); }
     else if (t.dataset.sh) { s[t.dataset.sh] = t.checked; if (t.dataset.sh === 'keep') { if (s.keep) savePos(); else Store.set(PKEY, {}); } }
     else if (t.dataset.col) {
@@ -1178,7 +1324,7 @@ const SiseMap2 = (() => {
     else if (k === 'colreset') { stl.col = { ...DEF_COL, tgt: { ...DEF_COL.tgt }, pal: presetPal(DEF_COL.pre) }; saveStyle(); refreshAll(); shPop(); }
   }
   /** 표시 설정·기록이 바뀌면 라벨을 모두 다시 채움 */
-  function refreshAll() { for (const o of ovs.values()) o.sig = ''; redraw(); if (cur && ed) { const d = ed.dirty; keepInputs(() => drawEd()); ed.dirty = d; } if (!$('sm2Gal').hidden) drawGal(); }
+  function refreshAll() { rowV++; for (const o of ovs.values()) o.sig = ''; redraw(); if (cur && ed) { const d = ed.dirty; keepInputs(() => drawEd()); ed.dirty = d; } if (!$('sm2Gal').hidden) drawGal(); }
 
   /* ── 🎨 디자인 고르기 창 ── */
   let galG = 'all';
@@ -1324,7 +1470,7 @@ body>*:not(#sm2PrintHost){display:none!important}
   function foldTxt() {
     const b = $('sm2FoldBtn'); if (!b) return;
     const folded = $('sm2Filt').classList.contains('fold'), f = st.f;
-    const n = ['gMin', 'gMax', 'hhMax', 'yFrom', 'yTo', 'sMin', 'sMax', 'iMin', 'iMax'].filter(k => num(f[k]) != null).length + (num(f.hhMin) ? 1 : 0) + (f.priced ? 1 : 0);
+    const n = ['gMin', 'gMax', 'hhMax', 'yFrom', 'yTo', 'sMin', 'sMax', 'iMin', 'iMax'].filter(k => num(f[k]) != null).length + (num(f.hhMin) ? 1 : 0) + (f.priced ? 1 : 0) + (f.mine ? 1 : 0);
     b.textContent = `필터${n ? ` ${n}` : ''} ${folded ? '▾' : '▴'}`;
   }
   function setFold(on, keep) { $('sm2Filt').classList.toggle('fold', on); if (keep) { st.fold = on; save(); } foldTxt(); }
@@ -1355,7 +1501,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     if (q.length >= 2 && typeof Finder !== 'undefined') {
       if (!Finder.nvReady || !Finder.nvReady()) {                    // 지역 결과는 먼저 보여 주고, 단지 목록은 받는 대로
         findHits = rh.slice(0, 8);
-        box.innerHTML = (rh.length ? `<div class="fh">지역</div>${rh.slice(0, 8).map((h, i) => `<button type="button" data-fi="${i}"><b>${esc(h.label)}</b>${h.nv ? ` <small>단지 ${h.n || ''}</small>` : ' <small class="no">목록 없음</small>'}</button>`).join('')}` : '') + '<p class="hint" style="margin:6px 8px">단지 목록을 불러오는 중… (처음 한 번만 몇 초)</p>';
+        box.innerHTML = (rh.length ? `<div class="fh">지역</div>${rh.slice(0, 8).map((h, i) => `<button type="button" data-fi="${i}"><b>${esc(h.label)}</b>${h.nv ? ` <small>단지 ${h.n || ''}</small>` : ' <small class="no">실거래 단지</small>'}</button>`).join('')}` : '') + '<p class="hint" style="margin:6px 8px">단지 목록을 불러오는 중… (처음 한 번만 몇 초)</p>';
         box.hidden = false; wait = true; await Finder.load(); if (inp.value.trim() !== q) return;
       }
       ch = Finder.find(q, 30).map(x => ({ t: 'c', x }));
@@ -1364,7 +1510,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     findHits = [...rh.slice(0, 8), ...cust, ...ch];
     const KD = { A04: '재건축', B01: '분양권' };
     box.innerHTML = (findHits.length ? '' : '<p class="hint" style="margin:6px 8px">찾는 지역·단지가 없어요. 이름 일부만 넣어 보세요. (예: 래미안)</p>') +
-      (rh.length ? `<div class="fh">지역</div>${rh.slice(0, 8).map((h, i) => `<button type="button" data-fi="${i}"><b>${esc(h.label)}</b>${h.nv ? ` <small>단지 ${h.n || ''}</small>` : ' <small class="no">목록 없음</small>'}</button>`).join('')}` : '') +
+      (rh.length ? `<div class="fh">지역</div>${rh.slice(0, 8).map((h, i) => `<button type="button" data-fi="${i}"><b>${esc(h.label)}</b>${h.nv ? ` <small>단지 ${h.n || ''}</small>` : ' <small class="no">실거래 단지</small>'}</button>`).join('')}` : '') +
       (cust.length || ch.length ? `<div class="fh">단지</div>` : '') +
       findHits.map((h, i) => (h.t === 'u' ? `<button type="button" data-fi="${i}"><b>${esc(h.c.nm)}</b> <small>직접 추가한 단지</small></button>`
         : h.t === 'c' ? `<button type="button" data-fi="${i}"><b>${esc(h.x.nvName || h.x.name)}</b>${KD[h.x.kind] ? ` <span class="tg">${KD[h.x.kind]}</span>` : ''} <small>${esc(h.x.sgg)} ${esc(h.x.dong)}${h.x.yr ? ` · '${String(h.x.yr).slice(2)}` : ''}${h.x.hh ? ` · ${(+h.x.hh).toLocaleString()}세대` : ''}${h.x.nv ? '' : ' · 네이버 목록 없음'}</small></button>` : '')).join('') +
@@ -1382,7 +1528,13 @@ body>*:not(#sm2PrintHost){display:none!important}
     if (!pos) { say('단지 위치 찾는 중…'); pos = await KMap.geocode(x).catch(() => null); }
     if (!pos) return U.toast('단지 위치를 찾지 못했어요.');
     map.setLevel(3); map.setCenter(KMap.LL(pos));
-    if (x.code && nvIdx[x.code]) await addRegion(x.code, { quiet: true, keep: new Set([x.code]) });
+    if (x.code && (nvIdx[x.code] || isReal(x.code))) await addRegion(x.code, { quiet: true, keep: new Set([x.code]) });
+    if (x.code && isReal(x.code)) {                                  // 네이버 목록이 없는 지역: 실거래 단지로
+      const cx = (realAll.get(x.code) || []).find(c => c.key === x.key);
+      if (!cx) { U.toast(`${x.name}: 최근 2년 안에 매매 실거래가 없는 단지라 위치만 옮겼어요.`); return; }
+      if (cx.lat == null) { cx.lat = pos.lat; cx.lng = pos.lng; cx.nf = 0; const l = loaded.get(x.code); if (l && !l.includes(cx)) l.push(cx); redraw(); }
+      return afterJump(cx.id, cx);
+    }
     if (!x.nv) { U.toast(`${x.name}: 네이버 단지 목록에 없는 단지라 위치만 옮겼어요.`); return; }
     afterJump('n:' + x.nv);
   }
@@ -1407,12 +1559,12 @@ body>*:not(#sm2PrintHost){display:none!important}
       <p class="hint" style="margin:4px 0 0">어느 쪽이든 라벨끼리는 절대 겹치지 않고, 라벨을 숨기지도 않아요. 끈 라벨은 두 번 누르면 원위치 · ↺ 모두 원위치.</p>`;
     p.hidden = false;
   }
-  function arrange() {
+  async function arrange() {
     $('sm2ArrPop').hidden = true;
     if (map.getLevel() >= LV_DOT) return U.toast('지도를 조금 더 확대해서 라벨이 보일 때 써 주세요.');
     memPos.clear(); arrIds.clear();
-    if (st.sh.autoWhen === 'btn') { const res = layout({ deep: true, ret: true }); res.forEach((d, id) => { memPos.set(id, d); arrIds.add(id); }); }
-    savePos(); layout(st.sh.autoWhen === 'btn' ? {} : { deep: true });
+    if (st.sh.autoWhen === 'btn') { const res = await layout({ deep: true, ret: true }); res.forEach((d, id) => { memPos.set(id, d); arrIds.add(id); }); }
+    savePos(); await layout(st.sh.autoWhen === 'btn' ? {} : { deep: true });
     U.toast(`라벨을 다시 정리했어요.${lastClash ? ` (자리가 모자라 선·점이 라벨에 가린 곳 ${lastClash} — 확대하면 사라져요)` : ''}`);
   }
 
@@ -1554,17 +1706,21 @@ body>*:not(#sm2PrintHost){display:none!important}
     const t = new Date(), y = t.getFullYear(), from = new Date(t.getFullYear(), t.getMonth() - 6, t.getDate()), cut = from.getFullYear() * 10000 + (from.getMonth() + 1) * 100 + from.getDate();
     let best = null;
     for (const [code, key] of links) {
-      if (!rentCache.has(code)) rentCache.set(code, Data.loadYears(code, y - 1, y).catch(() => ({ rent: {} })));
-      const d = await rentCache.get(code);
+      const k0 = `${code}|${key}`; if (!rentCache.has(k0)) rentCache.set(k0, Data.loadKeys(code, [key], y - 1, y, 45000).catch(() => ({ rent: {} })));      // 이 단지의 거래만 (js/data.js)
+      const d = await rentCache.get(k0);
       Data.eachTrade(d.rent || {}, k => k === key, (k, tr) => { if (tr.g === +g && tr.d >= cut && Basis.rent(best, tr)) best = tr; });
     }
     return best;
   }
   /** 한판정리 기록 → 넣을 계획 [{ cx, g, ym, s, sk, r, rs, rym, rd }] (단지마다 평형별 가장 최근 달 값) */
   async function opPlan(list) {
-    const op = Store.get('apt.onepan.v1', null), plan = [];
+    const op = Store.view('apt.onepan.v1', null), plan = [];
     let noQ = 0;
     if (!op || typeof op !== 'object') return { plan, noQ, none: true };
+    if (list.length > 3) {                                                          // 여러 단지: 지역마다 한 번에 읽어 둠 (단지마다 따로 읽지 않게)
+      const by = new Map(), y = NOW_Y; for (const cx of list) if (!cx.custom && op[String(cx.n)]) for (const [c, k] of cx.a || []) { if (rentCache.has(`${c}|${k}`)) continue; if (!by.has(c)) by.set(c, new Set()); by.get(c).add(k); }
+      by.forEach((ks, c) => { const p = Data.loadKeys(c, [...ks], y - 1, y, 5000).catch(() => ({ rent: {} })); ks.forEach(k => rentCache.set(`${c}|${k}`, p)); });
+    }
     const ymsH = (m) => Object.keys(m || {}).map(Number).filter(y => y && m[y]).sort((a, b) => b - a);
     for (const cx of list) {
       const it = cx.custom ? null : op[String(cx.n)]; if (!it) continue;
@@ -1591,7 +1747,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     opbT = setTimeout(() => {
       const b = $('sm2OpBtn'); if (!b) return;
       if (Date.now() - opbAt < 4000) return opBadge(); opbAt = Date.now();       // 지도를 자주 움직여도 4초에 한 번만
-      const op = Store.get('apt.onepan.v1', null); let n = 0;
+      const op = Store.view('apt.onepan.v1', null); let n = 0;
       if (op && typeof op === 'object') for (const cx of allCx()) {
         const it = cx.custom || areaOff(cx) ? null : op[String(cx.n)]; if (!it || !it.h) continue;
         const h = H(cx);
@@ -1607,7 +1763,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     }, 600);
   }
   async function onepanFill() {
-    const op = Store.get('apt.onepan.v1', null);
+    const op = Store.view('apt.onepan.v1', null);
     if (!op || typeof op !== 'object' || !Object.keys(op).length) return U.toast('한판정리에 넣어 둔 단지가 없어요.');
     say('한판정리 호가를 살펴보는 중…');
     const cands0 = allCx().filter(cx => !cx.custom && op[String(cx.n)] && !hidAll().has(cx.id)), cands = cands0.filter(cx => !areaOff(cx)), arEx = cands0.length - cands.length;     // 🏘 끈 지역 단지는 뺌
@@ -1665,7 +1821,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     const k = String(p.cx.n), rec = data[k] || (data[k] = { nm: p.cx.nm, code: p.cx.code, h: {} }); rec.h = rec.h || {};
     const old = (rec.h[p.g] || {})[p.ym] || {}, q = { ...old }, src = { ...(old.src || {}) };
     let ch = false;
-    if (p.s != null && (ow || old.s == null) && old.s !== p.s) { q.s = p.s; src.s = 'o'; if (p.sk) q.sk = true; else delete q.sk; ch = true; }
+    if (p.s != null && (ow || old.s == null) && old.s !== p.s) { q.s = p.s; src.s = 'o'; delete q.sd; if (p.sk) q.sk = true; else delete q.sk; ch = true; }
     if (p.r != null && (ow || old.r == null) && old.r !== p.r) { q.r = p.r; src.r = p.rs; if (p.rym) q.rym = p.rym; else delete q.rym; if (p.rd) q.rd = p.rd; else delete q.rd; ch = true; }
     if (!ch) return false;
     if (q.s === undefined) q.s = null; if (q.r === undefined) q.r = null;
@@ -1706,6 +1862,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     setTimeout(() => { if (map) { map.relayout(); queueLayout(); } }, 60);
   }
   function queueList() { if (!listOn()) return; clearTimeout(listT); listT = setTimeout(() => { const a = document.activeElement; if (a && $('sm2List').contains(a) && a.tagName === 'INPUT' && a.type !== 'search') return; drawList(); }, 250); }
+  let listSig = '', listV = null;
   function drawList() {
     const box = $('sm2List'); if (!box || box.hidden) return;
     const ls = st.ls || (st.ls = { k: 'nm', d: 1, all: true, q: '' }), q0 = normQ(ls.q);
@@ -1721,13 +1878,22 @@ body>*:not(#sm2PrintHost){display:none!important}
     const val = (x, k) => (k === 'nm' ? x.cx.nm : k === 'g' ? x.g : !x.q ? null : k === 's' ? x.q.s : k === 'r' ? x.q.r : k === 'inv' ? (invOf(x.q) || {}).v ?? null : null);
     rows.sort((a, b) => { const x = val(a, ls.k), y = val(b, ls.k); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (typeof x === 'string' ? x.localeCompare(y, 'ko') : x - y) * ls.d || a.g - b.g; });
     const ym = entryYm(), arr = (k) => (ls.k === k ? (ls.d > 0 ? ' ▲' : ' ▼') : '');
-    const cell = (x, k) => { const own = x.q && x.r.ym === ym, v = x.q ? x.q[k] : null; return `<input class="li" data-k="${k}" inputmode="decimal" value="${own && v != null ? eok(v) : ''}" placeholder="${!own && v != null ? eok(v) : ''}" title="${!own && v != null ? `${ymText(x.r.ym)} 기록 (흐린 값) — 적으면 ${ymText(ym)}에 저장` : ''}">`; };
+    const sg = JSON.stringify([ls, ym, st.sh.py, rows.map(x => [x.cx.id, x.g, x.q && [x.q.s, x.q.r, x.q.inv, x.q.sk, x.q.src], x.r && x.r.ym, x.r && x.r.dim, x.r && x.r.au])]) + [...ovs.values()].some(o => o.ar);
+    if (sg === listSig && box.querySelector('tbody')) return; listSig = sg;                       // 화면 안 단지·값이 그대로면 다시 그리지 않음 (적던 칸·스크롤도 그대로)
+    const sc0 = (box.querySelector('.lt') || {}).scrollTop || 0;
+    const cell = (x, k) => {
+      const v = x.q ? x.q[k] : null, a = x.r && x.r.au ? x.r.au[k] : '', own = x.q && !a && x.r.ym === ym;      // a: 저절로 채운 값의 출처
+      return `<input class="li" data-k="${k}" inputmode="decimal" value="${own && v != null ? eok(v) : ''}" placeholder="${!own && v != null ? eok(v) : ''}" title="${own || v == null ? '' : a ? `${esc(srcLong(x.r, k))} (저절로 채운 값) — 적으면 ${ymText(ym)}에 저장` : `${ymText(x.r.ym)} 기록 (흐린 값) — 적으면 ${ymText(ym)}에 저장`}">${a && v != null ? `<small class="am">${auMark(x.q, k, a)}</small>` : ''}`;
+    };
     box.innerHTML = `<div class="lh"><b>📋 화면 안 단지 ${new Set(rows.map(r => r.cx.id)).size}개</b><span class="grow"></span><button class="mini" data-lx="1" title="목록 닫기">✕</button></div>
       <div class="lh"><input type="search" id="sm2LQ" placeholder="단지 이름으로 거르기" value="${esc(ls.q)}"><label title="호가가 없는 평형도 줄로 보여 줘요"><input type="checkbox" id="sm2LAll" ${ls.all ? 'checked' : ''}> 빈 평형도</label></div>
-      <p class="hint" style="margin:2px 0 4px">입력 달: <b>${Math.floor(ym / 100)}년 ${ym % 100}월</b> (위쪽 기준 달) · 흐린 숫자 = 다른 달 기록 · 칸을 고치고 Enter${[...ovs.values()].some(o => o.ar) ? ' · 🏘 끈 지역 단지는 빠졌어요' : ''}</p>
+      <p class="hint" style="margin:2px 0 4px">입력 달: <b>${Math.floor(ym / 100)}년 ${ym % 100}월</b> (위쪽 기준 달) · 흐린 숫자 = ${auOn() ? '저절로 채운 값(트·한·실)이나 다른 달 기록' : '다른 달 기록'} · 칸을 고치고 Enter${[...ovs.values()].some(o => o.ar) ? ' · 🏘 끈 지역 단지는 빠졌어요' : ''}</p>
       <div class="lt"><table><thead><tr><th class="l" data-ls="nm">단지${arr('nm')}</th><th data-ls="g">평형${arr('g')}</th><th data-ls="s">매매${arr('s')}</th><th data-ls="r">전세${arr('r')}</th><th data-ls="inv">투자${arr('inv')}</th></tr></thead><tbody>
-      ${rows.slice(0, 800).map(x => `<tr data-id="${esc(x.cx.id)}" data-g="${x.g}"${x.r && x.r.dim ? ' class="dim"' : ''}><td class="l"><a href="#" data-go="1">${esc(x.cx.nm)}</a></td><td>${esc(gText(x.cx, x.g))}</td><td>${cell(x, 's')}</td><td>${cell(x, 'r')}</td><td class="iv">${x.q && invOf(x.q) ? fmt(invOf(x.q).v) : ''}</td></tr>`).join('')}
-      </tbody></table>${rows.length > 800 ? '<p class="hint">800줄까지만 보여요. 지도를 확대해 주세요.</p>' : ''}${!rows.length ? '<p class="hint">화면 안에 단지가 없어요. (멀리 보면 점으로만 나와서 목록도 비어요 — 확대해 주세요)</p>' : ''}</div>`;
+      </tbody></table>${!rows.length ? '<p class="hint">화면 안에 단지가 없어요. (멀리 보면 점으로만 나와서 목록도 비어요 — 확대해 주세요)</p>' : ''}</div>`;
+    const line = (x) => `<tr data-id="${esc(x.cx.id)}" data-g="${x.g}"${x.r && x.r.dim ? ' class="dim"' : ''}><td class="l" title="${esc(x.cx.nm)}"><a href="#" data-go="1">${esc(x.cx.nm)}</a></td><td>${esc(gText(x.cx, x.g))}</td><td>${cell(x, 's')}</td><td>${cell(x, 'r')}</td><td class="iv">${x.q && invOf(x.q) ? fmt(invOf(x.q).v) : ''}</td></tr>`;
+    const lt = box.querySelector('.lt'); if (listV) listV.stop();
+    listV = VBox.rows({ table: lt.querySelector('table'), box: lt, rows, html: line, per: 30 });      // 보이는 줄만 그림 (js/vbox.js) → 단지가 많아도 줄 수 제한 없이
+    if (sc0) lt.scrollTop = sc0;
   }
   function listSave(inp) {
     const tr = inp.closest('tr'), id = tr.dataset.id, g = +tr.dataset.g, o = ovs.get(id), cx = o ? o.cx : allCx().find(c => c.id === id); if (!cx) return;
@@ -1737,17 +1903,17 @@ body>*:not(#sm2PrintHost){display:none!important}
     const k = String(cx.n), ym = entryYm(), rec = data[k] || (data[k] = { nm: cx.nm, code: cx.code, h: {} }); rec.h = rec.h || {};
     const old = (rec.h[g] || {})[ym] || {}, q = { s: old.s ?? null, r: old.r ?? null, ...old }, key = inp.dataset.k;
     if (q[key] === v) return;
-    q[key] = v; if (q.src) { delete q.src[key]; if (key === 's') delete q.sk; if (key === 'r') { delete q.rym; delete q.rd; } }
+    q[key] = v; if (q.src) { delete q.src[key]; if (key === 's') { delete q.sk; delete q.sd; } if (key === 'r') { delete q.rym; delete q.rd; } }
     q.at = today();
     if (q.s == null && q.r == null && q.inv == null && !q.memo) { if (rec.h[g]) delete rec.h[g][ym]; } else (rec.h[g] || (rec.h[g] = {}))[ym] = q;
     saveData(); fillVm(); for (const oo of ovs.values()) if (oo.cx.id === id) oo.sig = '';
     redraw();
-    const ivc = tr.querySelector('.iv'); if (ivc) { const iv = invOf((H(cx)[g] || {})[ym]); ivc.textContent = iv ? fmt(iv.v) : ''; }
+    const ivc = tr.querySelector('.iv'); if (ivc) { const r1 = rowsOf(cx).find(x => x.g === g), iv = r1 && invOf(r1.q); ivc.textContent = iv ? fmt(iv.v) : ''; }
   }
 
   /* ═════════ ⬇⬆ 엑셀 ═════════ */
   const XH = ['지역', '단지', '단지번호', '평형(전용㎡)', '평', '달', '매매(억)', '전세(억)', '투자금(억)', '투자금 직접', '출처', '메모'];
-  const srcTxt = (q) => { const s0 = (q.src || {}); return [s0.s === 'o' ? '매매=한판' : '', s0.r === 'o' ? '전세=한판' : s0.r === 'o3' ? `전세=한판 ${q.rym % 100}월` : s0.r === 'x' ? '전세=실거래' : '', q.sk ? '세낀' : ''].filter(Boolean).join(' · ') || '직접'; };
+  const srcTxt = (q) => { const s0 = (q.src || {}); return [s0.s === 'o' ? '매매=한판' : s0.s === 'x' ? '매매=실거래' : s0.s === 't' ? '매매=시세트래킹' : '', s0.r === 't' ? '전세=시세트래킹' : s0.r === 'o' ? '전세=한판' : s0.r === 'o3' ? `전세=한판 ${q.rym % 100}월` : s0.r === 'x' ? '전세=실거래' : '', q.sk ? '세낀' : ''].filter(Boolean).join(' · ') || '직접'; };
   async function xlOut() {
     await needXLSX();
     const byN = new Map(allCx().map(c => [String(c.n), c])), out = [XH]; let arEx = 0;
@@ -1759,12 +1925,18 @@ body>*:not(#sm2PrintHost){display:none!important}
         out.push([regLabel(cx.code), cx.nm, k, g, pyOf(cx, g), `${Math.floor(y / 100)}-${String(y % 100).padStart(2, '0')}`, q.s == null ? '' : q.s / 10000, q.r == null ? '' : q.r / 10000, iv ? iv.v / 10000 : '', q.inv != null ? 'Y' : '', srcTxt(q), q.memo || '']);
       }
     }
-    if (out.length < 2) return U.toast(arEx ? `적은 호가가 모두 🏘 지역별 보기에서 끈 곳(단지 ${arEx}개)에 있어요. 그 지역을 켠 뒤 받아 주세요.` : '지금 불러온 지역에 적은 호가가 없어요.');
+    /* 둘째 장: 지금 필터를 통과한 단지의 화면 시세 (저절로 채운 값 포함 · 다시 올릴 때는 읽지 않음) */
+    const scr = [['지역', '동', '단지', '평형(전용㎡)', '평', '매매(억)', '매매 출처', '전세(억)', '전세 출처', '투자금(억)', '전세가율(%)', '세대수', '연식']];
+    const from = (r, k) => { const a = (r.au || {})[k]; return r.q[k] == null ? '' : a ? srcLong(r, k).replace(/^국토부 (매매|전세) /, '').replace(/ (매매|전세) 호가/, '') : `직접 적음 ${ymText(r.ym)}`; };
+    for (const cx of allCx()) { if (areaOff(cx) || !passCx(cx)) continue;
+      for (const r of shownRows(cx)) { const q = r.q, iv = invOf(q); if (!has(q)) continue; scr.push([regLabel(cx.code), cx.dn, cx.nm, r.g, pyOf(cx, r.g), q.s == null ? '' : q.s / 10000, from(r, 's'), q.r == null ? '' : q.r / 10000, from(r, 'r'), iv ? iv.v / 10000 : '', q.s && q.r != null ? Math.round(q.r / q.s * 1000) / 10 : '', cx.hh || '', cx.yr || '']); } }
+    if (out.length < 2 && scr.length < 2) return U.toast(arEx ? `적은 호가가 모두 🏘 지역별 보기에서 끈 곳(단지 ${arEx}개)에 있어요. 그 지역을 켠 뒤 받아 주세요.` : '지금 불러온 지역에 받을 시세가 없어요.');
     const ws = XLSX.utils.aoa_to_sheet(out); ws['!cols'] = [16, 22, 10, 10, 6, 9, 9, 9, 9, 8, 18, 20].map(w => ({ wch: w })); ws['!autofilter'] = { ref: ws['!ref'] };
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '시세지도');
-    const names = [...new Set(out.slice(1).map(r => r[0]))], d = new Date();
+    if (scr.length > 1) { const w2 = XLSX.utils.aoa_to_sheet(scr); w2['!cols'] = [16, 10, 22, 10, 6, 9, 20, 9, 20, 9, 9, 8, 7].map(w => ({ wch: w })); w2['!autofilter'] = { ref: w2['!ref'] }; XLSX.utils.book_append_sheet(wb, w2, '화면 시세(자동 포함)'); }
+    const names = [...new Set([...out.slice(1), ...scr.slice(1)].map(r => r[0]))], d = new Date();
     XLSX.writeFile(wb, `시세지도_${(names.length <= 2 ? names.join('_') : names[0] + '외' + (names.length - 1)).replace(/[\\/:*?"<>|\s]+/g, '')}_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.xlsx`);
-    U.toast(`호가 ${out.length - 1}줄을 엑셀로 받았어요.${arEx ? ` (🏘 끈 지역 단지 ${arEx}개는 뺐어요)` : ''} 고친 뒤 ⬆ 엑셀 올리기로 다시 넣을 수 있어요.`);
+    U.toast(`${out.length > 1 ? `적은 호가 ${out.length - 1}줄` : '적은 호가는 없고'}${scr.length > 1 ? `${out.length > 1 ? '과' : ''} 화면 시세 ${scr.length - 1}줄` : ''}을 엑셀로 받았어요.${arEx ? ` (🏘 끈 지역 단지 ${arEx}개는 뺐어요)` : ''} 고친 뒤 ⬆ 엑셀 올리기로 다시 넣을 수 있어요.`);
   }
   async function xlIn(file) {
     await needXLSX();
@@ -1797,7 +1969,7 @@ body>*:not(#sm2PrintHost){display:none!important}
         if (p.s == null && p.r == null && p.inv == null && !p.memo) { if (rec.h[p.g]) delete rec.h[p.g][p.ym]; continue; }
         const q = { s: p.s, r: p.r, at }; if (p.inv != null) q.inv = p.inv; if (p.memo) q.memo = p.memo;
         const o = p.old;                                                   // 안 바뀐 칸은 출처(한판·실거래)를 그대로 둠
-        if (o && o.src) { const src = {}; if (o.s === q.s && o.src.s) { src.s = o.src.s; if (o.sk) q.sk = true; } if (o.r === q.r && o.src.r) { src.r = o.src.r; if (o.rym) q.rym = o.rym; if (o.rd) q.rd = o.rd; } if (Object.keys(src).length) q.src = src; }
+        if (o && o.src) { const src = {}; if (o.s === q.s && o.src.s) { src.s = o.src.s; if (o.sk) q.sk = true; if (o.sd) q.sd = o.sd; } if (o.r === q.r && o.src.r) { src.r = o.src.r; if (o.rym) q.rym = o.rym; if (o.rd) q.rd = o.rd; } if (Object.keys(src).length) q.src = src; }
         (rec.h[p.g] || (rec.h[p.g] = {}))[p.ym] = q;
       }
       saveData(); fillVm(); refreshAll(); U.toast(`${plan.length}줄을 반영했어요.`);
@@ -1837,7 +2009,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     L.addEventListener('keydown', (e) => {
       if (!e.target.classList.contains('li') || e.key !== 'Enter') return;
       e.preventDefault(); listSave(e.target);
-      const tr = e.target.closest('tr').nextElementSibling, nx = tr && tr.querySelector(`[data-k="${e.target.dataset.k}"]`); if (nx) { nx.focus(); nx.select(); }
+      const t0 = e.target.closest('tr'), tb = t0.parentElement.nextElementSibling, tr = t0.nextElementSibling || (tb && tb.rows[0]), nx = tr && tr.querySelector(`[data-k="${e.target.dataset.k}"]`); if (nx) { nx.focus(); nx.select(); }
     });
   }
 
@@ -1853,11 +2025,11 @@ body>*:not(#sm2PrintHost){display:none!important}
       myDot = new kakao.maps.CustomOverlay({ position: KMap.LL(ll), content: el, zIndex: 9 }); myDot.setMap(map);
       await index();
       const code = await regionAt(ll.lat, ll.lng);
-      if (code) await addRegion(code); else say('내 위치 지역은 네이버 단지 목록이 아직 없어요. ＋ 지역에서 골라 주세요.');
+      if (code) await addRegion(code); else say('내 위치에는 단지 자료가 있는 시군구가 없어요. 🗺 지역 이동에서 골라 주세요.');
     }, () => { if (first) startFallback(); else U.toast('위치를 가져오지 못했어요. 브라우저의 위치 허용을 확인하세요.'); }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
   }
   function startFallback() {
-    if (st.codes.length) { Promise.all(st.codes.map(regionFile)).then(() => { chips(); fitTo(st.codes); redraw(); }); }
+    if (st.codes.length) { Promise.all(st.codes.map(prep)).then(() => { chips(); fitTo(st.codes); redraw(); }); }
     else { say('＋ 지역에서 지역을 골라 주세요.'); openRegPop(); }
   }
   function openRegPop() { const p = $('sm2RegPop'); p.hidden = false; regPop(); }
@@ -1869,13 +2041,13 @@ body>*:not(#sm2PrintHost){display:none!important}
     $('sm2Unit').value = f.unit === 'py' ? 'py' : 'm2';
     set('sm2GMin', f.gMin); set('sm2GMax', f.gMax); set('sm2HMin', f.hhMin); set('sm2HMax', f.hhMax); set('sm2YF', f.yFrom); set('sm2YT', f.yTo);
     set('sm2SMin', f.sMin); set('sm2SMax', f.sMax); set('sm2IMin', f.iMin); set('sm2IMax', f.iMax);
-    $('sm2HNa').checked = !!f.hhNa; $('sm2Dosi').checked = !!f.dosi; $('sm2Priced').checked = !!f.priced;
+    $('sm2HNa').checked = !!f.hhNa; $('sm2Dosi').checked = !!f.dosi; $('sm2Priced').checked = !!f.priced; $('sm2Mine').checked = !!f.mine;
     root.querySelectorAll('[data-kind]').forEach(x => { x.checked = f.kinds.includes(x.dataset.kind); });
   }
   function readFilter() {
     const f = st.f, v = (id) => $(id).value.trim();
     f.unit = $('sm2Unit').value; f.gMin = v('sm2GMin'); f.gMax = v('sm2GMax'); f.hhMin = v('sm2HMin'); f.hhMax = v('sm2HMax'); f.hhNa = $('sm2HNa').checked;
-    f.yFrom = v('sm2YF'); f.yTo = v('sm2YT'); f.dosi = $('sm2Dosi').checked; f.priced = $('sm2Priced').checked;
+    f.yFrom = v('sm2YF'); f.yTo = v('sm2YT'); f.dosi = $('sm2Dosi').checked; f.priced = $('sm2Priced').checked; f.mine = $('sm2Mine').checked;
     f.sMin = v('sm2SMin'); f.sMax = v('sm2SMax'); f.iMin = v('sm2IMin'); f.iMax = v('sm2IMax');
     f.kinds = [...root.querySelectorAll('[data-kind]')].filter(x => x.checked).map(x => x.dataset.kind);
     save(); refreshAll();
@@ -1887,6 +2059,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     $('sm2Unit').addEventListener('change', () => { $('sm2GMin').value = ''; $('sm2GMax').value = ''; readFilter(); });     // 단위를 바꾸면 숫자 뜻이 달라지므로 비움
     $('sm2FReset').onclick = () => { st.f = { ...DEF_F, kinds: DEF_F.kinds.slice() }; fillFilter(); readFilter(); };   // 지도는 그대로 두고 필터 칸만 되돌림
     $('sm2Vm').onchange = () => { st.vm = +$('sm2Vm').value || 0; save(); refreshAll(); };
+    $('sm2Au').onchange = async () => { const was = st.au; st.au = $('sm2Au').value; save(); refreshAll(); if (was === 'me' && st.au !== 'me') { await Promise.all(st.codes.map(prep)); refreshAll(); } };
     $('sm2RegBtn').onclick = async () => { const p = $('sm2RegPop'); if (!p.hidden) { p.hidden = true; return; } $('sm2ShPop').hidden = true; await index(); openRegPop(); };
     $('sm2RegPop').onclick = (e) => { if (e.target.closest('[data-close]')) { $('sm2RegPop').hidden = true; return; } const g = e.target.closest('[data-go]'); if (g) goRegion(g.dataset.go); };
     $('sm2RegPop').onchange = (e) => { if (e.target.id === 'sm2Sido') { $('sm2RegPop').dataset.sido = e.target.value; regPop(); } };
@@ -1967,9 +2140,9 @@ body>*:not(#sm2PrintHost){display:none!important}
     applyFont();
     geocoder = new kakao.maps.services.Geocoder();
     kakao.maps.event.addListener(map, 'click', (e) => { if (addMode && e && e.latLng) { addAt({ lat: e.latLng.getLat(), lng: e.latLng.getLng() }); return; } if (cur) closePop(); });
-    kakao.maps.event.addListener(map, 'zoom_start', () => { clearTimeout(moreT); clearTimeout(layT); wait(true); });
+    kakao.maps.event.addListener(map, 'zoom_start', () => { clearTimeout(moreT); clearTimeout(layT); layTok++; layBusy = false; wait(true); });
     kakao.maps.event.addListener(map, 'dragstart', () => clearTimeout(moreT));
-    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { for (const o of ovs.values()) o.size = null; if (!root.hidden) queueLayout(); });      // 글꼴이 늦게 오면 라벨 너비가 달라짐
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { SZ.clear(); for (const o of ovs.values()) o.size = null; if (!root.hidden) queueLayout(); });      // 글꼴이 늦게 오면 라벨 너비가 달라짐
     kakao.maps.event.addListener(map, 'idle', () => {
       const c = map.getCenter(); st.view = { lat: +c.getLat().toFixed(5), lng: +c.getLng().toFixed(5), lv: map.getLevel() }; save();
       redraw();
@@ -1977,7 +2150,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     });
     if (st.codes.length) {
       say('단지 불러오는 중…');
-      await Promise.all(st.codes.map(regionFile));
+      await Promise.all(st.codes.map(prep));
       chips();
       if (!st.view) fitTo(st.codes);
       redraw();
@@ -1997,5 +2170,5 @@ body>*:not(#sm2PrintHost){display:none!important}
     if (!$('sm2ArPop').hidden) arPop();
     if (!$('sm2ShPop').hidden) shPop();
   }
-  return { open, reload, _st: () => st, _data: () => data, _loaded: () => loaded, _map: () => map };
+  return { open, reload, _st: () => st, _data: () => data, _loaded: () => loaded, _map: () => map, _rows: (cx) => rowsOf(cx), _open: (cx) => openPop(cx) };
 })();

@@ -404,7 +404,7 @@ const OnePage = (() => {
      달마다 모은 단지 수가 다르면 늘고 준 것처럼 보이므로, 그리는 달에 모두 기록이 있는 "같은 단지·평형"만 더함. 캡처를 붙이면 캡처가 우선 */
   function buildVol(code, ym) {
     const rows = []; let all = new Set();
-    for (const it of Object.values(Store.get('apt.onepan.v1', {}) || {})) if (it && it.code === code) for (const g of Object.keys(it.h || {})) {
+    for (const it of Object.values(Store.view('apt.onepan.v1', {}) || {})) if (it && it.code === code) for (const g of Object.keys(it.h || {})) {
       const o = {}; for (const m of Object.keys(it.h[g])) { const q = it.h[g][m]; if (+m <= ym && q && (q.sn != null || q.rn != null)) { o[m] = q; all.add(+m); } }
       if (Object.keys(o).length) rows.push(o);
     }

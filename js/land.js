@@ -49,9 +49,12 @@ const Land = (() => {
     return q?.s != null ? { v: q.s, quoted: true, p: q.p?.s ?? null } : rl?.sale ? { v: rl.sale.price, quoted: false, p: null } : null;
   }
   /** 같은 시군구에서 등급이 가장 높은 랜드마크와 견준 값 (내 분석 탭의 "랜드마크 대비" 칸) */
+  /** 시군구별 랜드마크 (등급 순). 기록이 바뀔 때만 다시 나눔 — 단지 하나마다 전체를 다시 정렬하던 것 (2026.12.25) */
+  let byC = null, byR = null;
+  function inCode(code) { const r = Store.raw(KEY); if (!byC || byR !== r) { byR = r; byC = new Map(); all().forEach(l => { (byC.get(l.code) || byC.set(l.code, []).get(l.code)).push(l); }); } return byC.get(code) || []; }
   function leadOf(row) {
     if (!row.s) return null;
-    const cand = all().filter(l => l.code === row.code && l.id !== row.id).map(l => ({ l, p: price(l) })).filter(x => x.p).sort((a, b) => rank(a.l.grade) - rank(b.l.grade) || b.p.v - a.p.v)[0];
+    const cand = inCode(row.code).filter(l => l.id !== row.id && map[l.id]).map(l => ({ l, p: price(l) })).filter(x => x.p).sort((a, b) => rank(a.l.grade) - rank(b.l.grade) || b.p.v - a.p.v)[0];
     return cand ? { name: cand.l.name, price: cand.p.v, pct: row.s / cand.p.v * 100 } : null;
   }
 
@@ -141,6 +144,8 @@ const Land = (() => {
     }, { rootMargin: '80px 0px' });
     $('ldTable').querySelectorAll('tbody tr[data-id]').forEach(tr => eye.observe(tr));
   }
+  let ldV = null;
+  const watchNew = (el) => { if (eye) el.querySelectorAll('tr[data-id]').forEach(tr => eye.observe(tr)); };       // 표를 내리면서 새로 그려진 줄
 
   function info(l) {
     const p = price(l), rl = rlOf(l.id) || {}, tr = Tracking.has(l.id) ? Tracking.rec(l.id) : null;     // 시세트래킹에서 직접 고친 전고점·전저점이 있으면 그 값
@@ -158,7 +163,7 @@ const Land = (() => {
       `<td class="c"><button class="mini" data-track>${Tracking.has(l.id) ? '★' : '트래킹 담기'}</button> <button class="mini danger" data-del>빼기</button></td></tr>`;
   }
   function table(list) {
-    $('ldTable').innerHTML = '<thead><tr><th>등급</th><th class="l">지역</th><th class="l">단지</th><th>평형</th><th>지금 가격</th><th>최근 실거래</th><th>전고점</th><th>전고 대비</th><th>전저점</th><th>전저 대비</th><th>12개월 실거래</th><th>세대수</th><th class="c">관리</th></tr></thead><tbody>' + list.map(rowHtml).join('') + '</tbody>';
+    ldV = VBox.table($('ldTable'), { rows: list, html: rowHtml, after: (el) => watchNew(el), head: '<thead><tr><th>등급</th><th class="l">지역</th><th class="l">단지</th><th>평형</th><th>지금 가격</th><th>최근 실거래</th><th>전고점</th><th>전고 대비</th><th>전저점</th><th>전저 대비</th><th>12개월 실거래</th><th>세대수</th><th class="c">관리</th></tr></thead>' });
     watchRows();
   }
   async function excel() {
@@ -175,12 +180,12 @@ const Land = (() => {
     const ms = sortedMonths();
     if (!ms.length) { $('ldQuotes').innerHTML = '<tbody><tr><td style="color:var(--sub);padding:18px">아직 기록한 달이 없습니다. 위에서 달을 고르고 [시세 추가]를 누르세요.</td></tr></tbody>'; return; }
     const val = (l, m, f) => { const v = l.quotes?.[m]?.[f]; return v == null ? '' : (f === 's' || f === 'r') ? +(v / 10000).toFixed(2) : v; };
-    $('ldQuotes').innerHTML = '<thead><tr><th rowspan="2">등급</th><th rowspan="2" class="l">단지</th><th rowspan="2">평형</th>' +
+    VBox.table($('ldQuotes'), { rows: list, head: '<thead><tr><th rowspan="2">등급</th><th rowspan="2" class="l">단지</th><th rowspan="2">평형</th>' +
       ms.map((m, k) => `<th colspan="4" class="grp c">${Kit.ymText(m)}${k === 0 ? ' · 최신' : ''} <button class="mini" data-delm="${m}" title="이 달 기록 삭제">×</button></th>`).join('') + '</tr><tr>' +
-      ms.map(() => QF.map(f => `<th>${f[1]}</th>`).join('')).join('') + '</tr></thead><tbody>' +
-      list.map(l => `<tr data-id="${U.esc(l.id)}"><td><b style="color:${grade(l.grade).color}">${U.esc(l.grade)}</b></td><td class="l">${U.esc(l.sgg)} ${U.esc(l.dong)} <b>${U.esc(Nm.text(l.id, l.name))}</b></td><td>${l.g}㎡<small>${CONFIG.toPyeong(l.g)}평</small></td>` +
+      ms.map(() => QF.map(f => `<th>${f[1]}</th>`).join('')).join('') + '</tr></thead>', html: (l0) => { const l = { ...l0, ...(map[l0.id] || {}) };                 // 방금 적은 값까지 (표를 내렸다 올리면 줄을 다시 그리므로)
+        return `<tr data-id="${U.esc(l.id)}"><td><b style="color:${grade(l.grade).color}">${U.esc(l.grade)}</b></td><td class="l">${U.esc(l.sgg)} ${U.esc(l.dong)} <b>${U.esc(Nm.text(l.id, l.name))}</b></td><td>${l.g}㎡<small>${CONFIG.toPyeong(l.g)}평</small></td>` +
         ms.map(m => QF.map(f => { const mny = f[0] === 's' || f[0] === 'r', at = mny && l.quotes?.[m]?.[f[0]] != null ? qdText(l.qt?.[m]) : '';
-          return `<td><input class="num" inputmode="decimal" data-m="${m}" data-f="${f[0]}" value="${val(l, m, f[0])}" placeholder="${mny ? '억' : '개'}">${at ? `<small class="qd" title="${at} 입력">${at}</small>` : ''}</td>`; }).join('')).join('') + '</tr>').join('') + '</tbody>';
+          return `<td><input class="num" inputmode="decimal" data-m="${m}" data-f="${f[0]}" value="${val(l, m, f[0])}" placeholder="${mny ? '억' : '개'}">${at ? `<small class="qd" title="${at} 입력">${at}</small>` : ''}</td>`; }).join('')).join('') + '</tr>'; } });
   }
   function quoteExcel() {
     const ms = sortedMonths(), list = all();

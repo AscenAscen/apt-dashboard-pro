@@ -208,23 +208,23 @@ const Search = (() => {
     const head = `<thead><tr><th class="c"><input type="checkbox" id="chkAll" title="전체 선택"></th>` +
       COLS.map(c => `<th class="sortable ${c.cls || ''}" data-col="${c.id}">${c.label}${sort.col === c.id ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') +
       `<th class="c">지도</th></tr></thead>`;
-    const body = shown.map((r, i) => `<tr data-i="${i}" class="${current && current.id === r.id ? 'sel' : ''}">` +
+    const html = (r, i) => `<tr data-i="${i}" class="${current && current.id === r.id ? 'sel' : ''}">` +
       `<td class="c"><input type="checkbox" data-chk="${i}" ${checked.has(r.id) ? 'checked' : ''}></td>` +
       COLS.map(c => `<td class="${c.cls || ''}">${c.html(r)}</td>`).join('') +
-      `<td class="c"><button class="mini" data-map="${i}">위치</button></td></tr>`).join('');
+      `<td class="c"><button class="mini" data-map="${i}">위치</button></td></tr>`;
     const table = $('listTable');
-    table.innerHTML = head + `<tbody>${body}</tbody>`;
+    VBox.table(table, { head, rows: shown, html });                          // 줄이 많으면 보이는 줄만 그림 (js/vbox.js)
     $('listNote').textContent = view.length > shown.length
       ? `${view.length.toLocaleString()}개 중 ${shown.length.toLocaleString()}개만 표시했습니다. 동을 선택하거나 단지명으로 검색해 좁혀 보세요. (엑셀에는 전체가 들어갑니다)` : '';
     table.querySelectorAll('th.sortable').forEach(th => {
       th.onclick = () => { sort = { col: th.dataset.col, dir: sort.col === th.dataset.col ? -sort.dir : (th.dataset.col === 'name' || th.dataset.col === 'dong' ? 1 : -1) }; renderList(); };
     });
     $('chkAll').onclick = (e) => { shown.forEach(r => (e.target.checked ? checked.add(r.id) : checked.delete(r.id))); renderList(); $('chkAll').checked = e.target.checked; };
-    table.querySelector('tbody').onclick = (e) => {
-      const t = e.target;
+    table.onclick = (e) => {
+      const t = e.target; if (!t.closest('tbody')) return;
       if (t.dataset.chk != null) { const r = shown[+t.dataset.chk]; t.checked ? checked.add(r.id) : checked.delete(r.id); renderBrief(); return; }
       if (t.dataset.map != null) return App.showMap(shown[+t.dataset.map]);
-      const tr = t.closest('tr');
+      const tr = t.closest('tr[data-i]');
       if (tr) openDetail(shown[+tr.dataset.i]);
     };
     renderBrief();

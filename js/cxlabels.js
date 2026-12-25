@@ -111,7 +111,7 @@ const CxLabels = (() => {
   const fire = () => { subs.slice().forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); };
   function set(m, patch) { st().maps[m] = { ...(st().maps[m] || {}), ...patch }; save(); fire(); }
   /** 다른 기기에서 받은 값으로 바뀌었을 때 */
-  function reload() { load(); opAt = 0; fire(); if (ui) paint(); }
+  function reload() { load(); opRaw = undefined; fire(); if (ui) paint(); }
   const has = (id) => BY.has(id) || !!(st().my && st().my[id]);
   const active = (m) => !!cfg(m).ds;
   const myList = () => Object.entries(st().my).filter(([, v]) => v && baseOk(v.base)).map(([id, v]) => ({ id, no: 0, name: v.name || '내 디자인', g: 'my', my: v }));
@@ -167,7 +167,7 @@ const CxLabels = (() => {
   function table(t, rows, o) {
     const cell = (s, h) => `<span style="${s}">${h}</span>`;
     const hd = t.hd ? `<div style="${t.hd}">${cell('', '면적')}${cell('', '매매')}${o.rent ? cell('', '전세') : ''}${o.inv ? cell('', '투자') : ''}</div>` : '';
-    return `<div class="cl-t">${hd}${rows.map(x => `<div class="cl-r" style="${val(t.tr, x)}${x.dim ? ';opacity:.55' : ''}">${cell(val(t.a, x), `${val(t.pre, x)}${t.ar ? t.ar(x) : E(x.gt)}`)}${cell(`font-size:${t.z || 1.09}em;${val(t.s, x)}`, `${t.hi ? `<i style="background:${t.hi};padding:0 3px">${E(x.sT)}</i>` : E(x.sT)}${x.sk ? '<small>세</small>' : ''}`)}` +
+    return `<div class="cl-t">${hd}${rows.map(x => `<div class="cl-r" style="${val(t.tr, x)}${x.dim ? ';opacity:.55' : ''}">${cell(val(t.a, x), `${val(t.pre, x)}${t.ar ? t.ar(x) : E(x.gt)}`)}${cell(`font-size:${t.z || 1.09}em;${val(t.s, x)}`, `${t.hi ? `<i style="background:${t.hi};padding:0 3px">${E(x.sT)}</i>` : E(x.sT)}${x.sk ? '<small>세</small>' : ''}${x.ss ? `<small>${E(x.ss)}</small>` : ''}`)}` +
       `${o.rent ? cell(val(t.r, x), `${t.hd ? '' : '전'}${E(x.rT || '-')}${x.sup ? `<small>${E(x.sup)}</small>` : ''}`) : ''}${o.inv ? cell(val(t.i, x), `${t.hd ? '' : '투'}${E(x.iT || '-')}`) : ''}</div>`).join('')}</div>`;
   }
   /** 이름만 (지도를 멀리 볼 때) */
@@ -193,19 +193,18 @@ const CxLabels = (() => {
   const NOW = () => { const d = new Date(); return d.getFullYear() * 100 + d.getMonth() + 1; };
   const ymAdd = (ym, k) => { const t = Math.floor(ym / 100) * 12 + (ym % 100) - 1 + k; return Math.floor(t / 12) * 100 + (t % 12) + 1; };
   const cut6 = () => { const t = new Date(), f = new Date(t.getFullYear(), t.getMonth() - 6, t.getDate()); return f.getFullYear() * 10000 + (f.getMonth() + 1) * 100 + f.getDate(); };
-  let opAt = 0, byN = new Map(), byId = new Map();
+  let opRaw, byN = new Map(), byId = new Map();
   function opIndex() {
-    if (opAt && Date.now() - opAt < 3000) return;                                    // 지도를 움직일 때마다 다시 읽지 않게 3초 동안 기억
-    byN = new Map(); byId = new Map();
-    const op = Store.get(OP, null);
+    const raw = Store.raw(OP); if (raw === opRaw) return;                            // 한판정리 기록이 그대로면 다시 읽지 않음 (2026.12.25: 예전엔 3초마다 전체를 다시 풀었음)
+    opRaw = raw; byN = new Map(); byId = new Map();
+    const op = Store.view(OP, null);
     if (op && typeof op === 'object' && !Array.isArray(op)) for (const [n, it] of Object.entries(op)) {
       if (!it || !it.h) continue;
       byN.set(String(it.n || n), it);
       if (it.code && it.key) { const id = `${it.code}|${it.key}`; if (!byId.has(id)) byId.set(id, []); byId.get(id).push(it); }
     }
-    opAt = Date.now();
   }
-  const fresh = () => { opAt = 0; };
+  const fresh = () => {};                                                              // (예전 이름 — 이제 기록이 바뀌면 저절로 다시 읽음)
   const hasOp = () => { opIndex(); return byN.size > 0; };
   /** 단지의 평형별 값 (필터 전). x = { code, key, nv? }, rentOf(g) = 가장 최근 전세 실거래 { d, price } 또는 null */
   function quotes(x, rentOf) {
@@ -251,7 +250,7 @@ const CxLabels = (() => {
   function fromSmap(id, x) {
     const eokT = (t) => (/^-?[\d.]+$/.test(t) ? t + '억' : t);
     const gT = (r) => (/^\d+$/.test(r.gs) ? r.gs + '㎡' : r.gs);
-    const rows = x.rows.filter(r => r.sN != null).map(r => ({ gt: gT(r), sT: eokT(r.sP), rT: r.rN == null ? '' : r.rP, iT: r.iN == null ? '' : r.iP, sup: r.rx ? '실' : '', sk: r.sk, dim: r.dim, eok: r.sN, ratio: r.ratio || 0, col: r.col }));
+    const rows = x.rows.filter(r => r.sN != null).map(r => ({ gt: gT(r), sT: eokT(r.sP), rT: r.rN == null ? '' : r.rP, iT: r.iN == null ? '' : r.iP, sup: r.rm || '', ss: r.sm || '', sk: r.sk, dim: r.dim, eok: r.sN, ratio: r.ratio || 0, col: r.col }));
     return render(id, { nm: x.nm, yy: x.yy, hh: x.hhN, kt: x.kt, rows, rep: x.rep ? { gt: gT(x.rep) } : null }, { rent: x.show.r, inv: x.show.inv });
   }
   const isDark = (id) => has(id) && !!specOf(id).dk;

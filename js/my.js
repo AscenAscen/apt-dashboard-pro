@@ -95,8 +95,7 @@ const My = (() => {
   }
   function table() {
     const list = sorted();
-    $('myTable').innerHTML = '<thead><tr>' + COLS.map(c => `<th class="sortable ${c.cls || ''}" data-col="${c.id}">${c.label}${sort.col === c.id ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr></thead><tbody>' +
-      list.map(r => '<tr>' + COLS.map(c => `<td class="${c.cls || ''}">${c.html(r)}</td>`).join('') + '</tr>').join('') + '</tbody>';
+    VBox.table($('myTable'), { rows: list, html: (r) => '<tr>' + COLS.map(c => `<td class="${c.cls || ''}">${c.html(r)}</td>`).join('') + '</tr>', head: '<thead><tr>' + COLS.map(c => `<th class="sortable ${c.cls || ''}" data-col="${c.id}">${c.label}${sort.col === c.id ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr></thead>' });      // 줄이 많으면 보이는 줄만 그림 (js/vbox.js)
     $('myTable').querySelectorAll('th.sortable').forEach(th => { th.onclick = () => { sort = { col: th.dataset.col, dir: sort.col === th.dataset.col ? -sort.dir : (th.dataset.col === 'name' ? 1 : -1) }; table(); }; });
   }
   function excel() {

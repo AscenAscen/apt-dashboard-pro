@@ -345,7 +345,10 @@ const NaverLink = (() => {
   async function fillIds(quiet) {
     if (typeof Vault !== 'undefined' && Vault.isLocked && Vault.isLocked()) return null;
     if (typeof Finder === 'undefined') return null;
-    await Finder.load();
+    if (quiet) {                                                      // 접속할 때 저절로: 번호 없는 기록이 있을 때만, 그 지역 파일만 받음 (2026.12.25: 예전엔 늘 전국 목록 4MB 로 검색표를 만들었음)
+      const miss = noIds(); if (!miss.length) return null;
+      await Finder.learn(miss); tried(miss);
+    } else await Finder.load();
     if (!Finder.nvReady()) { if (!quiet) U.toast('올라간 네이버 단지 목록이 없어요. 먼저 🔗 네이버 단지 연결에서 지역 목록을 만들어 올려 주세요.'); return null; }
     const r = {
       T: typeof Tracking !== 'undefined' && Tracking.fillNv ? Tracking.fillNv() : 0,
@@ -355,6 +358,16 @@ const NaverLink = (() => {
     if (r.T + r.L + r.Y) U.toast(`🔗 네이버 번호를 붙였어요 — 시세트래킹·전수조사 ${r.T}개 · 랜드마크 ${r.L}개 · 1등뽑기 ${r.Y}개`);
     return r;
   }
+  const TRYK = 'atlasNvTry.v1';                                       // 찾아봤지만 네이버에 없던 단지 → 2주 동안은 다시 찾지 않음 (이 기기에만 기억)
+  const tryMap = () => { try { return JSON.parse(localStorage.getItem(TRYK) || '{}') || {}; } catch (e) { return {}; } };
+  function noIds() {
+    const out = new Set(), t = tryMap(), lim = Date.now() - 14 * 864e5, add = (id) => { const c = String(id).split('#')[0]; if (!(t[c] > lim)) out.add(c); };
+    if (typeof Tracking !== 'undefined' && Tracking.allRecords) Tracking.allRecords().forEach(({ id, rec }) => { if (rec && !rec.nv) add(id); });
+    if (typeof Land !== 'undefined' && Land.all) Land.all().forEach(l => { if (!l.nv) add(l.id); });
+    Object.entries(Store.view('apt.yard.v1', {}) || {}).forEach(([id, c]) => { if (c && !c.nv) add(id); });
+    return [...out];
+  }
+  function tried(ids) { const t = tryMap(), lim = Date.now() - 14 * 864e5, now = Date.now(); for (const k of Object.keys(t)) if (!(t[k] > lim)) delete t[k]; ids.forEach(id => { if (!Finder.nvNo(id.slice(0, 5), id.slice(6))) t[id] = now; }); try { localStorage.setItem(TRYK, JSON.stringify(t)); } catch (e) { /* 무시 */ } }
   function autoFill() {
     const run = () => { fillIds(true).catch(e => console.warn('[naverlink] 번호 붙이기', e)); };
     setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 20000 }) : run()), 9000);   // 첫 화면이 다 뜬 뒤 조용히

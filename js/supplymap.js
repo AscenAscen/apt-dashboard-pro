@@ -423,7 +423,7 @@ const SupplyMap = (() => {
         } else el = labelEl(r);
         el.onclick = (e) => { e.stopPropagation(); showCard(r); };
         const ya = sty === 'mini' ? 0.5 : 1, xa = sty === 'mini' ? 0 : 0.5;
-        const ov = new kakao.maps.CustomOverlay({ position: KMap.LL(p), content: el, yAnchor: ya, xAnchor: xa, zIndex: 4 + Math.round(r.hh / 100), clickable: true });
+        const ov = KMap.label({ position: KMap.LL(p), content: el, yAnchor: ya, xAnchor: xa, zIndex: 4 + Math.round(r.hh / 100), clickable: true });
         ov.setMap(map); overlays.push({ ov, el, w: r.hh, p, r });
       });
     }

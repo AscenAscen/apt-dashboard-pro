@@ -698,8 +698,11 @@
 
   /* ── 기기 한계 · 저장 계획 ── */
   var maxCv = 0;
-  function maxCanvas() {
+  /* 기기가 만들 수 있는 가장 큰 그림 크기. 실제로 큰 그림판(최대 256MB)을 만들어 봐야 알 수 있어서, 저장할 때(real) 한 번만 재고 기억함 (2026.12.25: 예전엔 탭을 열 때마다 재느라 멈칫했음) */
+  function maxCanvas(real) {
     if (maxCv) return maxCv;
+    try { var was = +localStorage.getItem('atlasMaxCanvas'); if (was >= 2048) return (maxCv = was); } catch (e) { /* 무시 */ }
+    if (!real) return /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 4096 : 8192;
     var best = 2048;
     [4096, 6144, 8192].forEach(function (s) {
       try {
@@ -709,6 +712,7 @@
         cv.width = 1; cv.height = 1;
       } catch (e) { /* 이 크기는 안 됨 */ }
     });
+    try { localStorage.setItem('atlasMaxCanvas', best); } catch (e) { /* 무시 */ }
     return (maxCv = best);
   }
   function plan(z) {
@@ -717,8 +721,8 @@
     return { z: z, x0: Math.floor(a.x), y0: Math.floor(a.y), w: Math.max(1, Math.round(b.x - a.x)), h: Math.max(1, Math.round(b.y - a.y)),
              tx0: tx0, ty0: ty0, tx1: tx1, ty1: ty1, count: (tx1 - tx0 + 1) * (ty1 - ty0 + 1) };
   }
-  function bestPlan() {
-    var want = parseInt($('svLevel').value, 10), lim = maxCanvas(), p;
+  function bestPlan(real) {
+    var want = parseInt($('svLevel').value, 10), lim = maxCanvas(real), p;
     for (var z = want; z >= 12; z--) { p = plan(z); if (p.w <= lim && p.h <= lim) break; }
     p.wanted = want; p.lim = lim; return p;
   }
@@ -770,7 +774,7 @@
     var key = getKey();
     if (!key) { $('svRes').innerHTML = '<span class="warn">먼저 브이월드 인증키를 넣어 주세요.</span>'; return; }
     if (saving) return;
-    var p = bestPlan();
+    var p = bestPlan(true);
     if (p.count > 400 && !confirm('사진 조각 ' + p.count.toLocaleString() + '개를 받아요. 시간이 좀 걸려요. 계속할까요?')) return;
     saving = true; stopFlag = false;
     $('svGo').disabled = true; $('svStop').disabled = false;

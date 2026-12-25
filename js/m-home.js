@@ -268,7 +268,7 @@
       list.innerHTML = `<p class="m-sub">${mode === 'watch' ? `담은 단지 ${cur().length} / 5 · 같은 단지도 평형이 다르면 따로 담아요` : '1개만 볼 수 있어요. 새로 고르면 바뀌어요.'}</p>` +
         cur().map(w => `<div class="m-row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="m-grow">${esc(Nm.n(w))} <span class="m-sub">${w.g}㎡ ${esc(w.sgg || '')}</span></span><button class="m-icon" data-rm="${esc(cxId(w))}" aria-label="빼기">${I.close}</button></div>`).join('');
     };
-    drawList();
+    drawList(); Finder.load().catch(() => {});                       // 고르는 창을 열면 단지 목록을 미리 받아 둠
     q.addEventListener('input', () => {
       clearTimeout(timer);
       timer = setTimeout(async () => {
@@ -316,8 +316,13 @@
   }
 
   /* ═════ 한판정리 요약 (한판정리 기록 apt.onepan.v1 을 읽기만 함 · 자세한 화면은 M2) ═════ */
+  let opReady = false, opWait = false;                                       // 기록이 크면 첫 그림은 빈 채로 먼저 띄우고, 한가할 때 읽어 채움 (2026.12.25)
   function cOnepan() {
-    const items = Object.values(Store.get('apt.onepan.v1', {}) || {}).filter(it => it && it.code);
+    if (!opReady && (Store.raw('apt.onepan.v1') || '').length > 300000) {
+      if (!opWait) setTimeout(() => (window.requestIdleCallback || setTimeout)(() => { Store.view('apt.onepan.v1', {}); opReady = true; draw(); }, { timeout: 2500 }), 350);
+      opWait = true; return { body: '<p class="m-sub">한판정리 기록을 읽는 중…</p>' };
+    }
+    const items = Object.values(Store.view('apt.onepan.v1', {}) || {}).filter(it => it && it.code);
     if (!items.length) return { body: `<p class="m-sub">한판정리에 단지를 넣으면 지역별로 억대마다 몇 곳인지 요약해 드려요.</p><div class="m-chips" style="margin-top:8px">${mini('data-go="onepan"', '한판정리 열기', true)}</div>` };
     const byCode = new Map(); items.forEach(it => { const a = byCode.get(it.code) || []; a.push(it); byCode.set(it.code, a); });
     const codes = [...byCode.keys()].sort((a, b) => byCode.get(b).length - byCode.get(a).length);

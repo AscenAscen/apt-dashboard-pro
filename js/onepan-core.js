@@ -10,6 +10,7 @@
    ───────────────────────────────────────────────────────── */
 const OnePanCore = (() => {
   const KEY = 'apt.onepan.v1', OKEY = 'apt.onepanOpts.v1', FKEY = 'apt.onepanFill.v1';
+  const KO = new Intl.Collator('ko').compare;                                 // 이름 가나다순 (localeCompare 보다 훨씬 빠름)
   /** 빈 값 채우기 설정 (기기마다 따로 — 동기화하지 않음) · per = 몇 개월 안의 실거래까지 */
   const DEF_FILL = { sr: { on: false, per: 12 }, rr: { on: false, per: 12 } };
   const FILL_PER = [6, 12, 24, 36], RFB_PER = { m3: 3, m6: 6, m12: 12 };
@@ -36,8 +37,10 @@ const OnePanCore = (() => {
     fill: { sr: { ...DEF_FILL.sr }, rr: { ...DEF_FILL.rr } },
     regMap: new Map() };         // 지역코드 → [코드, 시도, 시군구]
 
+  let once = false;
   function load() {
-    const v = Store.get(KEY, null); S.items = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    const v = once ? Store.get(KEY, null) : Store.view(KEY, null); once = true;      // 처음에는 다른 화면이 이미 풀어 둔 것이 있으면 그대로 씀 (수 MB 를 또 풀지 않게)
+    S.items = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
     const o = Store.get(OKEY, null) || {};
     S.opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, ib: { ...DEF_OPTS.ib, ...(o.ib || {}) }, gv: { ...DEF_OPTS.gv, ...(o.gv || {}) }, show: { ...DEF_OPTS.show, ...(o.show || {}) }, f2: { ...DEF_OPTS.f2, ...(o.f2 || {}) }, rc: { ...DEF_OPTS.rc, ...(o.rc || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
     if (!Array.isArray(S.opts.order) || !S.opts.order.length) S.opts.order = DEF_ORDER.slice();
@@ -46,7 +49,7 @@ const OnePanCore = (() => {
     if (!S.opts.notes || typeof S.opts.notes !== 'object') S.opts.notes = {};
     let moved = 0;
     for (const it of Object.values(S.items)) if (it && migrate(it)) moved++;      // 예전 "최신·지난 호가" → 달별 기록으로 (한 번만)
-    if (moved) save();
+    if (moved) save(); else Store.share(KEY, S.items);                            // 다른 화면(지도 라벨 등)도 이 한 벌을 같이 봄 (17MB 를 두 번 풀지 않게)
     const fl = Store.get(FKEY, null) || {};
     S.fill = { sr: { ...DEF_FILL.sr, ...(fl.sr || {}) }, rr: { ...DEF_FILL.rr, ...(fl.rr || {}) } };
     if (!RFB_PER[S.opts.rfb] && S.opts.rfb !== 'none') S.opts.rfb = 'm3';
@@ -111,7 +114,7 @@ const OnePanCore = (() => {
   function realOf(c) {
     const t = Real.latest(c.it, c.g, 'sale', S.opts.vm || nowYm(), +S.opts.rper || 3);
     c.rl = t || null; c.v = t ? t.price : null; c.rlD = null; c.rlN = 0; c.rlHi = false; c.rlLo = false;
-    c.rlNo = !t && Real.ready(c.it.code);
+    c.rlNo = !t && Real.ready(c.it.code, c.it.key);
     if (!t) return;
     const a = Real.list(c.it, c.g) || [], from = dBack(t.d, 92), i = a.indexOf(t);
     const H = a.filter(x => x.d >= from && x.d <= t.d), ps = H.map(x => x.price), hi = Math.max(...ps), lo = Math.min(...ps);
@@ -124,7 +127,7 @@ const OnePanCore = (() => {
     c.sR = null; c.rR = null; c.sNo = false;
     if (c.s == null && fl.sr.on) {
       const t = Real.latest(c.it, c.g, 'sale', base, fl.sr.per);
-      if (t) { c.s = t.price; c.sR = t; } else c.sNo = Real.ready(c.it.code);
+      if (t) { c.s = t.price; c.sR = t; } else c.sNo = Real.ready(c.it.code, c.it.key);
     }
     let r = q.r ?? q.rAlt ?? null;
     if (r == null && fl.rr.on) { const t = Real.latest(c.it, c.g, 'rent', base, fl.rr.per); if (t) { r = t.price; c.rR = t; } }
@@ -158,7 +161,7 @@ const OnePanCore = (() => {
     if (c.inv == null) return !!S.opts.invNa && c.s != null;
     return c.inv <= S.opts.invMax * 10000;
   }
-  const save = () => Store.set(KEY, S.items);
+  const save = () => { const r = Store.set(KEY, S.items); Store.share(KEY, S.items); return r; };
   const saveOpts = () => Store.set(OKEY, S.opts);
 
   /* ── 억대 칸: [{ lo, hi, label }] 비싼 칸이 위 (단위: 억) ── */
@@ -288,10 +291,10 @@ const OnePanCore = (() => {
   const SORTS = { sd: ['매매 높은 순', c => c.s, -1], sa: ['매매 낮은 순', c => c.s, 1], inv: ['투자금 적은 순', c => c.inv, 1], rate: ['전세가율 높은 순', c => c.rate, -1],
     hh: ['세대수 많은 순', c => +c.it.hh || null, -1], yr: ['신축 순', c => +c.it.yr || null, -1] };
   function sortCards(arr) {
-    if (S.opts.axis === 'real') return arr.sort((a, b) => ((b.v ?? -Infinity) - (a.v ?? -Infinity)) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);   // 실거래 판: 칸 안은 최근 거래가 높은 순
+    if (S.opts.axis === 'real') return arr.sort((a, b) => ((b.v ?? -Infinity) - (a.v ?? -Infinity)) || KO(a.it.nm, b.it.nm) || a.g - b.g);   // 실거래 판: 칸 안은 최근 거래가 높은 순
     const [, f, dir] = SORTS[S.opts.sort] || SORTS.sd;
     const k = (a, b) => { const x = f(a), y = f(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return dir * (x - y); };
-    return arr.sort((a, b) => k(a, b) || (b.s || 0) - (a.s || 0) || a.it.nm.localeCompare(b.it.nm, 'ko') || a.g - b.g);
+    return arr.sort((a, b) => k(a, b) || (b.s || 0) - (a.s || 0) || KO(a.it.nm, b.it.nm) || a.g - b.g);
   }
 
   /* ═════════ 국토부 실거래 (매매: 직거래 제외 · 전세: 월세 제외 · 취소 거래는 수집 때 이미 빠짐) ═════════
@@ -300,7 +303,8 @@ const OnePanCore = (() => {
   const Real = (() => {
     // 2026.12 가볍게: 지역 전체를 정리해 두지 않고, 받은 자료(단지 이름으로 바로 찾을 수 있음)에서
     //   판에 있는 단지·평형의 거래만 필요할 때 꺼내 기억해 둠 (memo). 자료 자체는 Data 가 이미 기억하고 있어 복사하지 않음
-    const byCode = new Map(), busy = new Map();       // code → { from, data: { sale: {연도: 자료}, rent }, memo: Map }
+    // 2026.12.25: 지역 전체가 아니라 판에 있는 단지의 거래만 읽음 (Data.loadKeys — 한 번 읽은 단지는 이 기기에 적어 둬서 다음부터 바로)
+    const byCode = new Map(), busy = new Map();       // code → { from, keys: 받은 단지들, data: { sale: {연도: 자료}, rent }, memo: Map }
     let toasted = false;
     const ymOfD = (d) => Math.floor(d / 100);
     /** 지금 설정에 필요한 가장 이른 해 */
@@ -313,28 +317,44 @@ const OnePanCore = (() => {
       return back ? Math.floor(ymAdd(base, -back) / 100) : 0;
     }
     const on = () => needFrom() > 0;
-    const fresh = (c, from) => byCode.has(c) && byCode.get(c).from <= from;
-    /** 아직 안 불러온 지역을 4곳씩 동시에 받고, 다 받으면 cb() 한 번 (오래 걸리면 1초에 한 번까지만 중간 그리기) */
-    async function load(codes, cb, minFrom) {
-      const nf = needFrom(), from = minFrom ? (nf ? Math.min(nf, minFrom) : minFrom) : nf; if (!from || typeof Data === 'undefined' || !Data.loadYears) return;   // minFrom: 🏁 순위 칸처럼 더 오래 필요한 때
-      const y = new Date().getFullYear();
-      const todo = [...new Set(codes)].filter(c => c && !busy.has(c) && !fresh(c, from));
-      if (!todo.length) return;
-      if (!toasted && typeof U !== 'undefined' && U.toast) { toasted = true; U.toast(`실거래 자료를 불러오는 중… (${todo.length}개 지역)`); }
-      let last = Date.now(), i = 0;
-      const one = async (code) => {
-        if (busy.has(code) || fresh(code, from)) return;                    // 그사이 다른 호출이 불러옴
-        const job = Data.loadYears(code, from, y)
-          .then(data => { byCode.set(code, { from, data, memo: new Map() }); })
-          .catch(e => { console.warn('[onepan] 실거래', code, e); byCode.set(code, { from, data: { sale: {}, rent: {} }, memo: new Map() }); });
-        busy.set(code, job); await job; busy.delete(code);
-        if (cb && Date.now() - last > 1000) { last = Date.now(); cb(); }      // 오래 걸리면 중간에 한 번씩만
-      };
-      const worker = async () => { while (i < todo.length) await one(todo[i++]); };
-      await Promise.all([worker(), worker(), worker(), worker()]);
-      if (cb) cb();                                                          // 다 받은 뒤 한 번
+    /** 지역마다 지금 판에 있는 단지들 */
+    function keysNow() {
+      const m = new Map();
+      for (const it of (S.opts.trk && typeof Tracking !== 'undefined' ? Tracking.all() : Object.values(S.items))) {
+        if (!it || !it.code || !it.key) continue; let a = m.get(it.code); if (!a) m.set(it.code, a = new Set()); a.add(it.key);
+      }
+      return m;
     }
-    const ready = (code) => byCode.has(code);
+    const fresh = (c, from, ks) => { const b = byCode.get(c); if (!b || b.from > from) return false; if (ks) for (const k of ks) if (!b.keys.has(k)) return false; return true; };
+    /** 아직 안 불러온 지역을 6곳씩 동시에 받고, 다 받으면 cb() 한 번 (오래 걸리면 가끔 중간에도). 다른 곳에서 받는 중인 지역은 그것이 끝날 때까지 기다림 */
+    async function load(codes, cb, minFrom) {
+      const nf = needFrom(), from = minFrom ? (nf ? Math.min(nf, minFrom) : minFrom) : nf; if (!from || typeof Data === 'undefined' || !Data.loadKeys) return;   // minFrom: 🏁 순위 칸처럼 더 오래 필요한 때
+      const y = new Date().getFullYear(), K = keysNow(), NO = new Set();
+      const want = [...new Set(codes)].filter(c => c && !fresh(c, from, K.get(c))); if (!want.length) return;
+      let last = Date.now(), gap = 1500, i = 0, got = 0;
+      const tt = !toasted && typeof U !== 'undefined' && U.toast ? setTimeout(() => { toasted = true; U.toast(`실거래 자료를 불러오는 중… (${want.length}개 지역)`); }, 900) : 0;
+      const one = async (code) => {
+        for (let n = 0; busy.has(code) && n < 4; n++) await busy.get(code);
+        if (fresh(code, from, K.get(code))) return;                          // 그사이 다른 호출이 불러옴
+        const old = byCode.get(code), ks = new Set([...(K.get(code) || NO), ...(old ? old.keys : NO)]), f0 = old ? Math.min(old.from, from) : from;
+        const job = Data.loadKeys(code, [...ks], f0, y)
+          .then(data => { byCode.set(code, { from: f0, keys: ks, data: ks.size > 300 ? only(data, ks) : data, memo: new Map() }); })
+          .catch(e => { console.warn('[onepan] 실거래', code, e); byCode.set(code, { from: f0, keys: ks, data: { sale: {}, rent: {} }, memo: new Map() }); });
+        busy.set(code, job); await job; busy.delete(code); got++;
+        if (cb && Date.now() - last > gap) { last = Date.now(); gap *= 2; cb(); }      // 오래 걸리면 중간에 가끔만
+      };
+      const worker = async () => { while (i < want.length) await one(want[i++]); };
+      await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+      clearTimeout(tt);
+      if (cb && got) cb();                                                   // 다 받은 뒤 한 번
+    }
+    /** 지역 전체를 읽은 경우(단지가 300곳 넘을 때): 판에 있는 단지만 남김 → 나머지는 메모리에서 내려놓을 수 있게 */
+    function only(data, ks) {
+      const out = { sale: {}, rent: {} };
+      for (const k of ['sale', 'rent']) for (const y in data[k]) { const d = data[k][y] || {}, o = out[k][y] = {}; for (const x of ks) if (d[x]) o[x] = d[x]; }
+      return out;
+    }
+    const ready = (code, key) => { const b = byCode.get(code); return !!b && (!key || b.keys.has(key)); };
     /** 한 단지·평형의 거래 (최근부터). 직거래 빼고, 전용㎡(내림)가 같은 것 */
     function scan(box, kind, key, g) {
       const out = [], ym = box.data[kind] || {};
@@ -366,11 +386,14 @@ const OnePanCore = (() => {
     }
     /** 가장 최근 매매 실거래 (실거래 대비 호가 % 용) */
     function of(it, g) { const a = listOf(it, g, 'sale'); return a && a[0] ? (Basis.noLow() && a.slice(0, 40).find(t => !Basis.isLow(t))) || a[0] : null; }
-    /** 2026.12 🏁 순위: 지역의 단지별 달별 매매 건수 (모든 평형 · 직거래 빼고) → Map(단지키 → { YYYYMM: 건수 }) */
+    /** 2026.12 🏁 순위: 판에 있는 단지의 달별 매매 건수 (모든 평형 · 직거래 빼고) → Map(단지키 → { YYYYMM: 건수 }) */
     function monthly(code) {
       const box = byCode.get(code); if (!box) return null;
-      if (box.memo.has('#mon')) return box.memo.get('#mon');
-      const out = new Map(), sale = box.data.sale || {};
+      if (!box.memo.has('#mon')) box.memo.set('#mon', months(box.data.sale));
+      return box.memo.get('#mon');
+    }
+    function months(sale) {
+      const out = new Map(); sale = sale || {};
       for (const y in sale) {
         const yd = sale[y] || {};
         for (const key in yd) {
@@ -382,10 +405,26 @@ const OnePanCore = (() => {
           }
         }
       }
-      box.memo.set('#mon', out); return out;
+      return out;
+    }
+    /** 🏁 순위의 '지역' 단위: 그 시군구의 모든 단지 달별 건수 (건수만 남기고 거래 자료는 바로 내려놓음) */
+    const regM = new Map(), regReady = (code, from) => regM.has(code) && regM.get(code).from <= from, regionMonthly = (code) => (regM.has(code) ? regM.get(code).mon : null);
+    async function loadRegions(codes, from) {
+      const y1 = new Date().getFullYear(), todo = [...new Set(codes)].filter(c => c && !regReady(c, from)); let i = 0;
+      const one = async (code) => {
+        const sale = {};
+        try {
+          const ix = await Data.index(code), ys = ((ix && ix.y && ix.y.sale) || []).filter(y => y >= from && y <= y1);
+          await Promise.all(ys.map(async y => { sale[y] = (await Data.peek(`sale/${code}/${y}.json`)) || {}; }));
+        } catch (e) { console.warn('[onepan] 지역 거래', code, e); }
+        regM.set(code, { from, mon: months(sale) });
+        await new Promise(r => setTimeout(r, 0));                            // 지역마다 한 박자 쉬어 화면이 멈추지 않게
+      };
+      const worker = async () => { while (i < todo.length) await one(todo[i++]); };
+      await Promise.all([worker(), worker(), worker(), worker()]);
     }
     const loadedFrom = (code) => (byCode.has(code) ? byCode.get(code).from : 0);
-    return { load, ready, latest, of, on, list: (it, g) => listOf(it, g, 'sale'), monthly, loadedFrom };
+    return { load, ready, latest, of, on, list: (it, g) => listOf(it, g, 'sale'), monthly, loadedFrom, loadRegions, regReady, regionMonthly };
   })();
   /** 실거래 날짜 25.10 */
   const dShort = (d) => `${String(d).slice(2, 4)}.${String(d).slice(4, 6)}`;
@@ -611,7 +650,7 @@ const OnePanCore = (() => {
     return e ? { e, map: new Map(e.rows.map(r => [`${r[0]}#${r[1]}`, r])) } : null;
   }
 
-  return { Real, srcOf, dShort, dFull, saveFill, FILL_PER, RFB_PER, DEF_FILL, FKEY, S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
+  return { KO, Real, srcOf, dShort, dFull, saveFill, FILL_PER, RFB_PER, DEF_FILL, FKEY, S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
     SIDO, SIDO_ORDER, sidoCode, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr, readRegion };
 })();
 

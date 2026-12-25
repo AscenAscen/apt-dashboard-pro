@@ -64,12 +64,9 @@ const Vault = (() => {
   const b64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
   const unb64 = (text) => Uint8Array.from(atob(text), c => c.charCodeAt(0));
   async function toCode(obj) {
-    const raw = new TextEncoder().encode(JSON.stringify(obj));
-    if (window.CompressionStream) {
-      const buf = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
-      return 'APT2:' + b64(new Uint8Array(buf));          // 압축해서 짧게
-    }
-    return 'APT1:' + b64(raw);
+    const text = JSON.stringify(obj);
+    if (window.CompressionStream) return 'APT2:' + b64(new Uint8Array((await Bg.gzip(text)).buf));          // 압축해서 짧게 (화면과 따로)
+    return 'APT1:' + b64(new TextEncoder().encode(text));
   }
   async function fromCode(text) {
     const t = text.replace(/\s+/g, '');
@@ -88,6 +85,13 @@ const Vault = (() => {
     Store.keys().filter(k => !FULL_SKIP.has(k)).forEach(k => { const v = Store.get(k, undefined); if (v !== undefined) store[k] = v; });
     let saves = null; try { saves = await Saves.exportAll(); } catch (e) { console.error(e); }
     return { type: 'apt-full', v: 1, savedAt: new Date().toISOString(), count: Object.keys(store).length, store, saves };
+  }
+  /** 전체 백업 파일 (packFull 과 같은 모양) — 저장된 글자를 풀지 않고 이어 붙이고, 화면과 따로 만듦 (2026.12.25) → { n, saves, blob } */
+  async function packBlob() {
+    if (typeof Safety === 'undefined' || !Safety._pack) { const o = await packFull(); return { n: o.count, saves: o.saves, blob: new Blob([JSON.stringify(o)], { type: 'application/json' }) }; }
+    let saves = null; try { saves = await Saves.exportAll(); } catch (e) { console.error(e); }
+    const n = Object.keys(Safety._texts()).length;
+    return { n, saves, blob: (await Safety._pack('blob', `{"type":"apt-full","v":1,"savedAt":"${new Date().toISOString()}","count":${n},"store":`, `,"saves":${JSON.stringify(saves)}}`)).blob };
   }
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
   /** 합치기: 같은 id 의 항목은 가져온 값, 목록은 합집합, 칸이 있는 표는 칸 단위로 */
@@ -111,11 +115,11 @@ const Vault = (() => {
     return Object.keys(obj.store).length;
   }
   async function fullBackup() {
-    const o = await packFull();
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(o)], { type: 'application/json' }));
+    const o = await packBlob();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(o.blob);
     a.download = `실거래대시보드_전체백업_${U.stamp()}.json`; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000); touch();
-    U.toast(`전체 백업을 저장했습니다. (저장 항목 ${o.count}개${o.saves?.items?.length ? ` · 저장함 ${o.saves.items.length}개` : ''})`);
+    U.toast(`전체 백업을 저장했습니다. (저장 항목 ${o.n}개${o.saves?.items?.length ? ` · 저장함 ${o.saves.items.length}개` : ''})`);
   }
   async function fullRestore(e) {
     const file = e.target.files[0]; e.target.value = ''; if (!file) return;
@@ -238,5 +242,5 @@ const Vault = (() => {
     showInfo();
   }
 
-  return { init, sure, remindText, copyCode, touch, packFull, applyFull, isLocked: () => locked };
+  return { init, sure, remindText, copyCode, touch, packFull, packBlob, applyFull, isLocked: () => locked };
 })();

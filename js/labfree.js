@@ -8,11 +8,12 @@
      ④ 단지명만 적어도 자리가 없거나, 멀리서 봐서 라벨이 단지에서 너무 떨어지면 동별로 묶음 ("성사동 12개" → 누르면 확대)
      ⑤ 직접 끌어 옮긴 라벨은 그 자리를 지키고 다른 라벨이 피함
      ⑥ 확대·축소하는 순간과 새로 생긴 라벨은 자리를 정한 뒤에 보여 줌 (잠깐 겹쳐 보이지 않게)
+     ⑦ 자리 계산은 화면과 따로(Worker) 돌림 — 계산하는 동안에도 지도가 멈추지 않음 (2026.12.25 · ask). Worker 를 못 쓰는 브라우저는 예전처럼 화면에서 계산
    층: 단지 경계 · 동 번호 < 점과 선(LINE_Z) < 단지 라벨(LAB_Z)
    라벨 요소에는 data-md="0|1|2" (작게면 data-sm="1") 만 붙임 → 모양은 아래 CSS 와 각 라벨 파일이 정함
    ───────────────────────────────────────────────────────── */
 const LabFree = (() => {
-  const LAB_Z = 20, LINE_Z = 6, GAP = 3, SMALL = .8;
+  const LAB_Z = 20, LINE_Z = 6, SMALL = .8;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   /** 점에서 라벨 상자의 가장 가까운 곳까지 (12px 안이면 선 없음) */
   function seg(p, r) { const x = Math.max(r.x0, Math.min(p.x, r.x1)), y = Math.max(r.y0, Math.min(p.y, r.y1)); return Math.hypot(x - p.x, y - p.y) < 12 ? null : { x1: p.x, y1: p.y, x2: x, y2: y }; }
@@ -37,11 +38,13 @@ const LabFree = (() => {
     map._zz = { W, H, z }; return z;
   }
 
+  /* 아래 Engine 은 밖의 것을 아무것도 쓰지 않음 (글자 그대로 Worker 로 보내서 화면과 따로 돌림 — ask). 이 안에서 바깥 변수·함수를 쓰면 안 됨 */
+  function Engine() {
   /* ═════════ 자리 계산 (2026.12.24 새로 만듦) ═════════
      라벨마다 "둘 수 있는 자리 지도"(8px 눈금)를 만들어 가장 좋은 빈자리를 고르고, 얽힌 라벨은 이웃과 함께 들어냈다가 다시 놓음.
      절대 안 됨: 라벨끼리 겹침(여백 3px) · 버튼 자리 · 화면 밖
      되도록 안 함(값이 큰 순): 선이 다른 라벨을 지나감 · 선끼리 엇갈림 · 다른 단지 점을 덮음 · 라벨을 짧게 줄임 · 긴 선 */
-  const V_LINE = 600, V_CROSS = 200, V_DOT = 160, V_NEAR = 20, CELL = 72, LATS = {};
+  const GAP = 3, V_LINE = 600, V_CROSS = 200, V_DOT = 160, V_NEAR = 20, CELL = 72, LATS = {};
   /** 찾아볼 자리(가까운 순) — 한 번만 만들어 둠 */
   function lattice(R, S) {
     const key = R + '|' + S; if (LATS[key]) return LATS[key];
@@ -116,8 +119,8 @@ const LabFree = (() => {
     };
     const vNow = (i) => items[i].f[kd[i]][2] + own(i, x[i], y[i], ln[i]) + vBox(i, x[i], y[i]) + (ln[i] ? vMine(i, ln[i], px[i], py[i], ex[i], ey[i], 1e9) : 0);
     /** 지금 크기로 놓을 가장 좋은 자리 (lim 보다 나은 자리가 없으면 Infinity) → BX, BY */
-    let BX = 0, BY = 0, BK = 0; const NO = 1e8;
-    const seek = (i, lim, LT) => {
+    let BX = 0, BY = 0, BK = 0, SEAL = false; const NO = 1e8;      // SEAL = 더 넓게 찾아도 이보다 나은 자리가 없음
+    const scan = (i, lim, LT) => {
       const { m, N, S, cm } = LT, wi = w[i], hi = h[i], ox = hx[i] - m * S, oy = hy[i] - m * S; cm.fill(0);
       const area = (X0, Y0, X1, Y1, v) => {                             // 라벨 왼쪽 위가 이 안이면 v 를 더함 (NO = 못 둠)
         let c0 = Math.floor((X0 - ox) / S) + 1, c1 = Math.ceil((X1 - ox) / S) - 1, r0 = Math.floor((Y0 - oy) / S) + 1, r1 = Math.ceil((Y1 - oy) / S) - 1;
@@ -141,16 +144,22 @@ const LabFree = (() => {
       for (const z of zones) area(z.x0 - wi - GAP, z.y0 - hi - GAP, z.x1 + GAP, z.y1 + GAP, NO);
       const c0 = Math.max(0, Math.ceil((2 - ox) / S)), c1 = Math.min(N - 1, Math.floor((W - 2 - wi - ox) / S)), r0 = Math.max(0, Math.ceil((2 - oy) / S)), r1 = Math.min(N - 1, Math.floor((H - 2 - hi - oy) / S));      // 화면 밖
       for (let r = 0; r < N; r++) { const b = r * N; if (r < r0 || r > r1 || c0 > c1) { cm.fill(NO, b, b + N); continue; } if (c0 > 0) cm.fill(NO, b, b + c0); if (c1 < N - 1) cm.fill(NO, b + c1 + 1, b + N); }
-      let b = lim, ok = false; const diag = Math.hypot(wi / 2, hi + up) + 2, { n: LN, idx, dx: DX, dy: DY, d: DD } = LT;
+      let b = lim, ok = false; SEAL = false; const diag = Math.hypot(wi / 2, hi + up) + 2, { n: LN, idx, dx: DX, dy: DY, d: DD } = LT;
       for (let k = 0; k < LN; k++) {
-        const r = DD[k]; if (near && r > near) break; if (r > diag && !mid[i]) { const l = r - diag; if (l > 12 && vLine(l) >= b) break; }      // 더 멀리 가도 나아질 수 없으면 그만
+        const r = DD[k]; if (near && r > near) { SEAL = true; break; }
+        if (mid[i]) { if (r * .5 >= b) { SEAL = true; break; } } else if (r > diag) { const l = r - diag; if (l > 12 && vLine(l) >= b) { SEAL = true; break; } }      // 더 멀리 가도 나아질 수 없으면 그만
         const v = cm[idx[k]]; if (v >= b) continue;
         const X = hx[i] + DX[k], Y = hy[i] + DY[k], L = lead(i, X, Y), u = own(i, X, Y, L) + v; if (u >= b) continue;
-        const c = L ? u + vMine(i, L, px[i], py[i], EX, EY, b - u) : u; if (c < b) { b = c; BX = X; BY = Y; ok = true; if (c < .5) break; }
+        const c = L ? u + vMine(i, L, px[i], py[i], EX, EY, b - u) : u; if (c < b) { b = c; BX = X; BY = Y; ok = true; if (c < .5) { SEAL = true; break; } }
       }
       return ok ? b : Infinity;
     };
-    const L1 = lattice(440, 8);
+    /* 가까운 곳(반경 136 → 248px)부터 찾아보고, 더 멀리 가도 나아질 수 없으면 거기서 끝 (2026.12.25 · 고르는 자리는 440px 를 다 볼 때와 같음) */
+    const L1 = lattice(440, 8), RS = [136, 248], hitN = [0, 0];
+    const seek = (i, lim, LT) => {
+      if (LT === L1) { const d = Math.hypot(w[i] / 2, h[i] + up); for (let q = 0; q < 2; q++) if (d + 24 < RS[q] && hitN[q] > -24) { const c = scan(i, lim, lattice(RS[q], 8)); if (SEAL) { if (hitN[q] < 200) hitN[q] += 2; return c; } hitN[q]--; } }      // 너무 붐벼서 자주 헛걸음이면 가까운 곳만 보는 단계는 건너뜀
+      return scan(i, lim, LT);
+    };
     const far1 = (i, lim) => { const c = seek(i, lim, L1); return c === Infinity && lim >= 1e8 && !near ? seek(i, lim, lattice(1280, 16)) : c; };
     /** 모양까지 바꿔 가며 가장 좋은 자리 → BX, BY, BK */
     const best = (i, lim) => {
@@ -231,38 +240,104 @@ const LabFree = (() => {
     for (let i = 0; i < n; i++) { const o = own(i, x[i], y[i], ln[i]), b = vBox(i, x[i], y[i]), l = ln[i] ? vMine(i, ln[i], px[i], py[i], ex[i], ey[i], 1e9) : 0; cost += items[i].f[kd[i]][2] + o + (b + l) / 2; if (b >= V_DOT || l >= V_LINE) bad++; if (ln[i] > 120) far++; }
     return { at: items.map((it, i) => ({ x0: x[i], y0: y[i], x1: x[i] + w[i], y1: y[i] + h[i], k: kd[i] })), cost, bad, far: n ? far / n : 0, ms: performance.now() - T0 };
   }
+  /** a.sqs = [[배율, 다듬는 시간], …] 를 주면: 가장 짧게 줄여도 다 못 놓을 때 라벨 전체를 조금씩 더 작게 해서 다시 놓아 봄 (.6배보다 작아지면 버튼 자리는 무시) → 결과에 sq */
+  function fit(a) {
+    if (!a.sqs) return arrange(a);
+    const { W, H, items } = a; let need = 0, room = W * H; for (const z of a.zones || []) room -= Math.max(0, Math.min(W, z.x1) - Math.max(0, z.x0)) * Math.max(0, Math.min(H, z.y1) - Math.max(0, z.y0));
+    for (const it of items) { const f = it.f[it.f.length - 1]; need += (f[0] + GAP) * (f[1] + GAP); }
+    for (const [q, ms] of a.sqs) {
+      if (q > .45 && need * q * q > room * .72) continue;                      // 넓이만 봐도 안 들어갈 크기는 건너뜀
+      const b = q === 1 ? a : { ...a, items: items.map(it => ({ x: it.x, y: it.y, f: it.f.map(f => [f[0] * q, f[1] * q, f[2]]), fix: it.fix })) };
+      const r = arrange({ ...b, ms }) || (q < .6 ? arrange({ ...b, ms, zones: [] }) : null);
+      if (r) { r.sq = q; return r; }
+    }
+    return null;
+  }
+  return fit;
+  }
+  const arrange = Engine();
+
+  /* ═════════ 화면과 따로 계산 (2026.12.25) ═════════
+     라벨이 수백 개면 자리 계산에 0.1~1초가 걸려, 그동안 지도가 멈췄음 → Engine 을 Worker(다른 일꾼)에 보내 계산하고 결과만 받음 */
+  let wk = null, wkOff = false, seq = 0, busy = null; const line_ = [];        // line_ = 차례를 기다리는 부탁
+  function worker() {
+    if (wk || wkOff) return wk;
+    try {
+      const src = `const f=(${Engine.toString()})();onmessage=(e)=>{let r=null;try{r=f(e.data.a)}catch(x){r={err:String(x&&x.stack||x)}}postMessage({id:e.data.id,r})}`;
+      wk = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      wk.onmessage = (e) => { const j = busy; busy = null; if (j && j.id === e.data.id) { let r = e.data.r; if (r && r.err) { console.warn('[라벨 자리]', r.err); r = null; } j.done(r); } next(); };
+      wk.onerror = (e) => { console.warn('[라벨 자리] 따로 계산하지 못해 화면에서 계산합니다', e && e.message); wkOff = true; wk = null; const j = busy; busy = null; if (j) line_.unshift(j); next(); };
+    } catch (e) { wkOff = true; wk = null; }
+    return wk;
+  }
+  function next() {
+    if (busy || !line_.length) return; const j = line_.shift(), w = worker(); busy = j; j.t0 = performance.now();
+    if (w) w.postMessage({ id: j.id, a: j.a });
+    else setTimeout(() => { busy = null; let r = null; try { r = arrange(j.a); } catch (e) { console.warn('[라벨 자리]', e); } j.done(r); next(); }, 0);
+  }
+  /** 자리 계산을 부탁함 → 결과(arrange 와 같음 · 자리가 없으면 null)를 주는 약속. 같은 key 로 새로 부탁하면 앞의 것은 undefined (늦은 결과는 안 씀) */
+  function ask(key, a) {
+    for (let i = line_.length - 1; i >= 0; i--) if (line_[i].key === key) line_.splice(i, 1)[0].done(undefined);
+    if (busy && busy.key === key) {
+      const d = busy.done; busy.done = () => {}; d(undefined);
+      if (wk && performance.now() - busy.t0 > 40) { wk.terminate(); wk = null; busy = null; }      // 이제 안 쓸 계산이 오래 돌고 있으면 그만두고 바로 새것 (지도를 연달아 확대·축소할 때 밀리지 않게)
+    }
+    return new Promise((res) => { line_.push({ id: ++seq, key, a, done: res }); next(); });
+  }
 
   /* ═════════ 지도에 붙이기 ═════════ */
-  const all = new Set();                                              // 글꼴이 늦게 오면 모두 다시 놓음
+  const all = new Set(); let VER = 0;                                 // 글꼴이 늦게 오면 모두 다시 재고 다시 놓음 (VER = 글꼴 판)
   /** 지도 하나에 하나씩. opt = { map: () => 지도, box: () => 지도 칸, zones: () => [피할 요소], groupLv: 이 단계부터 멀리 떨어진 라벨은 묶음, z?: () => 라벨 층, redo?: () => 다시 놓기 } */
   function create(opt) {
-    const lines = new Map(), prev = new Map(); let groups = [], lastLv = 0, sig = '', last = null, moreT = null, waitT = null, hooked = null, now = null;
+    const lines = new Map(), prev = new Map(), key = {}; let groups = [], lastLv = 0, sig = '', last = null, moreT = null, waitT = null, hooked = null, now = null, tok = 0, wait_ = false;
     const LL = (p) => new kakao.maps.LatLng(p.lat, p.lng);
     const dropLines = (keep) => { for (const [id, o] of lines) if (!keep || !keep.has(id)) { o.ov.setMap(null); lines.delete(id); } };
     const dropGroups = () => { groups.forEach(o => o.setMap(null)); groups = []; sig = ''; };
-    const wait = (on) => { const b = opt.box(); clearTimeout(waitT); if (!b) return; b.classList.toggle('lf-wait', on); if (on) waitT = setTimeout(() => b.classList.remove('lf-wait'), 1500); };      // 자리를 정하는 동안 라벨 가림 (만약을 위해 1.5초 뒤엔 꼭 보임)
+    /** 자리를 정하는 동안 라벨 가림. 만약을 위해 1.5초 뒤엔 꼭 보임 (아직 계산 중이면 끝날 때까지, 길어도 6초) */
+    const wait = (on) => {
+      const b = opt.box(); clearTimeout(waitT); if (!b) return; b.classList.toggle('lf-wait', on); if (!on) return;
+      let n = 0; const end = () => { if (wait_ && n++ < 9) waitT = setTimeout(end, 500); else b.classList.remove('lf-wait'); }; waitT = setTimeout(end, 1500);
+    };
     const stop = () => { clearTimeout(moreT); moreT = null; };
     function hook(map) {
       if (hooked === map) return; hooked = map; const E = kakao.maps.event;
       E.addListener(map, 'zoom_start', () => { stop(); if (now) wait(true); });
       E.addListener(map, 'dragstart', stop);
     }
-    function clear() { stop(); wait(false); dropLines(); dropGroups(); prev.clear(); now = null; }
+    function clear() { tok++; wait_ = false; stop(); wait(false); dropLines(); dropGroups(); prev.clear(); now = null; }
     const rectOf = (e, B) => { const r = e.getBoundingClientRect(); return { x0: r.left - B.left, y0: r.top - B.top, x1: r.right - B.left, y1: r.bottom - B.top }; };
-    /** items = [{ id, el, ov, lat, lng, pri, modes:[0,1,2], color, dong, sgg, sido, moved?, scale? }], allCx = 묶을 때 셀 단지 전부 (없으면 items) */
+    /** 라벨 크기(모양마다). 내용이 그대로면(el._lfH — 라벨을 그리는 쪽이 적어 둠) 전에 잰 값을 다시 씀 */
+    function measure(list, box) {
+      const ver = `${VER}|${box.closest('[style]') ? box.closest('[style]').getAttribute('style') : ''}`, need = [];
+      for (const it of list) {
+        const k = it.el._lfH == null ? null : `${ver}|${it.scale || 1}|${it.modes.join()}|${it.el.className.replace(/\blf-[\w-]+|\bhv\b/g, '').replace(/\s+/g, ' ').trim()}`, c = it.el._lfS;
+        if (k && c && c.k === k) it.sz = c.sz; else { it.sz = {}; it._k = k; need.push(it); }
+      }
+      if (!need.length) return;
+      for (const m of [0, 1, 2]) {
+        const a = need.filter(it => it.modes.includes(m)); if (!a.length) continue;
+        a.forEach(it => { it.el.dataset.md = m; delete it.el.dataset.sm; });
+        a.forEach(it => { const s = it.scale || 1; it.sz[m] = [it.el.offsetWidth * s, it.el.offsetHeight * s]; });
+      }
+      need.forEach(it => { if (it._k) it.el._lfS = { k: it._k, sz: it.sz }; });
+    }
+    /** items = [{ id, el, ov, lat, lng, pri, modes:[0,1,2], color, dong, sgg, sido, moved?, scale? }], allCx = 묶을 때 셀 단지 전부 (없으면 items)
+        자리는 조금 뒤에 정해짐 (그동안 있던 라벨은 그대로, 새 라벨은 가려 둠) */
     function run(items, allCx) {
-      const T0 = performance.now(), map = opt.map(), box = opt.box(); if (!map || !box) return null;
+      const T0 = performance.now(), map = opt.map(), box = opt.box(), my = ++tok; if (!map || !box) return null;
       const B = box.getBoundingClientRect(), W = B.width, H = B.height, lv = map.getLevel(), pr = map.getProjection(); if (!W || !H) return null;
       hook(map); stop();
       if (lv !== lastLv) { prev.clear(); lastLv = lv; }
       const zones = []; opt.zones().forEach(e => { if (!e || e.hidden) return; const r = rectOf(e, B); if (r.x1 > r.x0 && r.y1 > r.y0) zones.push(r); });
       if (W > 700) zones.push(...zoomZones(map, W, H));                                              // 카카오 확대·축소 버튼
       const seen = [];
-      for (const it of items) { it.p = pr.containerPointFromCoords(LL(it)); const on = it.p.x >= 0 && it.p.y >= 0 && it.p.x <= W && it.p.y <= H; it.el.classList.toggle('lf-out', !on); it.el.classList.remove('lf-grp', 'lf-new'); if (on) seen.push(it); }      // 단지가 화면 밖 → 라벨도 화면 밖
+      for (const it of items) { it.p = pr.containerPointFromCoords(LL(it)); it.out = !(it.p.x >= 0 && it.p.y >= 0 && it.p.x <= W && it.p.y <= H); if (!it.out) seen.push(it); }      // 단지가 화면 밖 → 라벨도 화면 밖
+      const had = new Set(now && now.seen ? now.seen.map(x => x.el) : []);
+      for (const it of items) { const c = it.el.classList; c.toggle('lf-new', !it.out && !had.has(it.el)); c.toggle('lf-out', it.out); }      // 아직 자리가 없는 라벨은 정해질 때까지 가림
       seen.sort((a, b) => b.pri - a.pri);
-      let res = null; const N = seen.length;
+      const N = seen.length, info = { grouped: false, n: N, ms: 0, md: [0, 0, 0, 0], bad: 0, wait: true };
       if (N && N <= 400 && !allCx) {
-        for (const m of [0, 1, 2]) { seen.forEach(it => { if (it.modes.includes(m)) { it.el.dataset.md = m; delete it.el.dataset.sm; } }); seen.forEach(it => { if (it.modes.includes(m)) { const s = it.scale || 1; (it.sz = it.sz || {})[m] = [it.el.offsetWidth * s, it.el.offsetHeight * s]; } }); }
+        measure(seen, box);
         const its = seen.map((it, i) => {
           const k = 1.5 - i / N, one = it.pri >= 1e8 || it.moved; it.md = []; const f = [], add = (m, w, h, p) => { it.md.push(m); f.push([w, h, p]); };      // 줄인 값: 중요한 단지일수록 크게 (= 덜 줄임)
           it.modes.forEach(m => { const s = it.sz[m]; if (f.length && one) return; const q = f[f.length - 1]; if (q && q[0] === s[0] && q[1] === s[1]) return; add(m, s[0], s[1], f.length ? (m === 1 ? 60 : 150) * k : 0); });
@@ -272,30 +347,43 @@ const LabFree = (() => {
           else if (q) o.at = back(it, o, q);
           return o;
         });
-        const r = arrange({ W, H, zones, items: its, ms: N > 90 ? 100 : 70 });
-        if (r && !(lv >= opt.groupLv && (r.far > .3 || r.bad > N * .5))) { res = r; now = { seen, its, W, H, zones, lv, c: map.getCenter(), n: 0, cost: r.cost }; }
+        wait_ = true;
+        ask(key, { W, H, zones, items: its, ms: N > 90 ? 100 : 70 }).then((r) => {
+          if (r === undefined || my !== tok) return; wait_ = false;
+          if (!opt.map() || !box.isConnected || map.getLevel() !== lv) return;                       // 그사이 확대·축소함 → 곧 다시 계산
+          if (r && !(lv >= opt.groupLv && (r.far > .3 || r.bad > N * .5))) {
+            now = { seen, its, W, H, zones, lv, n: 0, cost: r.cost }; dropGroups(); show(r); wait(false);
+            Object.assign(info, { wait: false, ms: Math.round(performance.now() - T0), md: [0, 1, 2, 3].map(m => seen.filter((it, i) => it.md[r.at[i].k] === m).length), bad: r.bad });
+            if (r.bad) moreT = setTimeout(more, 260);
+          } else bunch(seen, null);
+        });
+        return info;
       }
-      if (N && !res) { group(allCx || seen, W, H, zones, map, pr, lv); seen.forEach(it => it.el.classList.add('lf-grp')); dropLines(); now = { g: 1 }; wait(false); return { grouped: true, n: N }; }
-      if (!res) now = { g: 1 };
-      dropGroups(); show(res, B); wait(false);
-      if (res && res.bad) moreT = setTimeout(more, 260);
-      return { grouped: false, n: N, ms: Math.round(performance.now() - T0), md: [0, 1, 2, 3].map(m => seen.filter((it, i) => res && it.md[res.at[i].k] === m).length), bad: res ? res.bad : 0 };
+      if (N) { bunch(seen, allCx); return info; }
+      now = { g: 1 }; dropGroups(); dropLines(); wait(false); info.wait = false; return info;
+      function bunch(list, all_) {
+        wait_ = true;
+        group(all_ || list, W, H, zones, map, pr, lv, () => my === tok && map.getLevel() === lv).then((ok) => {
+          if (!ok || my !== tok) return; wait_ = false;
+          list.forEach(it => { it.el.classList.add('lf-grp'); it.el.classList.remove('lf-new'); }); dropLines(); now = { g: 1 }; wait(false); Object.assign(info, { grouped: true, wait: false, ms: Math.round(performance.now() - T0) });
+        });
+      }
     }
     /** 전에 있던 자리 (제자리에서 옮긴 거리 → 지금 크기로) */
     const back = (it, o, q) => { const a = it.md.indexOf(q[2]); return a < 0 ? null : [it.p.x + q[0] - o.f[a][0] / 2, it.p.y + q[1] - 8 - o.f[a][1], a]; };
     /** 정한 자리를 화면에 */
-    function show(res, B, soft) {
-      const seen = now.seen || [], keep = new Set(), z = opt.z ? opt.z() : LAB_Z; if (!res) return dropLines();
-      seen.forEach((it, i) => { const m = it.md[res.at[i].k], e = it.el; e.dataset.md = Math.min(m, 2); if (m === 3) { e.dataset.md = it.modes[it.modes.length - 1]; e.dataset.sm = 1; } else delete e.dataset.sm; it.ov.setZIndex(z + (it.pri >= 1e8 ? 2 : 0)); });
-      // 자리를 재고(한꺼번에) → 옮김(한꺼번에)
-      const base = seen.map(it => { if (it.moved) return null; const r = it.el.getBoundingClientRect(), t = it.el._lfT || [0, 0]; return { x: r.left - B.left - t[0], y: r.bottom - B.top - t[1] }; });
+    function show(res, soft) {
+      const seen = now.seen || [], keep = new Set(), z = opt.z ? opt.z() : LAB_Z, B = opt.box().getBoundingClientRect(), pr = opt.map().getProjection();
+      seen.forEach((it, i) => { const m = it.md[res.at[i].k], e = it.el; e.dataset.md = Math.min(m, 2); if (m === 3) { e.dataset.md = it.modes[it.modes.length - 1]; e.dataset.sm = 1; } else delete e.dataset.sm; e.classList.remove('lf-grp', 'lf-new'); it.ov.setZIndex(z + (it.pri >= 1e8 ? 2 : 0)); });
+      // 자리를 재고(한꺼번에) → 옮김(한꺼번에). 계산하는 동안 지도를 끌었으면 그만큼(p - it.p) 더함
+      const base = seen.map(it => { if (it.moved) return null; const r = it.el.getBoundingClientRect(), t = it.el._lfT || [0, 0], p = pr.containerPointFromCoords(LL(it)); return { x: r.left - B.left - t[0] - (p.x - it.p.x), y: r.bottom - B.top - t[1] - (p.y - it.p.y) }; });
       seen.forEach((it, i) => {
         const g = res.at[i], s = seg(it.p, g);
         if (it.moved) it.el._lfT = null;
         else {
           prev.set(it.id, [(g.x0 + g.x1) / 2 - it.p.x, g.y1 + 8 - it.p.y, it.md[g.k]]);
           const t = [Math.round(g.x0 - base[i].x), Math.round(g.y1 - base[i].y)];
-          if (soft && it.el._lfT && Math.hypot(t[0] - it.el._lfT[0], t[1] - it.el._lfT[1]) > 2) { it.el.classList.remove('lf-in'); void it.el.offsetWidth; it.el.classList.add('lf-in'); }      // 다듬으며 옮긴 라벨은 스르륵 나타남 (미끄러지면 다른 라벨과 잠깐 겹쳐 보여서)
+          if (soft && it.el._lfT && Math.hypot(t[0] - it.el._lfT[0], t[1] - it.el._lfT[1]) > 2) fade(it.el);      // 다듬으며 옮긴 라벨은 스르륵 나타남 (미끄러지면 다른 라벨과 잠깐 겹쳐 보여서)
           it.el._lfT = t; it.el.style.translate = `${t[0]}px ${t[1]}px`; it.el._lkpx = t;
         }
         const off = !!it.moved || !!s || Math.abs(g.x0 + g.x1 - 2 * it.p.x) > 3 || Math.abs(g.y1 + 8 - it.p.y) > 3;      // 제자리(점 바로 위)면 꼬리표, 아니면 점 + 선
@@ -304,47 +392,53 @@ const LabFree = (() => {
       });
       dropLines(keep);
     }
+    /** 나타나는 효과를 처음부터 다시 — 똑같은 효과 두 개를 번갈아 켬 (화면 배치를 다시 재게 하지 않음) */
+    const fade = (e) => { const b = e.classList.contains('lf-in'); e.classList.toggle('lf-in', !b); e.classList.toggle('lf-in2', b); };
     /** 선이 라벨과 겹친 곳이 남았으면, 가만히 있는 동안 몇 번 더 다듬음 */
     function more() {
-      moreT = null; const q = now, map = opt.map(), box = opt.box(); if (!q || !q.its || !map || !box || q.n >= 5 || document.hidden) return;
-      const B = box.getBoundingClientRect(), c = map.getCenter(); if (B.width !== q.W || B.height !== q.H || map.getLevel() !== q.lv || c.getLat() !== q.c.getLat() || c.getLng() !== q.c.getLng() || q.seen.some(it => !it.el.isConnected || it.el.classList.contains('lk-drag'))) return;
+      moreT = null; const q = now, map = opt.map(), box = opt.box(), my = tok; if (!q || !q.its || !map || !box || q.n >= 5 || document.hidden || !box.offsetParent) return;
+      const B = box.getBoundingClientRect(); if (B.width !== q.W || B.height !== q.H || map.getLevel() !== q.lv || q.seen.some(it => !it.el.isConnected || it.el.classList.contains('lk-drag'))) return;
       q.n++; q.its.forEach((o, i) => { const it = q.seen[i], p = prev.get(it.id); if (p && !o.fix) o.at = back(it, o, p); });
-      const r = arrange({ W: q.W, H: q.H, zones: q.zones, items: q.its, ms: 80 }); if (!r) return;
-      if (r.cost < q.cost * .99) { q.cost = r.cost; show(r, B, true); if (last) last.bad = r.bad; }
-      if (r.bad) moreT = setTimeout(more, 320);
+      ask(key, { W: q.W, H: q.H, zones: q.zones, items: q.its, ms: 80 }).then((r) => {
+        if (!r || my !== tok || now !== q || map.getLevel() !== q.lv || q.seen.some(it => !it.el.isConnected || it.el.classList.contains('lk-drag'))) return;
+        if (r.cost < q.cost * .99) { q.cost = r.cost; show(r, true); if (last) last.bad = r.bad; }
+        if (r.bad) moreT = setTimeout(more, 320);
+      });
     }
     /** 단지 위치의 점 + 라벨까지 가는 선 (라벨보다 아래층) */
     function line(it, s) {
       const map = opt.map(); let o = lines.get(it.id);
-      if (!o) { const el = document.createElement('div'); el.className = 'lf-ln'; const ov = new kakao.maps.CustomOverlay({ position: LL(it), content: el, xAnchor: 0, yAnchor: 0, zIndex: LINE_Z }); ov.setMap(map); o = { ov, el }; lines.set(it.id, o); }
+      if (!o) { const el = document.createElement('div'); el.className = 'lf-ln'; const ov = KMap.label({ position: LL(it), content: el, xAnchor: 0, yAnchor: 0, zIndex: LINE_Z }); ov.setMap(map); o = { ov, el }; lines.set(it.id, o); }
       if (!it.el._lfHv) { it.el._lfHv = 1; const hv = (v) => () => { if (it.el._lfL) it.el._lfL.classList.toggle('hv', v); }; it.el.addEventListener('mouseenter', hv(true)); it.el.addEventListener('mouseleave', hv(false)); }      // 마우스를 올리면 그 단지의 선·점을 진하게
       const L = s ? Math.hypot(s.x2 - s.x1, s.y2 - s.y1) : 0;
       o.el.innerHTML = `${L ? `<i style="width:${L.toFixed(1)}px;transform:rotate(${Math.atan2(s.y2 - s.y1, s.x2 - s.x1).toFixed(4)}rad)"></i>` : ''}<b></b>`;
       o.el.style.setProperty('--lfc', it.color || '#334155'); o.el.style.display = ''; it.el._lfL = o.el;
     }
-    /** 동(→ 시군구 → 시도)별로 묶기 */
-    function group(list, W, H, zones, map, pr, lv) {
+    /** 동(→ 시군구 → 시도)별로 묶기. alive() 가 false 면(그사이 지도가 바뀜) 그만둠 → 그렸으면 true */
+    async function group(list, W, H, zones, map, pr, lv, alive) {
       let gs = null;
-      for (const key of ['dong', 'sgg', 'sido']) {
+      for (const key2 of ['dong', 'sgg', 'sido']) {
         const m = new Map();
         for (const x of list) {
           const p = x.p || pr.containerPointFromCoords(LL(x)); if (p.x < 0 || p.y < 0 || p.x > W || p.y > H) continue;
-          const k = `${x.sido}|${key === 'sido' ? '' : x.sgg}|${key === 'dong' ? x.dong : ''}`; let g = m.get(k);
-          if (!g) m.set(k, g = { nm: String(x[key] || '').split(' ').pop() || '이 근처', n: 0, la: 0, ln: 0 }); g.n++; g.la += +x.lat; g.ln += +x.lng;
+          const k = `${x.sido}|${key2 === 'sido' ? '' : x.sgg}|${key2 === 'dong' ? x.dong : ''}`; let g = m.get(k);
+          if (!g) m.set(k, g = { nm: String(x[key2] || '').split(' ').pop() || '이 근처', n: 0, la: 0, ln: 0 }); g.n++; g.la += +x.lat; g.ln += +x.lng;
         }
-        gs = [...m.values()].map(g => ({ ...g, by: key, lat: g.la / g.n, lng: g.ln / g.n })).sort((a, b) => b.n - a.n);
-        const r = gs.length <= 120 ? arrange({ W, H, zones, near: key === 'sido' ? 0 : 130, ms: 40, items: gs.map(g => { const p = pr.containerPointFromCoords(LL(g)); return { x: p.x, y: p.y, mid: 1, f: [[g.nm.length * 13 + String(g.n).length * 9 + 44, 32, 0]] }; }) }) : null;
+        gs = [...m.values()].map(g => ({ ...g, by: key2, lat: g.la / g.n, lng: g.ln / g.n })).sort((a, b) => b.n - a.n);
+        const r = gs.length <= 120 ? await ask(key, { W, H, zones, near: key2 === 'sido' ? 0 : 130, ms: 40, items: gs.map(g => { const p = pr.containerPointFromCoords(LL(g)); return { x: p.x, y: p.y, mid: 1, f: [[g.nm.length * 13 + String(g.n).length * 9 + 44, 32, 0]] }; }) }) : null;
+        if (r === undefined || !alive()) return false;
         gs.forEach((g, i) => { const a = r && r.at[i]; g.at = a ? { x: (a.x0 + a.x1) / 2, y: (a.y0 + a.y1) / 2 } : null; });
         if (r) break;
       }
-      const s2 = lv + JSON.stringify(gs.map(g => [g.nm, g.n, g.at && Math.round(g.at.x), g.at && Math.round(g.at.y), g.lat])); if (s2 === sig) return;
+      const s2 = lv + JSON.stringify(gs.map(g => [g.nm, g.n, g.at && Math.round(g.at.x), g.at && Math.round(g.at.y), g.lat])); if (s2 === sig) return true;
       dropGroups(); sig = s2;
       for (const g of gs) {
         const el = document.createElement('button'); el.type = 'button'; el.className = 'lf-g'; el.innerHTML = `${esc(g.nm)} <b>${g.n.toLocaleString()}개</b>`; el.title = '누르면 확대해서 단지 라벨을 보여 줘요';
         el.addEventListener('click', (e) => { e.stopPropagation(); map.setLevel(Math.max(3, g.by === 'dong' ? Math.min(lv, opt.groupLv) - 1 : g.by === 'sgg' ? Math.min(lv - 1, opt.groupLv) : lv - 2)); map.setCenter(LL(g)); });
         const at = g.at ? pr.coordsFromContainerPoint(new kakao.maps.Point(g.at.x, g.at.y)) : LL(g);
-        const ov = new kakao.maps.CustomOverlay({ position: at, content: el, xAnchor: .5, yAnchor: .5, clickable: true, zIndex: LAB_Z }); ov.setMap(map); groups.push(ov);
+        const ov = KMap.label({ position: at, content: el, xAnchor: .5, yAnchor: .5, clickable: true, zIndex: LAB_Z }); ov.setMap(map); groups.push(ov);
       }
+      return true;
     }
     const me = { run: (a, b) => (last = run(a, b)), clear, last: () => last, redo: () => { const b = opt.box(); if (opt.redo && now && b && b.offsetParent) opt.redo(); }, state: () => now };
     all.add(me); return me;
@@ -352,13 +446,13 @@ const LabFree = (() => {
   /** "예전처럼 점으로 줄이기"로 돌아갈 때 라벨에 남은 표시 지우기 */
   function reset(el) { if (el._lfT) { el.style.translate = ''; el._lkpx = null; } el._lfT = null; el.classList.remove('lf-off', 'lf-out', 'lf-grp', 'lf-new'); delete el.dataset.md; delete el.dataset.sm; }
   /* 글꼴이 늦게 도착하면 라벨 너비가 달라짐 → 다시 놓음 */
-  if (document.fonts && document.fonts.addEventListener) { let t = null; document.fonts.addEventListener('loadingdone', () => { clearTimeout(t); t = setTimeout(() => all.forEach(f => f.redo()), 80); }); }
+  if (document.fonts && document.fonts.addEventListener) { let t = null; document.fonts.addEventListener('loadingdone', () => { clearTimeout(t); t = setTimeout(() => { VER++; all.forEach(f => f.redo()); }, 80); }); }
 
   const s = document.createElement('style'); s.id = 'labFreeCss';
   s.textContent = `
 .lf-out,.lf-grp,.lf-new{visibility:hidden!important;pointer-events:none!important}
 .lf-wait .lk,.lf-wait .mkw,.lf-wait .lf-ln,.lf-wait .lf-g{opacity:0!important;pointer-events:none!important}
-@keyframes lfIn{from{opacity:0}to{opacity:1}}.lk.lf-in,.mkw.lf-in{animation:lfIn .22s ease-out}
+@keyframes lfIn{from{opacity:0}to{opacity:1}}@keyframes lfIn2{from{opacity:0}to{opacity:1}}.lk.lf-in,.mkw.lf-in{animation:lfIn .22s ease-out}.lk.lf-in2,.mkw.lf-in2{animation:lfIn2 .22s ease-out}
 .lk[data-sm],.mkw[data-sm]{scale:.8;transform-origin:50% 100%}
 .lf-ln{position:relative;width:0;height:0;pointer-events:none}
 .lf-ln b{position:absolute;left:-5px;top:-5px;width:10px;height:10px;box-sizing:border-box;border-radius:50%;background:var(--lfc);border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45)}
@@ -374,5 +468,5 @@ const LabFree = (() => {
 .lk-tag[data-md="2"] .lk-n{border-radius:9px;border-bottom:3px solid var(--lkc)}
 .mkw[data-md="1"] .mk>span,.mkw[data-md="1"] .mk-d,.mkw[data-md="2"] .mk>:not(b){display:none}`;
   document.head.appendChild(s);
-  return { create, zoomZones, reset, arrange, seg, LAB_Z, _last: () => { const a = [...all].pop(); return a && a.last(); }, _all: all };
+  return { create, zoomZones, reset, arrange, ask, seg, LAB_Z, idle: () => !busy && !line_.length, ver: () => VER, _last: () => { const a = [...all].pop(); return a && a.last(); }, _all: all };
 })();

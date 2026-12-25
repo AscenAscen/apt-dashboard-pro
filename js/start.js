@@ -29,7 +29,7 @@ const Start = (() => {
     { k: 'emd', name: '법정경계', icon: '📐', type: 'vw', data: 'LT_C_ADEMD_INFO', nm: ['emd_kor_nm'], maxLv: 6, color: '#0284c7', tip: '법정동 경계 (브이월드)' },
   ];
 
-  let st = {}, inited = false, map = null, regs = null, regList = [], names = null, namesP = Promise.resolve(null), geocoder = null, places = null;
+  let st = {}, inited = false, map = null, regs = null, regList = [], geocoder = null, places = null;
   const loaded = new Map();                            // 지역 코드 → { state, list, p }
   const cxs = new Map();                               // 단지 id(code|key) → cx
   const ovs = new Map();                               // 단지 id → { ov, el }
@@ -53,7 +53,7 @@ const Start = (() => {
     const rec = { state: 'loading', list: [] };
     rec.p = (async () => {
       const r = regs.get(code); if (!r) { rec.state = 'none'; return; }
-      const [idx, kp, , data] = await Promise.all([Data.index(code), Data.kapt(code), namesP, Data.loadYears(code, Math.floor(CONFIG.PEAK_FROM / 10000), NOW_Y), Nm.want([`${code}|`]).catch(() => {})]);
+      const [idx, kp, keys, data] = await Promise.all([Data.index(code), Data.kapt(code), Data.keysOf(code), Data.loadYears(code, Math.floor(CONFIG.PEAK_FROM / 10000), NOW_Y), Nm.want([`${code}|`]).catch(() => {})]);
       const by = new Map();
       const get = (key) => {
         if (!by.has(key)) {
@@ -65,7 +65,7 @@ const Start = (() => {
         }
         return by.get(key);
       };
-      for (const key of (names && names.r && names.r[code]) || []) get(key);
+      for (const key of keys) get(key);
       const G = (cx, g) => { if (!cx.gs.has(g)) cx.gs.set(g, { g, sale: [], rent: [], n: 0 }); return cx.gs.get(g); };
       Data.eachTrade(data.sale, null, (key, t) => {
         const cx = get(key), x = G(cx, t.g);
@@ -145,7 +145,7 @@ const Start = (() => {
       el.addEventListener('mouseleave', () => { if (!isTouch() && !tipPin) hideSoon(); });
       el.addEventListener('click', (e) => { e.stopPropagation(); showTip(cx, el, true); outline(cx); });
       LabelKit.bind(el, 'start', cx.id, () => map, p);
-      const ov = new kakao.maps.CustomOverlay({ position: KMap.LL(p), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: 3 });
+      const ov = KMap.label({ position: KMap.LL(p), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: 3 });      // 라벨을 한 판에 모음 (js/kakao.js)
       o = { ov, el }; ovs.set(cx.id, o);
       if (freeOn()) el.classList.add('lf-new');                       // 자리를 정한 뒤에 보여 줌 (겹친 채로 잠깐 보이지 않게)
     }
@@ -207,10 +207,10 @@ const Start = (() => {
     for (const [id, o] of ovs) {
       if (!o.ov.getMap()) continue;
       const cx = cxs.get(id), p = pos.get(id), sel = OL.cx && OL.cx.id === id, big = sel || isEmph(cx), mv = LabelKit.movedOf('start', id, o.el);
-      o.el.classList.remove('mini', 'sp-dot', 'lf-new');
+      o.el.classList.remove('mini', 'sp-dot');
       if (!p || (o.el.classList.contains('lk-hid') && !LabelKit.isEditing('start'))) continue;
       if (!big && st.mode === 'emph' && !mv) { LabFree.reset(o.el); o.el.classList.add('mini'); o.ov.setZIndex(1); continue; }      // 왼쪽 [라벨 강조]: 고른 단지만 라벨
-      items.push({ id, el: o.el, ov: o.ov, lat: p.lat, lng: p.lng, moved: mv, modes: cl ? [0, 1, 2] : [0, 2], scale: scc, color: getComputedStyle(o.el).getPropertyValue('--lkc') || '#334155',
+      items.push({ id, el: o.el, ov: o.ov, lat: p.lat, lng: p.lng, moved: mv, modes: cl ? [0, 1, 2] : [0, 2], scale: scc, color: o.el.style.getPropertyValue('--lkc') || '#334155',
         pri: (sel ? 1e8 : 0) + (isEmph(cx) ? 1e7 : 0) + (cx.hh || 0), dong: cx.dong, sgg: cx.sgg, sido: cx.sido });
     }
     free.run(items);
@@ -667,7 +667,7 @@ const Start = (() => {
      · 네트워크·키 문제처럼 잠깐 안 되는 경우는 적어 두지 않고 10분만 쉼 */
   const CKEY = 'apt.cxCenter.v1', RETRY_MS = 7 * 864e5, PAUSE_MS = 10 * 60000, MAX_OFF = 400;
   const cenErr = new Map();
-  const centers = () => Store.get(CKEY, {}) || {};
+  const centers = () => Store.view(CKEY, null) || {};                      // 읽기 전용 (단지마다 읽으므로 한 번 푼 것을 같이 씀)
   /** 저장해 둔 중심 { lat, lng } (없으면 null) */
   function centerCached(id) { const c = centers()[id]; return c && c.lat != null ? { lat: c.lat, lng: c.lng } : null; }
   /** info = { code, key, name } · p = 주소로 찾은 위치 { lat, lng } → 단지 중심 { lat, lng } 또는 null */
@@ -693,7 +693,7 @@ const Start = (() => {
         }
       }
     } catch (e) { cenErr.set(id, Date.now()); console.warn('단지 중심 계산 실패', id, e); return null; }
-    const cur = centers(); cur[id] = out ? { ...out, t: Date.now() } : { x: 1, t: Date.now() }; Store.set(CKEY, cur);
+    const cur = Store.get(CKEY, null) || {}; cur[id] = out ? { ...out, t: Date.now() } : { x: 1, t: Date.now() }; Store.set(CKEY, cur);
     return out;
   }
 
@@ -750,7 +750,7 @@ const Start = (() => {
       if (map.getLevel() > 3) map.setLevel(3);
     }
     const apt = d.labels.filter(l => l.apt).length, none = d.labels.filter(l => !l.text).length;
-    olMsg(`필지 ${d.parcels.size}개 · 동 번호 ${apt}개${none ? ` · 이름 없는 건물 ${none}개` : ''}${d.grown ? ` · 동 수(${cx.dn}동) 맞추려고 ${d.grown}동 더 넣음` : ''}${d.fixed ? ' · <b>손으로 고친 경계</b>' : ''}${map.getLevel() > 4 ? ' · 확대하면 동 번호가 보입니다' : ''}`);
+    olMsg(`필지 ${d.parcels.size}개 · 동 번호 ${apt}개${none ? ` · 이름 없는 건물 ${none}개` : ''}${d.grown ? ` · 동 수(${OL.cx ? OL.cx.dn : ''}동) 맞추려고 ${d.grown}동 더 넣음` : ''}${d.fixed ? ' · <b>손으로 고친 경계</b>' : ''}${map.getLevel() > 4 ? ' · 확대하면 동 번호가 보입니다' : ''}`);
     olFixBtn();
     declutterSoon();
   }
@@ -1108,7 +1108,6 @@ const Start = (() => {
     st = Object.assign({ ...DEF, codes: [], pys: [], layers: {} }, Store.get(SK, {}) || {});
     st.layers = st.layers || {};
     const R = await Data.regions(); regList = R; regs = new Map(R.map(r => [r[0], r]));
-    namesP = Data.names().catch(() => null); namesP.then(n => { names = n; });   // 전국 이름 목록(1.7MB)은 기다리지 않고 뒤에서 받음 → 지도가 먼저 뜸
     st.codes = (st.codes || []).filter(c => regs.has(c));
     build();
     LabelKit.mount('start', { el: $('stMap'), host: $('stWrap'), live: () => { if (map && freeOn()) declutterNow(); } });

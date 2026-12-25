@@ -23,7 +23,7 @@ const CxLabels2 = (() => {
   /** 머리 칸 = 이름 + 연식·세대수 */
   const hd = (q, s = all(q), st = '') => `<div class="clx-h nmx"${st ? ` style="${st}"` : ''}>${nm(q)}${sub(s)}</div>`;
   const m2 = (x) => E(String(x.gt).replace(/㎡|전용/g, ''));                              // "59㎡" → "59"
-  const S = (x) => `${E(x.sT)}${x.sk ? '<small>세</small>' : ''}`;                         // 매매
+  const S = (x) => `${E(x.sT)}${x.sk ? '<small>세</small>' : ''}${x.ss ? `<small>${E(x.ss)}</small>` : ''}`;                         // 매매
   const J = (x, p = '전') => `${p}${E(x.rT || '-')}${x.sup ? `<small>${E(x.sup)}</small>` : ''}`;      // 전세
   const V = (x, p = '투') => `${p}${E(x.iT || '-')}`;                                      // 투자금
   /** 평형 줄 — 평형 하나에 한 줄, 숫자는 세로로 맞춤. f: pre/post 앞뒤에 넣을 칸 · a/s/j/v 글자 · ss 매매 글자색 · rs 줄 바탕 · rc 줄 class */
@@ -65,7 +65,7 @@ const CxLabels2 = (() => {
     ['한 덩어리 칩', 'slim', '모서리가 둥근 작은 칩 · 평형 줄만 색 바탕', (q, R, o) => box('chip', hd(q, brief(q)) + T(R, o, { rs: (x) => `background:${x.b};--clxc:${x.b}` })), { top: 4 }],
     /* ── 숫자 크게: 가격이 가장 먼저 눈에 들어옴 ── */
     ['포스터 숫자', 'num', '대표 평형 가격을 가장 크게', (q, R, o) => { const t = repOf(q, R), rest = R.filter(x => x !== t), m = /^([\d.]+)(억)$/.exec(t.sT) || [0, ...cut(t.sT)]; return box('post', `${hd(q)}<div class="clx-bg"><strong style="color:${t.k}">${E(m[1])}<small>${E(m[2])}</small></strong><span>${E(t.gt)}${t.sk ? ' <small>세낀</small>' : ''}${o.rent ? `<br>${J(t, '전 ')}` : ''}${o.inv ? `<br>${V(t, '투 ')}` : ''}</span></div>${rest.length ? T(rest, o) : ''}`); }, { note: '큰 숫자 = 대표 평형 매매가' }],
-    ['억·천 나눔', 'num', '억 자리는 크게, 천만 자리는 작게', (q, R, o) => box('split', hd(q) + T(R, o, { s: (x) => { const [a, b] = cut(x.sT); return `<b>${E(a)}</b><small>${E(b)}${x.sk ? '세' : ''}</small>`; } }))],
+    ['억·천 나눔', 'num', '억 자리는 크게, 천만 자리는 작게', (q, R, o) => box('split', hd(q) + T(R, o, { s: (x) => { const [a, b] = cut(x.sT); return `<b>${E(a)}</b><small>${E(b)}${x.sk ? '세' : ''}${x.ss ? E(x.ss) : ''}</small>`; } }))],
     ['대표 평형 강조', 'num', '전용 84 줄만 진하게, 나머지는 옅게', (q, R, o) => { const t = repOf(q, R); return box('main', hd(q) + T(R, o, { rc: (x) => (x === t ? ' clx-on' : ''), rs: (x) => (x === t ? `background:${x.k};--clxc:${x.k}` : ''), ss: (x) => (x === t ? '#fff' : '#64748b') })); }, { top: 1, note: '진한 줄 = 대표 평형 (84㎡에 가까운 평형)' }],
     ['마트 가격표', 'num', '노란 가격표처럼 값이 먼저 보여요', (q, R, o) => box('mart', hd(q) + T(R, o, one('#C81E1E'))), { nm: ['#FFE033', '#111'] }],
     ['구멍 태그', 'num', '옷에 달린 가격 태그 모양', (q, R, o) => box('hole', `<div class="clx-in">${hd(q)}${T(R, o)}</div>`, `--clxc:${top(R).k}`)],

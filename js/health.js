@@ -43,11 +43,19 @@ const Health = (() => {
   const byAge = (h, okH, warnH) => (h == null ? 'warn' : h <= okH ? 'ok' : h <= warnH ? 'warn' : 'bad');
 
   /* ── 수집기마다 상태 만들기 ── */
-  async function collect(fresh) {
+  /* light = 접속할 때 조용한 점검 (신호등 색만): 큰 파일 셋(단지 이름 1.7MB · KB 주간 0.7MB · 시장 신호)은 맨 앞의 날짜만 읽음. 창을 열면 전부 받아 자세히 봄 (2026.12.25) */
+  const pick = (t, k) => { const m = new RegExp(`"${k}":\\s*("([^"]*)"|-?\\d+)`).exec(t); return m ? (m[2] != null ? m[2] : +m[1]) : null; };
+  const heads = () => Promise.all([
+    Data.head('kb_weekly.json').then(t => { const last = pick(t, 'last'); return last ? { last, updated: pick(t, 'updated') } : null; }),
+    Data.head('signals.json').then(t => { const asOf = pick(t, 'asOf'); return asOf ? { asOf } : null; }),
+    Data.head('names.json').then(t => { const asOf = pick(t, 'asOf'); return asOf ? { asOf, n: pick(t, 'n') } : null; })]);
+  let lite = false;                                  // last 가 조용한 점검 결과인지
+  async function collect(fresh, light) {
     if (fresh) Data.refreshStatus();                 // 상태 파일만 새로 받음 (예전에는 받아 둔 자료를 전부 지워 names.json 등을 두 번 받았음)
     const j = (f) => Data.json(f, null).catch(() => null);
-    const [st, ex, kf, kb, pop, sup, mig, sig, nm] = await Promise.all([Data.status(), Data.extraStatus(), Data.kaptFile(), Data.kbWeekly(),
-      j('population_status.json'), j('supply_status.json'), j('migration_status.json'), Data.signals(), Data.names()]);
+    const [st, ex, kf, pop, sup, mig, big] = await Promise.all([Data.status(), Data.extraStatus(), Data.kaptFile(),
+      j('population_status.json'), j('supply_status.json'), j('migration_status.json'), light ? heads() : Promise.all([Data.kbWeekly(), Data.signals(), Data.names()])]);
+    const [kb, sig, nm] = big;
     const items = [];
     const add = (o) => items.push(Object.assign({ issues: [], fix: [], notes: [] }, o));
 
@@ -172,7 +180,7 @@ const Health = (() => {
       sum: `화성시 등 새 구를 아직 정하지 못한 기록 ${rl.pending}건 — 새 구 실거래 자료가 모이면 다음 접속 때 저절로 바뀝니다`,
       notes: ['광주·전남·인천·화성의 지역 코드가 2026년에 바뀌어, 저장된 기록(시세트래킹·전수조사 등)의 코드를 접속할 때 새 코드로 바꿉니다.'] });
 
-    last = items;
+    last = items; lite = !!light;
     return items;
   }
 
@@ -219,7 +227,7 @@ const Health = (() => {
   }
   async function open(force) {
     const m = modal(); m.hidden = false;
-    if (!last || force) { $('hList').innerHTML = '<p class="hint">확인 중…</p>'; await collect(true); badge(last); }
+    if (!last || force || lite) { $('hList').innerHTML = '<p class="hint">확인 중…</p>'; await collect(true); badge(last); }
     render(last);
   }
 
@@ -233,7 +241,7 @@ const Health = (() => {
     b.innerHTML = '⚪<span class="lg"> 수집 상태</span>';
     /* 첫 화면이 다 뜬 뒤(약 5초 후, 브라우저가 한가할 때) 조용히 확인 → 접속 직후의 다운로드 경쟁을 피함 */
     await new Promise(res => setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(res, { timeout: 5000 }) : res()), 5000));
-    try { badge(await collect()); } catch (e) { console.error(e); b.innerHTML = '⚪<span class="lg"> 수집 상태</span>'; }
+    try { badge(await collect(false, true)); } catch (e) { console.error(e); b.innerHTML = '⚪<span class="lg"> 수집 상태</span>'; }
   }
   return { init, open, collect, recheck, sorted, ICON };
 })();

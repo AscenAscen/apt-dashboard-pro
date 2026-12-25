@@ -74,7 +74,7 @@ const PriceMap = (() => {
     list.forEach(r => { const ck = `${r.code}|${r.key}`; if (!r.cen && r.pos && !todo.has(ck)) todo.set(ck, r); });
     if (!todo.size) return;
     const q = [...todo.entries()], total = q.length;
-    let n = 0, since = 0, changed = false;
+    let n = 0, since = Date.now(), changed = false;
     const worker = async () => {
       while (q.length && my === seq) {
         const [ck, r] = q.shift();
@@ -84,7 +84,7 @@ const PriceMap = (() => {
           [...lastRows, ...lmRows].forEach(x => { if (`${x.code}|${x.key}` === ck) { x.pos = c; x.cen = true; } });
           baseItems.forEach(i => { if (i.cen === ck) i.pos = c; });
           changed = true;
-          if (++since >= 4) { since = 0; refreshMap(); } else setCountMsg();
+          if (Date.now() - since > 1500) { since = Date.now(); refreshMap(); } else setCountMsg();        // 1.5초에 한 번만 옮김 (예전엔 4곳마다 지도 전체를 새로 그렸음)
         } else setCountMsg();
       }
     };
@@ -216,8 +216,8 @@ const PriceMap = (() => {
   }
 
   async function draw() {
-    const my = ++seq, msg = $('pmMapMsg'), folder = $('pmFolder').value, zone = $('pmZone').value;
-    const say = (html) => { msg.innerHTML = html; msg.hidden = false; };
+    const my = ++seq, msg = KMap.note('pmMapMsg', $('pmMap')), folder = $('pmFolder').value, zone = $('pmZone').value;
+    const say = (html, soft) => { if (soft && map) return; msg.innerHTML = html; msg.hidden = false; };      // soft: 진행 안내 — 이미 지도가 떠 있으면 가리지 않음
     saveOpts(); closePop();
     let list = await Kit.records(true);                                     // 시세트래킹 단지만
     await Promise.all([Nm.ready(list.map(x => x.id)), Rules.load()]);
@@ -238,7 +238,7 @@ const PriceMap = (() => {
     if (!total) return;
     if (!list.length && !lmRows.length) { baseItems = []; lastRows = []; renderList(); refreshMap(); $('pmBand').innerHTML = '<option value="">전체</option>'; return say('이 조건에 해당하는 단지가 없습니다. 폴더·권역을 바꿔 보세요.'); }
     if (!KMap.ready()) return say(KMap.needKeyHtml);
-    say(`가격을 불러오는 중… (${list.length}개 단지)`);
+    say(`가격을 불러오는 중… (${list.length}개 단지)`, true);
     await Real.load(list);
     if (my !== seq) return;
     let rows = list.map(My.calc), ym = $('pmMonth').value;
@@ -263,7 +263,7 @@ const PriceMap = (() => {
         while (queue.length) {
           const r = queue.shift(), cc = typeof Start !== 'undefined' && Start.centerCached ? Start.centerCached(`${r.code}|${r.key}`) : null;     // 한 번 구해 둔 단지 중심이면 바로 사용
           r.cen = !!cc; r.pos = cc || await KMap.geocode(r);
-          if (my !== seq) return; say(`단지 위치를 찾는 중… (${++n}/${geo.length})`);
+          if (my !== seq) return; say(`단지 위치를 찾는 중… (${++n}/${geo.length})`, true);
         }
       }));
     } catch (e) { return say(U.esc(e.message || String(e))); }

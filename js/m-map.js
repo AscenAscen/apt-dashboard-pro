@@ -39,9 +39,11 @@
   const pRange = () => (st.f.pmin || st.f.pmax ? [(st.f.pmin || 0) * 10000, st.f.pmax ? st.f.pmax * 10000 : Infinity] : null);   // 가격대 필터 (만원)
 
   /* ── 내 기록 (트래킹 · 한판정리) → 단지별 가장 최근 매매 호가 ── */
-  let mine = new Map(), trkSet = new Set();
+  let mine = new Map(), trkSet = new Set(), mineKey = null, trkPos = null;
   function refreshMine() {
-    mine = new Map(); trkSet = new Set();
+    const k = [Store.raw('apt.tracking.v1'), Store.raw('apt.onepan.v1'), Tracking.all().length];
+    if (mineKey && k.every((x, i) => x === mineKey[i])) return;                 // 기록이 그대로면 다시 훑지 않음 (지도를 움직일 때마다 하던 일)
+    mineKey = k; mine = new Map(); trkSet = new Set(); trkPos = null;
     const put = (id, s, ym, g, src) => { if (s == null) return; const o = mine.get(id); if (!o || ym > o.ym) mine.set(id, { s, ym, g, src }); };
     try {
       for (const it of Tracking.all()) {
@@ -51,7 +53,7 @@
       }
     } catch (e) { /* 무시 */ }
     try {
-      const items = Store.get('apt.onepan.v1', {}) || {};
+      const items = Store.view('apt.onepan.v1', {}) || {};
       for (const it of Object.values(items)) {
         if (!it || !it.code || !it.key) continue;
         for (const g of Object.keys(it.h || {})) { const H = it.h[g], ym = Object.keys(H || {}).map(Number).filter(y => H[y] && H[y].s != null).sort((a, b) => b - a)[0]; if (ym) put(`${it.code}|${it.key}`, H[ym].s, ym, +g, '한판'); }
@@ -108,6 +110,8 @@
     if (freeOn()) return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q, o.ds)};--clz:${o.sz}"><div class="cl-fu">${CL.render(o.ds, q, o)}</div><div class="cl-on">${CL.short(o.ds, q, o)}</div><div class="cl-nm">${CL.nameOnly(o.ds, q)}</div></div>`;
     return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q, o.ds)};--clz:${o.sz}">${near ? CL.render(o.ds, q, o) : CL.nameOnly(o.ds, q)}</div>`;
   }
+  /** 내용이 그대로면 다시 그리지 않음 (라벨 크기도 전에 잰 값을 씀 — js/labfree.js measure) */
+  const putHtml = (el, h) => { if (el._lfH === h) return; el.innerHTML = h; el._lfH = h; el._lfS = null; };
   async function drawCx() {
     const my = ++seq, lv = map.getLevel(), b = bounds();
     refreshMine();
@@ -119,10 +123,9 @@
     const rg0 = !cl && pRange(), showAll = st.ly.cx && (lv <= CX_LV || (freeOn() && !rg0));       // 모두 펼치기: 멀리서도 단지를 세어 동별로 묶어 보임
     const pad = (b.n - b.s) * 0.1;
     for (const x of list) {
-      if (!x.nlat || !x.nlng) continue;
+      if (!x.nlat || !x.nlng || !inB(b, +x.nlat, +x.nlng, pad)) continue;             // 화면 밖부터 먼저 거름 (전국 4만여 곳)
       const id = `${x.code}|${x.key}`, special = (st.ly.trk && trkSet.has(id)) || (!cl && st.ly.my && mine.has(id));
       if (!showAll && !special && !(cl && st.ly.cx)) continue;
-      if (!inB(b, +x.nlat, +x.nlng, pad)) continue;
       if (cl && !special) {                                              // 새 라벨: 매매 호가가 있는 단지는 세대수·연식 필터와 상관없이 보임 · 없으면 "전체 단지"일 때만
         if (clRows(x).length) { want.set(id, { x, lat: +x.nlat, lng: +x.nlng }); continue; }
         if (clc.only || clF || !showAll) continue;
@@ -132,7 +135,8 @@
     }
     // 네이버 좌표가 없는 트래킹 단지: 카카오로 위치 찾기 (이번 접속 동안만 기억)
     if (st.ly.trk) {
-      const missing = Tracking.all().filter(it => !want.has(`${it.code}|${it.key}`) && !list.some(x => x.code === it.code && x.key === it.key && x.nlat));
+      if (!trkPos || trkPos.list !== list) { trkPos = new Set(); trkPos.list = list; for (const x of list) if (x.nlat) { const id = `${x.code}|${x.key}`; if (trkSet.has(id)) trkPos.add(id); } }      // 네이버 좌표를 아는 트래킹 단지 (한 번만 찾아 둠)
+      const missing = Tracking.all().filter(it => { const id = `${it.code}|${it.key}`; return !want.has(id) && !trkPos.has(id); });
       for (const it of missing.slice(0, 20)) {
         const id = `${it.code}|${it.key}`;
         let p = geoPos.get(id);
@@ -166,17 +170,17 @@
       if (!o) {
         const el = document.createElement('div'); el.className = freeOn() ? 'mkw lf-new' : 'mkw';       // 자리를 정한 뒤에 보여 줌
         el.addEventListener('click', (e) => { e.stopPropagation(); openCx(w.x); });
-        const ov = new kakao.maps.CustomOverlay({ position: new kakao.maps.LatLng(w.lat, w.lng), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: 3 });
+        const ov = KMap.label({ position: new kakao.maps.LatLng(w.lat, w.lng), content: el, yAnchor: 1, xAnchor: 0.5, clickable: true, zIndex: 3 });      // 라벨을 한 판에 모음 (js/kakao.js)
         ov.setMap(map); o = { ov, el, x: w.x, p: { lat: w.lat, lng: w.lng } }; ovs.set(id, o);
       }
-      o.el.innerHTML = labelHtml(w.x, id);
+      putHtml(o.el, labelHtml(w.x, id));
     }
     if ((cl ? clc.rent || clc.inv : st.ly.pr) && lv <= (cl && freeOn() ? 5 : PR_LV) && ids.length) {                       // 라벨 가격: 이 화면의 지역 실거래를 한 번에 받아 라벨을 다시 그림
       const src = cl ? ids.filter(id => ovs.get(id) && clRows(ovs.get(id).x).some(r => r.need)) : ids;   // 새 라벨은 전세 호가가 없는 평형이 있을 때만 실거래를 받음
       const codes = [...new Set(src.map(id => ovs.get(id) && ovs.get(id).x.code).filter(Boolean))].filter(c => !prDone.has(c));
       if (codes.length) Promise.all(codes.map(c => M.regionPrices(c).then(() => prDone.add(c)).catch(() => {}))).then(() => {
         if (my !== seq || !map) return;
-        for (const [id, o] of ovs) o.el.innerHTML = labelHtml(o.x, id);
+        for (const [id, o] of ovs) putHtml(o.el, labelHtml(o.x, id));
         declutter();
       });
     }
@@ -193,7 +197,7 @@
       if (!free) free = LabFree.create({ map: () => map, box: () => $('#mMap'), groupLv: 6, redo: declutterSoon, z: () => (root && root.classList.contains('imj-on') ? 10 : LabFree.LAB_Z),      // 임장 모드에서는 그린 점·선이 라벨 위로
         zones: () => [...document.querySelectorAll('.map-top .m-search, .map-top .m-chips, .map-tools, #mNav, #mMapHint, .ij-ui > *')] });
       const cl = clOn();
-      free.run(items.map(({ id, o }) => { o.el.classList.remove('mini', 'lf-new'); return { id, el: o.el, ov: o.ov, lat: o.p.lat, lng: o.p.lng, pri: prio(o.x, id), modes: cl ? [0, 1, 2] : o.el.querySelector('.mk-p') ? [0, 1, 2] : [0, 2], color: cl ? o.el.firstElementChild.style.getPropertyValue('--clc') : trkSet.has(id) ? '#2FBF7A' : '#334155', dong: o.x.dong, sgg: o.x.sgg, sido: o.x.sido }; }), allC.length > items.length ? allC : null);
+      free.run(items.map(({ id, o }) => { o.el.classList.remove('mini'); return { id, el: o.el, ov: o.ov, lat: o.p.lat, lng: o.p.lng, pri: prio(o.x, id), modes: cl ? [0, 1, 2] : o.el.querySelector('.mk-p') ? [0, 1, 2] : [0, 2], color: cl ? o.el.firstElementChild.style.getPropertyValue('--clc') : trkSet.has(id) ? '#2FBF7A' : '#334155', dong: o.x.dong, sgg: o.x.sgg, sido: o.x.sido }; }), allC.length > items.length ? allC : null);
       return;
     }
     if (free) { free.clear(); free = null; for (const o of ovs.values()) LabFree.reset(o.el); }
@@ -271,7 +275,7 @@
   async function focus(x) {
     if (!map) return;
     let p = x.nlat ? { lat: +x.nlat, lng: +x.nlng } : null;
-    if (!p) { try { await Finder.load(); const f = Finder.all().find(v => v.code === x.code && v.key === x.key); if (f && f.nlat) p = { lat: +f.nlat, lng: +f.nlng }; } catch (e) { /* 무시 */ } }
+    if (!p) { try { await Finder.learn([`${x.code}|${x.key}`]); const f = Finder.naver(x.code, x.key); if (f && f.y) p = { lat: +f.y, lng: +f.x }; } catch (e) { /* 무시 */ } }
     if (!p) p = await KMap.geocode(x).catch(() => null);
     if (!p) return toast('이 단지의 위치를 찾지 못했어요.');
     if (M.Loc && M.Loc.unfollow) M.Loc.unfollow();                   // 내 위치 따라가기 중이면 멈춤 (안 그러면 다시 내 위치로 돌아감)

@@ -34,7 +34,7 @@ const CxView = (() => {
   async function load(id) {
     const q = Kit.parseId(id), regs = await Kit.regions(), reg = regs.get(q.code) || [];
     const nowY = new Date().getFullYear();
-    const [idx, kp, data] = await Promise.all([Data.index(q.code), Data.kapt(q.code), Data.loadYears(q.code, 2020, nowY), Rules.load()]);
+    const [idx, kp, data] = await Promise.all([Data.index(q.code), Data.kapt(q.code), Data.loadKeys(q.code, [q.key], 2020, nowY), Rules.load()]);
     const sale = [], rent = [];
     Data.eachTrade(data.sale, k => k === q.key, (k, t) => sale.push(t));
     Data.eachTrade(data.rent, k => k === q.key, (k, t) => rent.push(t));

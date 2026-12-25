@@ -81,6 +81,7 @@ const Data = (() => {
 
   /** 한 지역의 여러 해 파일을 읽어 { sale: {연도: 자료}, rent: {…} } 로 돌려줌 */
   async function loadYears(code, fromYear, toYear) {
+    room(code);
     const idx = await index(code);
     const out = { sale: {}, rent: {} };
     const jobs = [];
@@ -92,6 +93,54 @@ const Data = (() => {
       }
     }
     await Promise.all(jobs);
+    return out;
+  }
+
+  /* 기억해 두는 지역 수에 상한: 최근에 본 8개 지역의 해별 파일만 남김 (2026.12.25: 예전엔 여러 지역을 훑을수록 끝없이 쌓여 메모리가 수백 MB~GB 까지 커졌음.
+     내려놓은 지역은 다시 볼 때 기기에 저장해 둔 파일에서 바로 읽음) */
+  const seen = [];
+  function room(code) {
+    const i = seen.indexOf(code); if (i >= 0) seen.splice(i, 1); seen.push(code);
+    while (seen.length > 8) { const old = seen.shift(); for (const k of [...cache.keys()]) if (k.startsWith(`sale/${old}/`) || k.startsWith(`rent/${old}/`)) cache.delete(k); }
+  }
+
+  /* ── 내 단지 몇 곳의 거래만 (2026.12.25) ──
+     loadYears 는 지역 전체의 해별 파일(지역마다 14개 · 약 1MB)을 읽음. 시세트래킹처럼 "몇 단지"만 필요할 때는 그 단지의 거래만 잘라
+     이 기기(IndexedDB 'apt-cache')에 파일 지문과 함께 적어 두고, 지문이 바뀐 파일만 다시 읽음 → 접속할 때마다 수십 MB 를 읽던 것이 거의 0
+     돌려주는 모양은 loadYears 와 같음 (달라고 한 단지 말고 다른 단지도 섞여 있을 수 있으니 eachTrade 에 단지 거르기를 꼭 넣을 것) */
+  let cdb = null; const cut = new Map(), fly = new Map();
+  const openC = () => cdb || (cdb = new Promise((res) => {
+    try { const r = indexedDB.open('apt-cache', 1); r.onupgradeneeded = () => r.result.createObjectStore('tr'); r.onsuccess = () => res(r.result); r.onerror = r.onblocked = () => res(null); } catch (e) { res(null); }
+  }));
+  const cutOf = (code) => { if (!cut.has(code)) cut.set(code, openC().then(d => (d ? new Promise(r => { const q = d.transaction('tr').objectStore('tr').get(code); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }) : null)).then(x => (x && x.f ? x : { f: {} })).catch(() => ({ f: {} }))); return cut.get(code); };
+  const keepCut = (code, R) => openC().then(d => { if (d) d.transaction('tr', 'readwrite').objectStore('tr').put(R, code); }).catch(() => {});
+  /** 파일 하나를 잠깐만 (동시에 여러 곳이 부르면 한 번만 받고, 다 쓰면 잊음). 못 받으면 null */
+  function once(path, hold) {                                        // hold: 이만큼은 기억해 둠 (같은 지역의 다른 단지를 이어서 볼 때 다시 안 읽게)
+    if (cache.has(path)) return cache.get(path);
+    let f = fly.get(path); if (!f) { f = { p: withVer(path).then(u => fetch(u)).then(r => (r.ok ? r.json() : null)).catch(() => null) }; fly.set(path, f); }
+    f.till = Math.max(f.till || 0, Date.now() + (hold || 1500)); f.p.then(sweep);
+    return f.p;
+  }
+  let sweepT = null;
+  function sweep() { if (sweepT) return; sweepT = setTimeout(() => { sweepT = null; const now = Date.now(); for (const [k, f] of fly) if (f.till < now) fly.delete(k); if (fly.size) sweep(); }, 2000); }
+  const verOf = (path) => withVer(path).then(u => u.slice(u.indexOf('?v=') + 3));
+  async function loadKeys(code, keys, fromYear, toYear, hold) {
+    const want = [...new Set(keys)]; if (want.length > 300) return loadYears(code, fromYear, toYear);
+    const [R, iv] = await Promise.all([cutOf(code), verOf(`index/${code}.json`)]); let chg = false;
+    if (R.iv !== iv || !R.y) { const ix = await index(code); if (ix && ix.y && ((ix.y.sale || []).length || (ix.y.rent || []).length)) { R.iv = iv; R.y = ix.y; chg = true; } else R.y = (ix && ix.y) || {}; }
+    const out = { sale: {}, rent: {} }, jobs = [];
+    for (const kind of ['sale', 'rent']) for (const y of R.y[kind] || []) {
+      if (y < fromYear || y > toYear) continue;
+      jobs.push((async () => {
+        const path = `${kind}/${code}/${y}.json`, id = kind + y, v = await verOf(path), c = R.f[id];
+        if (c && c.v === v && want.every(k => k in c.k)) { out[kind][y] = c.k; return; }
+        const d = await once(path, hold); if (!d) { out[kind][y] = {}; return; }                       // 못 받은 파일은 적어 두지 않음 → 다음에 다시
+        const now = R.f[id], k = {}; new Set([...want, ...(now ? Object.keys(now.k) : [])]).forEach(x => { k[x] = d[x] || 0; });
+        R.f[id] = { v, k }; out[kind][y] = k; chg = true;
+      })());
+    }
+    await Promise.all(jobs);
+    if (chg) keepCut(code, R);
     return out;
   }
 
@@ -230,7 +279,7 @@ const Data = (() => {
 
   /** 한 단지·한 평형의 거래를 날짜순으로 → { sale:[…], rent:[…] }. g 를 비우면 모든 평형 */
   async function complexTrades(code, key, g, fromYear, toYear) {
-    const data = await loadYears(code, fromYear, toYear);
+    const data = await loadKeys(code, [key], fromYear, toYear, 45000);      // 이 단지의 거래만 (한 번 본 단지는 다음부터 바로)
     const out = { sale: [], rent: [] };
     for (const kind of ['sale', 'rent']) {
       eachTrade(data[kind], k => k === key, (k, t) => { if (g == null || t.g === g) out[kind].push(t); });
@@ -253,10 +302,27 @@ const Data = (() => {
   const summary = () => getJson('summary.json', null);
   /* 전국 단지 이름 목록 = 실거래 단지(names.json) + 실거래가 아직 없는 단지(names_extra.json: K-apt·청약홈, scripts/names_extra.py)
      보충 단지 정보: extraOf(지역코드, 단지키) → { hh, year, ym, src, addr, approx }  (실거래 단지면 null) */
-  let EX = {}, namesP = null;
-  const names = () => namesP || (namesP = Promise.all([getJson('names.json', null), getJson('names_extra.json', null)]).then(([a, x]) => {
+  let EX = {}, namesP = null, exP = null;
+  /** 보충 단지(실거래 없는 단지)만 — 세대수·지도처럼 한 지역만 볼 때는 전국 이름 목록(1.7MB) 대신 이것(330KB)만 받음 (2026.12.25) */
+  const extra = () => exP || (exP = getJson('names_extra.json', null).then((x) => { EX = (x && x.r) || {}; return EX; }));
+  /** 한 지역의 단지키 전부 (실거래 단지 + 보충 단지) = 전국 이름 목록의 그 지역 칸과 같음 */
+  const keysOf = (code) => Promise.all([index(code), extra().catch(() => ({}))]).then(([ix]) => { const c = (ix && ix.c) || {}, out = Object.keys(c); for (const k of Object.keys(EX[code] || {})) if (!(k in c)) out.push(k); return out; });
+  /** 다 쓴 큰 파일을 기억에서 내려놓음 (다시 필요하면 저장해 둔 것을 다시 읽음) */
+  const forget = (path) => { cache.delete(path); if (path === 'names.json') namesP = null; };
+  /** 파일 맨 앞 몇 글자만 (수집 상태처럼 날짜만 볼 때 — 큰 파일을 다 받지 않음): 필요한 만큼 읽으면 받기를 멈춤.
+      주소에 지문(?v=)을 안 붙여서, 저장해 둔 온전한 파일과 섞이지 않게 함 (2026.12.25) */
+  async function head(path, n = 700) {
+    try {
+      const r = await fetch(`${CONFIG.DATA_URL}/${path}`);
+      if (!r.ok) return '';
+      if (!r.body || !r.body.getReader) return (await r.text()).slice(0, n);
+      const rd = r.body.getReader(), dec = new TextDecoder(); let t = '';
+      while (t.length < n) { const { done, value } = await rd.read(); if (done) break; t += dec.decode(value.length > n * 4 ? value.subarray(0, n * 4) : value, { stream: true }); }
+      rd.cancel().catch(() => {}); return t.slice(0, n);
+    } catch (e) { return ''; }
+  }
+  const names = () => namesP || (namesP = Promise.all([getJson('names.json', null), extra()]).then(([a]) => {
     if (!a || !a.r) return a;
-    EX = (x && x.r) || {};
     const r = {}; let n = a.n || 0;
     for (const c of Object.keys(a.r)) r[c] = a.r[c];
     for (const c of Object.keys(EX)) {
@@ -277,7 +343,7 @@ const Data = (() => {
   const kaptCache = new Map();
   const kapt = (code) => {
     if (!kaptCache.has(code)) kaptCache.set(code, Promise.all([
-      getJson(`kapt/${code}.json`, { m: {} }), getJson(`bldg/${code}.json`, { m: {} }), names().catch(() => null),
+      getJson(`kapt/${code}.json`, { m: {} }), getJson(`bldg/${code}.json`, { m: {} }), extra().catch(() => null),
       getJson('naver/index.json', null).then(ix => (ix && ix.r && ix.r[code] ? getJson(`naver/${code}.json`, null) : null)).catch(() => null),   // 목록이 있는 지역만 받음 (없는 지역에 404 안 남김)
     ]).then(([k, b, , nv]) => {
       const m = Object.assign({}, (k && k.m) || {}), bm = (b && b.m) || {};
@@ -322,7 +388,7 @@ const Data = (() => {
   const downM = new Map();
   const down = (code) => { const sd = String(code).slice(0, 2); if (!downM.has(sd)) downM.set(sd, opt(`down/${sd}.json`, null).then(j => { const m = new Map(); ((j && j.rows) || []).forEach(r => m.set(`${r[0]}|${r[1]}#${r[2]}`, { d1: r[3], p1: r[4], t1: r[5], r1: r[6], d2: r[7], p2: r[8], t2: r[9], r2: r[10] })); return m; })); return downM.get(sd); };
 
-  return { json: getJson, verUrl: withVer, naver, refreshStatus, regions, status, index, loadYears, parseKey, eachTrade, stats, peakTrough, refPrice, ymAdd, complexTrades, refresh, summary, kapt, vlRat, extraOf, bldgStatus, signals, rone, monthly, kbWeekly, extraStatus, kaptFile, cx, names, opt, saleExtra, xkey, cancels, wolse, movein, macro, roneWeek, naverSearch, kaptx, down };
+  return { json: getJson, verUrl: withVer, naver, refreshStatus, regions, status, index, loadYears, loadKeys, peek: once, parseKey, eachTrade, stats, peakTrough, refPrice, ymAdd, complexTrades, refresh, summary, kapt, vlRat, extraOf, extra, keysOf, forget, head, bldgStatus, signals, rone, monthly, kbWeekly, extraStatus, kaptFile, cx, names, opt, saleExtra, xkey, cancels, wolse, movein, macro, roneWeek, naverSearch, kaptx, down };
 })();
 
 /* ───────────── 공통 도구 ───────────── */
@@ -409,6 +475,45 @@ const U = {
 
 /* 브라우저 저장소 (트래킹 목록·그룹핑 표 보관) */
 /* ─────────────────────────────────────────────────────────
+   Bg — 오래 걸리는 계산을 화면과 따로(Web Worker) 돌리기 (2026.12.25)
+   · Bg.run(이름, 함수, 값) → 약속(결과).  함수는 바깥 변수를 쓰지 않아야 함 (글자로 바꿔 따로 돌리기 때문)
+   · 따로 돌릴 수 없는 브라우저에서는 화면에서 그대로 계산함 (결과는 같음)
+   · Bg.gzip(글자) → { gz: 1/0, buf } : 큰 기록을 압축하는 동안 화면이 멈추지 않게
+   ───────────────────────────────────────────────────────── */
+const Bg = (() => {
+  const made = new Map(); let seq = 0;
+  function get(name, fn) {
+    let m = made.get(name); if (m) return m;
+    made.set(name, m = { w: null, q: new Map() });
+    const here = () => { m.w = null; const q = [...m.q.values()]; m.q.clear(); q.forEach(f => f()); };      // 못 쓰게 되면 남은 일은 화면에서
+    try {
+      const src = `const F=${fn};onmessage=async(e)=>{const{id,a}=e.data;try{const r=await F(a);postMessage({id,r},r&&r.buf instanceof ArrayBuffer?[r.buf]:[])}catch(x){postMessage({id,x:String(x&&x.message||x)})}}`;
+      const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      m.w = new Worker(url); m.done = new Map();
+      m.w.onmessage = (e) => { const d = e.data, f = m.done.get(d.id); if (!f) return; m.done.delete(d.id); m.q.delete(d.id); if (d.x != null) f[1](new Error(d.x)); else f[0](d.r); };
+      m.w.onerror = here;
+    } catch (e) { m.w = null; }
+    return m;
+  }
+  function run(name, fn, a) {
+    const m = get(name, fn), here = () => new Promise(r => setTimeout(r, 0)).then(() => fn(a));
+    if (!m.w) return here();
+    return new Promise((res, rej) => {
+      const id = ++seq; m.done.set(id, [res, rej]); m.q.set(id, () => { m.done.delete(id); here().then(res, rej); });
+      try { m.w.postMessage({ id, a }); } catch (e) { m.done.delete(id); m.q.delete(id); here().then(res, rej); }
+    });
+  }
+  async function gz(text) {
+    const raw = new TextEncoder().encode(text);
+    if (typeof CompressionStream === 'undefined') return { gz: 0, buf: raw.buffer };
+    const cs = new CompressionStream('gzip'), out = new Response(cs.readable).arrayBuffer(), w = cs.writable.getWriter();
+    await Promise.all([w.write(raw), w.close()]);
+    return { gz: 1, buf: await out };
+  }
+  return { run, gzip: (text) => run('gzip', gz, text) };
+})();
+
+/* ─────────────────────────────────────────────────────────
    Store — 이 브라우저에 적어 두는 모든 값의 저장소
    · 큰 저장소(IndexedDB)를 씁니다. 예전 저장소(localStorage, 약 5MB 한도)에 있던 값은 처음 열 때 자동으로 옮겨집니다.
    · 쓰는 법은 예전과 같습니다: Store.get(이름, 없을 때 값) / Store.set(이름, 값) / Store.remove(이름)
@@ -427,7 +532,31 @@ const Store = (() => {
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error('blocked'));
     });
   }
-  const put = (k, v) => { if (!db) return; try { db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); } catch (e) { console.error(e); } };
+  /* 마지막에 고친 값 지키기 (2026.12.25): 큰 저장소에 적는 일은 조금 뒤에 끝나서, 고치자마자 새로 고치거나 창을 닫으면 그 값이 빠지고 앞 값으로 돌아가는 일이 있었음 (느린 기기에서 특히)
+     → 적는 중인 이름을 예전 저장소에 표시해 두고(1 = 고침 · 0 = 지움), 다음에 켤 때 표시가 남아 있으면 바로 적어 둔 사본(작은 값은 늘 예전 저장소에도 먼저 적음)을 씀 */
+  const PEND = 'atlas.pend', pend = new Map(); let putN = 0;
+  const mark = () => { try { if (pend.size) localStorage.setItem(PEND, JSON.stringify(Object.fromEntries([...pend].map(([k, x]) => [k, x.on])))); else localStorage.removeItem(PEND); } catch (e) { /* 무시 */ } };
+  /** 큰 저장소에 적기(v 가 undefined 면 지우기). mir: 예전 저장소에도 같은 값을 적어 뒀는지 */
+  const put = (k, v, mir) => {
+    if (!db) return;
+    try {
+      const t = db.transaction('kv', 'readwrite'), os = t.objectStore('kv'), del = v === undefined, n = ++putN;
+      if (del) os.delete(k); else os.put(v, k);
+      if (mir || del) { pend.set(k, { n, on: del ? 0 : 1 }); mark(); t.oncomplete = () => { const x = pend.get(k); if (x && x.n === n) { pend.delete(k); mark(); } }; }
+      else if (pend.delete(k)) mark();
+      if (t.commit) t.commit();                                         // 기다리지 않고 바로 마무리 (빠질 틈을 줄임)
+    } catch (e) { console.error(e); }
+  };
+  /** 지난번에 적다 만 값 되살리기 */
+  function redo() {
+    let p = null; try { p = JSON.parse(localStorage.getItem(PEND) || 'null'); } catch (e) { /* 무시 */ } if (!p) return;
+    try { localStorage.removeItem(PEND); } catch (e) { /* 무시 */ }
+    for (const k in p) {
+      const v = localStorage.getItem(k);
+      if (p[k] && v != null && cache.get(k) !== v) { cache.set(k, v); put(k, v, 1); }
+      else if (!p[k] && v == null && cache.has(k)) { cache.delete(k); put(k, undefined); }
+    }
+  }
   function ready() {
     if (started) return started;
     started = (async () => {
@@ -435,7 +564,7 @@ const Store = (() => {
         db = await Promise.race([openDb(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))]);
         const os = db.transaction('kv').objectStore('kv');
         const [keys, vals] = await Promise.all([req(os.getAllKeys()), req(os.getAll())]);
-        keys.forEach((k, i) => cache.set(k, vals[i]));
+        keys.forEach((k, i) => cache.set(k, vals[i])); redo();
       } catch (e) { console.warn('큰 저장소(IndexedDB)를 쓸 수 없어 예전 저장소를 씁니다.', e); db = null; }
       try {                          // 예전 저장소에만 있는 값 옮기기
         for (let i = 0; i < localStorage.length; i++) {
@@ -449,21 +578,37 @@ const Store = (() => {
   function get(key, fallback) {
     try { const v = cache.has(key) ? cache.get(key) : null; return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
   }
+  /** 읽기만 할 때 쓰는 get: 한 번 푼 것을 기억해 두고 그대로 돌려줌 → 큰 기록(한판정리 등)을 여러 화면이 볼 때마다 다시 풀지 않음 (값이 바뀌면 저절로 다시 풂).
+      돌려받은 것을 고치면 안 됨 — 고쳐서 저장할 땐 get 을 쓰세요 */
+  const views = new Map();                                            // 이름 → { r: 저장된 글자, o: 푼 것 }
+  function view(key, fallback) {
+    const r = cache.has(key) ? cache.get(key) : null; if (!r) { views.delete(key); return fallback; }
+    let v = views.get(key);
+    if (!v || v.r !== r) { let o; try { o = JSON.parse(r); } catch (e) { return fallback; } views.set(key, v = { r, o }); }
+    return v.o ?? fallback;
+  }
+  /** 이미 풀어서 쓰고 있는 것을 view 와 같이 씀 (같은 기록을 두 벌 갖지 않게) — 저장한 바로 뒤에만 */
+  const share = (key, o) => { const r = cache.get(key); if (r) views.set(key, { r, o }); };
   /** 저장된 글자 그대로 (풀지 않음) — "그 사이 바뀌었나?"만 가볍게 볼 때 (js/autosync.js) */
   const raw = (key) => (cache.has(key) ? cache.get(key) : null);
   function set(key, value) {
     let v; try { v = JSON.stringify(value); } catch (e) { return false; }
+    return setText(key, v);
+  }
+  /** 이미 JSON 글자로 된 값을 그대로 저장 (큰 기록을 풀었다가 다시 글자로 만들지 않게) */
+  function setText(key, v) {
+    if (v && db && cache.get(key) === v) return true;                   // 바뀐 것이 없으면 다시 쓰지 않음
     cache.set(key, v);
     let mirrored = false;
-    try { if (v.length <= MIRROR_MAX) { localStorage.setItem(key, v); mirrored = true; } else localStorage.removeItem(key); } catch (e) { /* 예전 저장소가 가득 참 → 큰 저장소에만 */ }
-    if (db) put(key, v);
+    try { if (v.length <= MIRROR_MAX) { localStorage.setItem(key, v); mirrored = true; } else localStorage.removeItem(key); } catch (e) { try { localStorage.removeItem(key); } catch (e2) { /* 무시 */ } }      // 예전 저장소가 가득 참 → 큰 저장소에만 (옛 사본은 지움)
+    if (db) put(key, v, mirrored);
     else if (!mirrored) { U.toast('브라우저 저장에 실패했습니다. 백업 파일로 저장해 두세요.'); return false; }
     return true;
   }
   function remove(key) {
     cache.delete(key);
     try { localStorage.removeItem(key); } catch (e) { /* 무시 */ }
-    if (db) try { db.transaction('kv', 'readwrite').objectStore('kv').delete(key); } catch (e) { /* 무시 */ }
+    put(key, undefined);
   }
   /** 쓰고 있는 용량(바이트)과 저장소 종류 */
   function usage() { let n = 0; for (const [k, v] of cache) if (k.startsWith('apt.')) n += (k.length + v.length) * 2; return { bytes: n, big: !!db }; }
@@ -475,7 +620,7 @@ const Store = (() => {
   };
   /** 저장된 이름 목록 (apt. 로 시작하는 것만) */
   const keys = () => [...cache.keys()].filter(k => String(k).startsWith('apt.'));
-  return { ready, get, raw, set, remove, usage, saves, keys };
+  return { ready, get, view, share, raw, set, setText, remove, usage, saves, keys };
 })();
 
 /* ─────────────────────────────────────────────────────────

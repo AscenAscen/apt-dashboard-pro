@@ -80,17 +80,25 @@ const AutoSync = (() => {
     if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
     return JSON.stringify(v);
   }
-  const same = (a, b) => stable(a) === stable(b);
+  /** 저장된 모양으로 같은지 = stable(a) === stable(b) 와 같은 뜻. 글자로 만들지 않고 바로 견줘서 다른 곳을 만나면 바로 멈춤 (2026.12.25) */
+  function same(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return stable(a) === stable(b);
+    const A = Array.isArray(a); if (A !== Array.isArray(b)) return false;
+    if (A) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false; return true; }
+    const own = (o, k) => { const v = o[k]; return typeof v === 'function' ? undefined : v; };
+    for (const k in a) { const x = a[k]; if (x === undefined) continue; const y = own(b, k); if (y === undefined || !same(x, y)) return false; }
+    for (const k in b) if (b[k] !== undefined && own(a, k) === undefined) return false;
+    return true;
+  }
   const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
   const isIdArr = (a) => a.every(x => isObj(x) && x.id != null);
   const isPrimArr = (a) => a.every(x => x == null || typeof x !== 'object');
   /** 세 갈래 합치기: b = 지난번 기준, l = 이 기기, r = 저장소. preferRemote = 둘 다 고쳤을 때 저장소 값 */
   function m3(b, l, r, pr, d = 0) {
-    const sl = stable(l), sr = stable(r);
-    if (sl === sr) return l;
-    const sb = stable(b);
-    if (sl === sb) return r;                       // 이 기기는 그대로 → 저장소 쪽 변경 (지운 것 포함)
-    if (sr === sb) return l;                       // 저장소는 그대로 → 이 기기 변경
+    if (same(l, r)) return l;
+    if (same(l, b)) return r;                      // 이 기기는 그대로 → 저장소 쪽 변경 (지운 것 포함)
+    if (same(r, b)) return l;                      // 저장소는 그대로 → 이 기기 변경
     if (l === undefined) return r;                 // 한쪽은 지우고 한쪽은 고침 → 고친 쪽을 살림
     if (r === undefined) return l;
     if (Array.isArray(l) && Array.isArray(r)) {
@@ -129,10 +137,27 @@ const AutoSync = (() => {
   }
   const partMemo = new WeakMap();
   const codeOf = (it) => String((isObj(it) && it.code) || 'x').replace(/\|/g, '_');
-  /** 한판정리 기록 → Map(조각 이름 → { s: 글자, h: 지문 }). 단지의 h(달별 호가)는 평형 칸만 남기고 달별 조각으로 뺌 */
-  function parts(op) {
-    if (!isObj(op)) return new Map();
-    let m = partMemo.get(op); if (m) return m;
+  /** 한판정리 기록 → [[조각 이름, 글자, 지문], …]. 단지의 h(달별 호가)는 평형 칸만 남기고 달별 조각으로 뺌.
+      a = { o: 기록 } 또는 { s: 저장된 글자, k: 그 안의 이름 } · { t: [글자, …] } 는 지문만.
+      ※ 화면과 따로(Worker)도 돌리므로 이 함수 바깥의 이름을 쓰지 않습니다 — stable·print·codeOf 는 위와 똑같이 맞춰 둘 것 (다르면 기기끼리 지문이 어긋남) */
+  function partsCore(a) {
+    const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+    const codeOf = (it) => String((isObj(it) && it.code) || 'x').replace(/\|/g, '_');
+    const stable = (v) => {
+      if (v === undefined) return '~';
+      if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+      if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
+      return JSON.stringify(v);
+    };
+    const print = (s) => {
+      let a = 0xdeadbeef, b = 0x41c6ce57;
+      for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+      a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+      return s.length.toString(36) + '.' + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+    };
+    if (a.t) return a.t.map(s => (s == null ? '' : print(s)));
+    let op = a.o; if (a.s != null) { op = JSON.parse(a.s); if (a.k) op = op && op[a.k]; }
+    if (!isObj(op)) return [];
     const g = new Map(), put = (p, id, v) => { let o = g.get(p); if (!o) g.set(p, o = {}); o[id] = v; };
     for (const id of Object.keys(op)) {
       const it = op[id]; if (it === undefined) continue;
@@ -148,8 +173,21 @@ const AutoSync = (() => {
       }
       put('i|' + c, id, info);
     }
-    m = new Map(); g.forEach((o, p) => { const s = stable(o); m.set(p, { s, h: print(s) }); });
-    partMemo.set(op, m); return m;
+    const out = []; g.forEach((o, p) => { const s = stable(o); out.push([p, s, print(s)]); });
+    return out;
+  }
+  const partMap = (r) => new Map(r.map(([p, s, h]) => [p, { s, h }]));
+  /** 한판정리 기록 → Map(조각 이름 → { s: 글자, h: 지문 }) */
+  function parts(op) {
+    if (!isObj(op)) return new Map();
+    let m = partMemo.get(op); if (m) return m;
+    partMemo.set(op, m = partMap(partsCore({ o: op }))); return m;
+  }
+  /** 조각 나누기를 화면과 따로 미리 해 둠 → 바로 뒤의 parts(op) 가 기다림 없이 끝남. text = op 의 저장된 글자 (key: 그 안의 한 칸이 op 일 때)
+      (한판정리가 수 MB 면 한 번 나누는 데 0.3초 안팎 — 예전엔 고칠 때마다 30초 뒤에 화면이 그만큼 멈췄음) */
+  async function warm(op, text, key) {
+    if (!isObj(op) || partMemo.has(op) || typeof Bg === 'undefined') return;
+    try { const r = await Bg.run('as.parts', partsCore, { s: text, k: key }); if (!partMemo.has(op)) partMemo.set(op, partMap(r)); } catch (e) { /* 못 하면 parts() 가 화면에서 */ }
   }
   /** 조각 → 한판정리 기록 */
   function join(m) {
@@ -196,28 +234,44 @@ const AutoSync = (() => {
     const val = Store.get(k, undefined) ?? undefined; memo.set(k, { raw, val }); return val;
   }
   const baseNow = () => read(baseKey()) || null;
-  /* 마지막으로 맞춘 상태 기억 → 10초마다 "고쳤나?"만 봄 */
+  /** 임장지도는 그린 선만, 공급지도 설정은 라벨 모양·수요 비율만 맞춤 */
+  function trim(k, v) {
+    if (k === IMM) v = v && isObj(v) && v.line ? { line: v.line } : undefined;
+    if (k === SUPO) v = v && isObj(v) && (v.label || v.ratio != null) ? { label: v.label, ratio: v.ratio } : undefined;
+    return v ?? undefined;
+  }
+  function readLocal() { const o = {}; KEYS.forEach(k => { const v = trim(k, read(k)); if (v !== undefined) o[k] = v; }); return o; }
+  /* 마지막으로 맞춘 상태 기억 → 10초마다 "고쳤나?"만 봄. raw = 그때 저장돼 있던 글자, val = 그때 값 (lazy: 필요할 때만 글자를 풂) */
   let mark = {};
   function setMark(data) { mark = {}; KEYS.forEach(k => { const m = memo.get(k); mark[k] = { raw: m && m.val === data[k] ? m.raw : undefined, val: data[k] }; }); }
+  function markNow() { mark = {}; KEYS.forEach(k => { mark[k] = { raw: rawOf(k), lazy: 1 }; }); }
+  function markVal(k, m) { if (m.lazy) { m.lazy = 0; let v; try { v = m.raw ? JSON.parse(m.raw) : undefined; } catch (e) { v = undefined; } m.val = trim(k, v); } return m.val; }
   function dirty() {
-    let cur = null;
     return KEYS.some(k => {
       const raw = rawOf(k), m = mark[k] || (mark[k] = { raw: undefined, val: undefined });
       if (raw === m.raw) return false;
-      cur = cur || readLocal();
-      if (!sameKey(k, cur[k], m.val)) return true;
+      if (k === OPK && m.raw !== undefined) return true;                 // 한판정리는 글자가 달라졌으면 고친 것 (수 MB 를 풀어 견주지 않음 — 정말 같은지는 동기화할 때 확인)
+      if (!sameKey(k, trim(k, read(k)), markVal(k, m))) return true;
       m.raw = raw; return false;
     });
   }
-  function readLocal() {
-    const o = {};
-    KEYS.forEach(k => {
-      let v = read(k);
-      if (k === IMM) v = v && isObj(v) && v.line ? { line: v.line } : undefined;     // 임장지도는 그린 선만
-      if (k === SUPO) v = v && isObj(v) && (v.label || v.ratio != null) ? { label: v.label, ratio: v.ratio } : undefined;   // 공급지도 설정은 라벨 모양·수요 비율만
-      if (v !== undefined && v !== null) o[k] = v;
-    });
-    return o;
+  /* 지난번에 맞춘 뒤 이 기기 기록이 그대로인지 → 저장된 글자의 지문만 견줌 (다음에 열었을 때 수 MB 를 풀어 견주지 않음). 이 기기에만 저장 */
+  const SAME = 'autosync.same'; let sameN = 0;
+  async function tagNow() {
+    const t = KEYS.map(k => (k === IMM || k === SUPO ? stable(trim(k, read(k))) : rawOf(k))), b = (rawOf(baseKey()) || '').length;
+    return (await Bg.run('as.parts', partsCore, { t })).join('/') + '//' + baseKey() + b;
+  }
+  async function sameFast() { try { const s = Store.get(SAME, null); return !!s && s.k === KEYS.length && !!rawOf(baseKey()) && s.t === await tagNow(); } catch (e) { return false; } }
+  /** 방금 맞춘 상태(= 기준)와 이 기기가 똑같을 때만 지문을 적어 둠 */
+  async function keepSame() {
+    if (dirty()) return; const n = ++sameN;
+    try { const t = await tagNow(); if (n !== sameN || dirty()) return; const s = Store.get(SAME, null); if (!s || s.t !== t || s.k !== KEYS.length) Store.set(SAME, { k: KEYS.length, t }); } catch (e) { /* 무시 */ }
+  }
+  const breath = () => new Promise(r => setTimeout(r, 0));
+  /** 견주기 전에 이 기기·기준의 한판정리 조각을 화면과 따로 나눠 둠 */
+  async function warmAll() {
+    const l = read(OPK); await warm(l, rawOf(OPK)); await breath();
+    const b = baseNow(); if (b) await warm(b[OPK], rawOf(baseKey()), OPK);
   }
   function editing() {
     const a = document.activeElement;
@@ -225,6 +279,7 @@ const AutoSync = (() => {
   }
   /** 받은 변경을 이 기기에 적용 — 안전 보관(js/safety.js)이 있으면 "급감 경고 배너"는 끄고(이미 확인을 거침) 보관·기록만 함 */
   const applyLocal = (m, msg) => (typeof Safety !== 'undefined' && Safety.quiet ? Safety.quiet(() => applyLocalRaw(m, msg)) : applyLocalRaw(m, msg));
+  let nApplied = 0;                                 // 지금까지 받아서 바꾼 묶음 수 (휴대폰 화면이 '바뀐 게 있을 때만' 다시 그리도록)
   function applyLocalRaw(m, msg) {
     const cur = readLocal(), chg = (keys) => keys.some(k => !sameKey(k, m[k], cur[k]));
     const put = (k) => { if (m[k] === undefined) Store.remove(k); else { Store.set(k, m[k]); if (k === OPK && Store.raw) memo.set(k, { raw: Store.raw(k), val: m[k] }); } };
@@ -276,6 +331,7 @@ const AutoSync = (() => {
       if (typeof SupplyMap !== 'undefined' && SupplyMap.reload) SupplyMap.reload();
       n++;
     }
+    nApplied += n;
     if (n) U.toast(msg || '☁ 다른 기기에서 고친 시세트래킹·1등뽑기·앞마당·지도 라벨·원페이지·비교·랜드마크·임장지도·공급지도·시세지도 기록을 받아 왔습니다.');
   }
 
@@ -363,6 +419,7 @@ const AutoSync = (() => {
     const data = { ...out }, op = data[OPK]; delete data[OPK];
     const was = { ...((got.doc && got.doc.data) || {}) }; delete was[OPK];
     const keys = [...new Set([...Object.keys(data), ...Object.keys(was)])], mainChg = !!got.fresh || !sameIn(keys, data, was);
+    if (isObj(op) && !partMemo.has(op)) await warm(op, JSON.stringify(op));
     const M = parts(op), idx = got.idx, none = !isObj(op);
     const ups = [], next = {}, drop = [];
     let opChg = !!got.fresh;
@@ -463,9 +520,12 @@ const AutoSync = (() => {
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const B = await backend();
-        if (B.head && force !== true && cfg.seen && cfg.seen === seenTag(B, await B.head().catch(() => null)) && baseNow() && sameAll(readLocal(), baseNow())) {
+        const still = B.head && force !== true && cfg.seen && cfg.seen === seenTag(B, await B.head().catch(() => null)), fast = still && await sameFast();
+        if (!fast) await warmAll();
+        if (still && (fast || (baseNow() && sameAll(readLocal(), baseNow())))) {
           if (!v2state) v2state = cfg.seen.includes('/2:') ? 'on' : mode() !== 'google' ? '' : cfg.v2fail ? 'fail' : 'off';
-          setMark(readLocal()); cfg.last = Date.now(); saveCfg(); err = ''; needLogin = false;      // 저장소도 이 기기도 그대로 → 내려받지 않음
+          if (fast) markNow(); else { setMark(readLocal()); keepSame(); }
+          cfg.last = Date.now(); saveCfg(); err = ''; needLogin = false;      // 저장소도 이 기기도 그대로 → 내려받지 않음
           break;
         }
         const local = readLocal(), base = baseNow();
@@ -510,8 +570,12 @@ const AutoSync = (() => {
           }
         }
         const nb = got.v2 ? { ...merged, __v2: { uid: B.uid, k: V2K, dv: newer ? -1 : dv, ov } } : merged, ob = baseNow();
-        if (!ob || !sameAll(nb, ob) || !same(nb.__v2, ob.__v2)) { Store.set(baseKey(), nb); if (Store.raw) memo.set(baseKey(), { raw: Store.raw(baseKey()), val: nb }); }
-        setMark(merged);
+        if (!ob || !sameAll(nb, ob) || !same(nb.__v2, ob.__v2)) {
+          const om = memo.get(OPK), opT = om && om.raw && nb[OPK] !== undefined && om.val === nb[OPK] ? om.raw : null;      // 한판정리는 이미 있는 글자를 그대로 씀
+          Store.setText(baseKey(), '{' + Object.keys(nb).filter(k => nb[k] !== undefined).map(k => JSON.stringify(k) + ':' + (k === OPK && opT ? opT : JSON.stringify(nb[k]))).join(',') + '}');
+          memo.set(baseKey(), { raw: Store.raw(baseKey()), val: nb });
+        }
+        setMark(merged); keepSame();
         cfg.seen = newer ? '' : seenTag(B, tag);
         cfg.last = Date.now(); saveCfg(); err = ''; needLogin = false;
         break;
@@ -696,7 +760,7 @@ const AutoSync = (() => {
       b.onclick = openModal;
     }
     takeHash();
-    setMark(readLocal());
+    markNow();
     show();
     // 고친 내용 살피기 (10초마다) → 30초 뒤 올림
     setInterval(() => {
@@ -714,5 +778,5 @@ const AutoSync = (() => {
     if (cfg.mode === 'google' && fbOn()) FbSync.load().then(() => show()).catch((e) => { err = e.message || String(e); show(); });   // 로그인 상태 미리 확인
     if (connected() && cfg.on) setTimeout(sync, 1500);
   }
-  return { init, sync, applyVals, open: openModal, state: () => ({ on: connected() && !!cfg.on, busy, last: cfg.last || 0, err }), _m3: m3, _t: { parts, join, m3op, sameOp, dirty, switchV2, v2: () => v2state }, _snaps: snaps, _restore: restore };   // state: 수집 도우미 자동 반영이 첫 동기화를 기다릴 때 씀 (js/extlink.js)
+  return { init, sync, applyVals, open: openModal, state: () => ({ on: connected() && !!cfg.on, busy, last: cfg.last || 0, err, applied: nApplied }), _m3: m3, _t: { parts, partsCore, stable, print, same, join, m3op, sameOp, dirty, sameFast, tagNow, switchV2, v2: () => v2state }, _snaps: snaps, _restore: restore };   // state: 수집 도우미 자동 반영이 첫 동기화를 기다릴 때 씀 (js/extlink.js)
 })();

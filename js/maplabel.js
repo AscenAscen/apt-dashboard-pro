@@ -32,7 +32,8 @@ const MapLabel = (() => {
     return f.fam;
   }
   const LINE_GAP = 20;            // 점에서 라벨 가장자리까지 이만큼(px) 넘게 멀어지면 연결선을 긋습니다
-  const rd = () => Store.get(KEY, {});
+  const rd = () => Store.view(KEY, null) || {};              // 읽기 전용 (라벨마다 여러 번 읽으므로 한 번 푼 것을 같이 씀 · 고칠 때는 rdw)
+  const rdw = () => Store.get(KEY, null) || {};
   const wr = (o) => Store.set(KEY, o);
 
   /* ═══ 순수 계산 (화면 없이도 시험할 수 있게 따로 둠) ═══ */
@@ -86,15 +87,16 @@ const MapLabel = (() => {
   /** 새 자리 계산 (js/labfree.js 의 arrange — 홈·시세지도와 같은 방식, 2026.12.24): 라벨끼리 절대 안 겹치고, 연결선이 다른 라벨을 지나가지 않는 자리.
       붐비면 그 라벨만 조금 작게(0.85 → 0.7배). 자리가 모자라거나 아직 크기를 모르면 null → 위의 layout 으로. 돌려주는 값은 layout 과 같고 k = 줄인 배율 */
   const FK = [1, .85, .7];
-  function layoutFree(items, W, H, zones) {
+  /** 약속으로 돌려줌: 계산은 화면과 따로(LabFree.ask) → 그동안 지도가 멈추지 않음. 그사이 새로 부탁했으면 undefined */
+  async function layoutFree(items, W, H, zones, key = {}) {
     if (typeof LabFree === 'undefined' || !W || !H) return null;
     const on = items.filter(it => it.x >= 0 && it.y >= 0 && it.x <= W && it.y <= H).sort((a, b) => ((a.order || 0) - (b.order || 0)) || (a.y - b.y)), n = on.length, out = new Map(); if (!n) return out;
-    const r = LabFree.arrange({ W, H, zones, up: 12, ms: n > 60 ? 90 : 50, items: on.map((it, i) => {
+    const r = await LabFree.ask(key, { W, H, zones, up: 12, sqs: [[1, n > 60 ? 250 : 80], [.8, 150], [.65, 150], [.5, 150], [.4, 150]], items: on.map((it, i) => {
       const q = 1.5 - i / n, f = it.fx != null ? [[it.w, it.h, 0]] : FK.map((k, j) => [it.w * k, it.h * k, [0, 60, 130][j] * q]);
       return { x: it.x, y: it.y, f, fix: it.fx != null ? { x0: it.fx - it.w / 2, y0: it.fy - it.h / 2 } : undefined };
     }) });
-    if (!r) return null;
-    on.forEach((it, i) => { const a = r.at[i], x = (a.x0 + a.x1) / 2, y = (a.y0 + a.y1) / 2; out.set(it.id, { x, y, k: it.fx != null ? 1 : FK[a.k], manual: it.fx != null, line: rectGap({ l: a.x0, t: a.y0, r: a.x1, b: a.y1 }, it.x, it.y) > LINE_GAP }); });
+    if (!r) return r;
+    on.forEach((it, i) => { const a = r.at[i], x = (a.x0 + a.x1) / 2, y = (a.y0 + a.y1) / 2; out.set(it.id, { x, y, k: (it.fx != null ? 1 : FK[a.k]) * (r.sq || 1), manual: it.fx != null, line: rectGap({ l: a.x0, t: a.y0, r: a.x1, b: a.y1 }, it.x, it.y) > LINE_GAP }); });
     return out;
   }
 
@@ -113,9 +115,9 @@ const MapLabel = (() => {
     const gKey = `${key}:_g`, iKey = (id) => `${key}:${id}`;
     const G = () => { const g = { ...DEF, ...(rd()[gKey] || {}) }; if (g.dr == null || (g.bd && (rd()[gKey] || {}).dr == null)) g.dr = g.bd ? 1 : 0; return g; };   // 예전 '하락률 뱃지' 켜 둔 분은 하락률 켬
     const I = (id) => rd()[iKey(id)] || {};
-    const setG = (patch) => { const a = rd(); a[gKey] = { ...(a[gKey] || {}), ...patch }; wr(a); };
+    const setG = (patch) => { const a = rdw(); a[gKey] = { ...(a[gKey] || {}), ...patch }; wr(a); };
     function setI(id, patch, del = []) {
-      const a = rd(), cur = { ...(a[iKey(id)] || {}), ...patch };
+      const a = rdw(), cur = { ...(a[iKey(id)] || {}), ...patch };
       del.forEach(k => delete cur[k]);
       if (Object.keys(cur).length) a[iKey(id)] = cur; else delete a[iKey(id)];
       wr(a);
@@ -181,17 +183,17 @@ const MapLabel = (() => {
     /* ── 라벨 한 줄 만들기 ── */
     function build(item) {
       const dotEl = document.createElement('div'); dotEl.className = 'mldot'; dotEl.style.background = item.color || '#ff3b30';
-      const el = document.createElement('div'); el.className = 'mllabel'; el.textContent = item.text; el.style.borderLeftColor = item.color || '#ff3b30';
-      const dotOv = new kakao.maps.CustomOverlay({ position: LL(item.pos), content: dotEl, xAnchor: 0.5, yAnchor: 0.5, zIndex: 6, clickable: true });
-      const lblOv = new kakao.maps.CustomOverlay({ position: LL(item.pos), content: el, xAnchor: 0.5, yAnchor: 0.5, zIndex: 7, clickable: true });
+      const el = document.createElement('div'); el.className = 'mllabel'; el.style.visibility = 'hidden'; el.textContent = item.text;      // 자리가 정해지면 보임 el.style.borderLeftColor = item.color || '#ff3b30';
+      const dotOv = KMap.label({ position: LL(item.pos), content: dotEl, xAnchor: 0.5, yAnchor: 0.5, zIndex: 6, clickable: true });      // 라벨마다 따로 올리지 않고 한 판에 모아 올림 (js/kakao.js)
+      const lblOv = KMap.label({ position: LL(item.pos), content: el, xAnchor: 0.5, yAnchor: 0.5, zIndex: 7, clickable: true });
       const line = new kakao.maps.Polyline({ path: [LL(item.pos), LL(item.pos)], strokeWeight: 1.5, strokeColor: item.color || '#ff3b30', strokeOpacity: 0.9 });
       dotOv.setMap(map); lblOv.setMap(map);
-      const row = { item, dotEl, el, dotOv, lblOv, line, shown: true, lineOn: false };
+      const row = { item, dotEl, el, dotOv, lblOv, line, shown: true, lineOn: false, sg: null };
       // 점은 눌러도 지도가 끌려가지 않게 · 라벨은 편집 모드에서만 끊음 (옮기는 방법이 '바로 끌기'면 눌렀을 때부터 라벨이 움직이고, '꾹 눌러 끌기'·'끄기'면 바로 끌 때 지도가 밀림)
       ['mousedown', 'touchstart', 'pointerdown'].forEach(t => { dotEl.addEventListener(t, (e) => e.stopPropagation()); el.addEventListener(t, (e) => { if (edit || (G().mv || 'now') === 'now') e.stopPropagation(); }); });
       el.addEventListener('touchmove', (e) => { if (drag) { e.preventDefault(); e.stopPropagation(); } }, { passive: false });
       el.addEventListener('contextmenu', (e) => { if (pend || drag) e.preventDefault(); });
-      dotEl.addEventListener('click', () => { if (!edit && o.onPick) o.onPick(item); });
+      dotEl.addEventListener('click', () => { if (!edit && o.onPick) o.onPick(row.item); });
       el.addEventListener('pointerdown', (e) => onDown(e, row));
       el.addEventListener('pointermove', (e) => onMove(e, row));
       el.addEventListener('pointerup', (e) => onUp(e, row));
@@ -265,9 +267,12 @@ const MapLabel = (() => {
       });
       if (it.sub) el.appendChild(mk('span', 'mlsub', it.sub));
     }
-    function style(row) {
+    /** 라벨 모양·글자. soft 면 지난번과 같을 때 건너뜀 (지도를 움직일 때마다 모든 라벨을 다시 만들지 않게) */
+    function style(row, soft) {
       const e = eff(row.item.id);
       const g = G(), i = I(row.item.id), col = i.c || row.item.color || '#ff3b30';
+      const sg = JSON.stringify([g, i, edit, edit && sel === row.item.id, map.getLevel() >= ZLV]);
+      if (soft && row.sg === sg) return; row.sg = sg;
       row.el.style.fontSize = e.f + 'px'; row.el.style.transform = `scale(${e.s})`;
       row.el.style.fontFamily = useFont(g.ff || '');
       row.el.className = 'mllabel' + (g.ds ? ' ds-' + g.ds : '') + (row.item.cls ? ' ' + row.item.cls : '');
@@ -347,7 +352,7 @@ const MapLabel = (() => {
     }
     /** 점 → 라벨 가장자리 연결선 그리기 (라벨 중심 cx,cy 는 화면 좌표) */
     function drawLine(row, cx, cy) {
-      const proj = map.getProjection(), e = eff(row.item.id), k = e.s * (row.k || 1), w = (row.el.offsetWidth || 60) * k, h = (row.el.offsetHeight || 20) * k;
+      const proj = map.getProjection(), e = eff(row.item.id), k = e.s * (row.k || 1), w = (row.w || row.el.offsetWidth || 60) * k, h = (row.h || row.el.offsetHeight || 20) * k;      // 크기는 놓기 전에 잰 값을 씀
       const dot = proj.containerPointFromCoords(LL(row.item.pos));
       if (rectGap(box(cx, cy, w, h), dot.x, dot.y) <= LINE_GAP) { if (row.lineOn) { row.line.setMap(null); row.lineOn = false; } return; }
       const ep = edgePoint(cx, cy, w, h, dot.x, dot.y);
@@ -356,9 +361,20 @@ const MapLabel = (() => {
     }
 
     /* ── 전체 다시 배치 ── */
-    function relayout() {
-      if (!rows.size || drag) return;
-      const proj = map.getProjection(), lv = map.getLevel(), list = [], vis = new Set();
+    const LK_ = {}; let tok = 0, um = 0;                                    // LK_: 자리 계산을 부탁할 때 쓰는 이름표 (늦은 결과는 버림)
+    let wT = null; const waiting = (on) => { const n = map.getNode(); clearTimeout(wT); if (n) n.classList.toggle('ml-wait', on); if (on) wT = setTimeout(() => waiting(false), 5000); };      // 확대·축소 직후 새 자리가 정해질 때까지 라벨을 잠깐 가림 (겹쳐 보이지 않게)
+    /** 놓는 중에 또 부르면: 보는 곳이 그대로면 끝난 뒤 한 번 더, 지도가 움직였으면 바로 새로 시작 */
+    let run_ = null;
+    async function relayout() {
+      if (run_ && run_.lv === map.getLevel() && run_.c.equals(map.getCenter())) { run_.again = true; return; }
+      const me = run_ = { lv: map.getLevel(), c: map.getCenter(), again: false };
+      try { await place(); } finally { if (run_ === me) { run_ = null; if (me.again) queue(); } }
+    }
+    async function place() {
+      if (!rows.size || drag) return waiting(false);
+      const my = ++tok, c0 = map.getCenter();
+      const proj = map.getProjection(), lv = map.getLevel(), list = [], vis = new Set(), B0 = map.getNode().getBoundingClientRect(), on = [];
+      if (!B0.width || !B0.height) return;                                                      // 탭이 숨어 있으면 다음에 열 때
       let unmeasured = false;
       for (const row of rows.values()) {
         const it = row.item, rank = it.rank || 0;
@@ -366,10 +382,14 @@ const MapLabel = (() => {
         const show = hid ? edit : (edit || !(rank >= 1 && lv >= 10) && !(rank >= 2 && lv >= 8));      // 멀리 보면 낮은 등급 이름표는 숨김
         if (row.dotShown !== (!hid || edit)) { row.dotShown = !hid || edit; row.dotOv.setMap(row.dotShown ? map : null); }
         if (show !== row.shown) { row.lblOv.setMap(show ? map : null); row.shown = show; }
-        style(row);
-        if (!show) { if (row.lineOn) { row.line.setMap(null); row.lineOn = false; } continue; }
-        const e = eff(it.id), dot = proj.containerPointFromCoords(LL(it.pos)), m = moved.get(it.id) || {};
-        let w = row.el.offsetWidth, h = row.el.offsetHeight;
+        const dot = proj.containerPointFromCoords(LL(it.pos)), out = !(dot.x >= 0 && dot.y >= 0 && dot.x <= B0.width && dot.y <= B0.height);
+        if (!show || out) { if (row.lineOn) { row.line.setMap(null); row.lineOn = false; } if (show && row.el.style.visibility !== 'hidden') row.el.style.visibility = 'hidden'; continue; }      // 화면 밖 단지의 라벨은 만들지도 재지도 않음
+        on.push([row, dot]);
+      }
+      on.forEach(([row]) => style(row, true));                                                  // 먼저 모두 고치고(쓰기)
+      for (const [row, dot] of on) {                                                            // 그다음 한꺼번에 잼(읽기) — 섞으면 라벨 수만큼 화면 배치를 다시 함
+        const it = row.item, rank = it.rank || 0, e = eff(it.id), m = moved.get(it.id) || {};
+        let w = row.w = row.el.offsetWidth, h = row.h = row.el.offsetHeight;
         if (!w || !h) { unmeasured = true; w = Math.max(40, it.text.length * e.f * 0.95 + 14); h = (e.f * 1.3 + 6) * (it.lines && row.el.classList.contains('multi') ? it.lines.length + 1 : 1); }
         const f = m.dy != null ? proj.containerPointFromCoords(LL({ lat: it.pos.lat + m.dy, lng: it.pos.lng + m.dx })) : null;
         list.push({ id: it.id, x: dot.x, y: dot.y, w: w * e.s, h: h * e.s, fx: f ? f.x : null, fy: f ? f.y : null, order: rank });
@@ -377,30 +397,35 @@ const MapLabel = (() => {
       }
       const nd = map.getNode(), host = nd.parentElement, B = nd.getBoundingClientRect(), zones = host ? [...host.querySelectorAll('.lk-btn,.lk-legend,.pmlegend,.lk-panel')].filter(x => !x.hidden && x.offsetWidth && !nd.contains(x)).map(x => { const r = x.getBoundingClientRect(); return { x0: r.left - B.left, y0: r.top - B.top, x1: r.right - B.left, y1: r.bottom - B.top }; }) : [];
       if (!cap && B.width > 700 && typeof LabFree !== 'undefined') zones.push(...LabFree.zoomZones(map, B.width, B.height));      // 카카오 확대·축소 버튼
-      const free = unmeasured ? null : layoutFree(list, B.width, B.height, zones), out = free || layout(list, 8);
+      const free = unmeasured ? null : await layoutFree(list, B.width, B.height, zones, LK_);
+      if (my !== tok || free === undefined) return;                                             // 그사이 다시 놓기 시작함
+      if (drag || map.getLevel() !== lv || !map.getCenter().equals(c0)) { queue(); return; }      // 계산하는 동안 지도가 움직였으면 움직임이 끝난 뒤 다시
+      const out = free || layout(list, 8);
       for (const id of vis) { const row = rows.get(id), off = !!free && !out.has(id); row.el.style.visibility = off ? 'hidden' : ''; if (off && row.lineOn) { row.line.setMap(null); row.lineOn = false; } }      // 단지가 화면 밖이면 라벨도 가림
       for (const [id, p] of out) {
-        const row = rows.get(id); row.k = p.k || 1;
-        if (row.k !== 1) row.el.style.transform = `scale(${eff(id).s * row.k})`;
+        const row = rows.get(id); row.k = p.k || 1; row.el.style.transform = `scale(${eff(id).s * row.k})`;
         row.lblOv.setPosition(proj.coordsFromContainerPoint(new kakao.maps.Point(p.x, p.y)));
         if (p.line) drawLine(row, p.x, p.y); else if (row.lineOn) { row.line.setMap(null); row.lineOn = false; }
       }
       /* 카카오는 라벨을 처음 그릴 때 잰 크기로 가운데를 맞춤 → 멀리 볼 때 이름이 빠지는 등 크기가 바뀌면 어긋나므로, 실제 자리를 재서 바로잡음 (선 끝과 라벨이 맞닿게) */
       const fix = [...out].map(([id, p]) => { const row = rows.get(id), r = row.el.getBoundingClientRect(), t = row.tr || [0, 0]; return [row, Math.round(p.x - ((r.left + r.right) / 2 - B.left - t[0])), Math.round(p.y - ((r.top + r.bottom) / 2 - B.top - t[1]))]; });
       fix.forEach(([row, x, y]) => { if (!isFinite(x) || !isFinite(y)) return; row.tr = [x, y]; row.el.style.translate = x || y ? `${x}px ${y}px` : ''; });
-      if (unmeasured) setTimeout(relayout, 80);
+      waiting(false); if (!unmeasured) um = 0; else if (um < 12) setTimeout(relayout, 80 * ++um);      // 아직 크기를 못 잰 라벨이 있으면 조금 뒤 다시 (끝없이 되풀이하지는 않음)
     }
     const queue = () => { clearTimeout(timer); timer = setTimeout(relayout, 30); };
     kakao.maps.event.addListener(map, 'idle', queue);
     let lastLv = map.getLevel();
-    kakao.maps.event.addListener(map, 'zoom_changed', () => { const lv = map.getLevel(); if ((lv >= ZLV) !== (lastLv >= ZLV)) { for (const r of rows.values()) style(r); } lastLv = lv; });
+    kakao.maps.event.addListener(map, 'zoom_changed', () => { const lv = map.getLevel(); waiting(true); queue(); if ((lv >= ZLV) !== (lastLv >= ZLV)) { for (const r of rows.values()) style(r); } lastLv = lv; });
 
     /* ── 항목 바꾸기 ── */
     function set(items) {
-      for (const r of rows.values()) { r.dotOv.setMap(null); r.lblOv.setMap(null); r.line.setMap(null); }
-      rows.clear();
-      if (sel && !items.some(x => x.id === sel)) sel = null;
-      for (const it of items) rows.set(it.id, build(it));
+      const ids = new Set(items.map(x => x.id));                            // 있던 라벨은 그대로 두고 바뀐 것만 (예전엔 매번 모두 지우고 새로 만들었음)
+      for (const [id, r] of [...rows]) if (!ids.has(id)) { r.dotOv.setMap(null); r.lblOv.setMap(null); r.line.setMap(null); rows.delete(id); moved.delete(id); }
+      if (sel && !ids.has(sel)) sel = null;
+      for (const it of items) {
+        const r = rows.get(it.id); if (!r) { rows.set(it.id, build(it)); continue; }
+        const a = r.item.pos, b = it.pos; r.item = it; r.sg = null; if (a.lat !== b.lat || a.lng !== b.lng || r.px !== `${b.lat},${b.lng}`) { r.dotOv.setPosition(LL(b)); r.px = `${b.lat},${b.lng}`; }
+      }
       syncCtl(); queue();
     }
 
@@ -466,7 +491,7 @@ const MapLabel = (() => {
       const k = e.target.dataset.ml; if (!k) return;
       if (k === 'capture') setCapture(true);
       if (k === 'add') { adding = !adding; syncCtl(); if (adding) U.toast('지도에서 라벨을 놓을 곳을 한 번 누르세요. (취소: Esc)'); }
-      if (k === 'unhide') { const a = rd(); let n = 0; Object.keys(a).filter(x => x.startsWith(key + ':')).forEach(x => { if (a[x].hide) { delete a[x].hide; n++; if (!Object.keys(a[x]).length) delete a[x]; } }); wr(a); relayout(); U.toast(n ? `숨긴 라벨 ${n}개를 다시 보이게 했습니다.` : '숨긴 라벨이 없습니다.'); }
+      if (k === 'unhide') { const a = rdw(); let n = 0; Object.keys(a).filter(x => x.startsWith(key + ':')).forEach(x => { if (a[x].hide) { delete a[x].hide; n++; if (!Object.keys(a[x]).length) delete a[x]; } }); wr(a); relayout(); U.toast(n ? `숨긴 라벨 ${n}개를 다시 보이게 했습니다.` : '숨긴 라벨이 없습니다.'); }
       if (sel && k === 'idel') {
         const r = rows.get(sel);
         if (r && r.item.user) { if (!confirm('이 메모 라벨을 지울까요?')) return; const id = sel; sel = null; setI(id, {}, ['t', 'c', 's', 'f', 'dy', 'dx', 'hide']); if (o.onDelete) o.onDelete(id); syncCtl(); return; }

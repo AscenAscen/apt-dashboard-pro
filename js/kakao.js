@@ -61,6 +61,14 @@ const KMap = (() => {
     return map;
   }
 
+  /** 지도 칸 안의 안내 글 요소. 지도를 만들면 칸 안이 비워지므로 요소를 기억해 두었다가 다시 붙여 씀
+      (2026.12.25 고침: 두 번째부터는 요소가 없어서 멈추고, 지도가 새 조건으로 안 바뀌던 것) */
+  const NOTES = new Map();
+  function note(id, box) {
+    let e = document.getElementById(id) || NOTES.get(id); if (!e) { e = document.createElement('p'); e.id = id; e.className = 'empty'; e.hidden = true; }
+    NOTES.set(id, e); if (!e.isConnected) { e.hidden = true; e.style.cssText = 'z-index:5;background:color-mix(in srgb,var(--panel2,#1b1b1f) 82%,transparent)'; box.appendChild(e); } return e;
+  }
+
   /** 점 + 이름표. color 기본 빨강. 돌려받은 값의 remove() 로 지움. opt = { cls: 추가 모양 이름, onClick: 눌렀을 때 할 일 } */
   function dot(map, p, label, color = '#ff3b30', opt = {}) {
     const el = document.createElement('div');
@@ -72,6 +80,61 @@ const KMap = (() => {
     const off = label ? tag(map, { p, el, lab: el.lastElementChild, dot: el.firstElementChild }) : () => {};
     return { remove: () => { off(); ov.setMap(null); } };
   }
+
+  /* ═════════ 라벨을 한 판에 모아 올리기 (2026.12.25 속도) ═════════
+     카카오 CustomOverlay 는 하나 올릴 때마다, 또 지도가 움직일 때마다 크기를 재서 자리를 다시 잡음 → 라벨 수백 개를 따로따로 올리면 지도가 버벅임.
+     → 크기 0인 빈 판 하나만 지도에 올리고 라벨은 그 안에 직접 놓음. 지도를 끌면 판째로 따라오고, 확대·축소했을 때만 라벨마다 위치를 다시 적음(크기는 재지 않음).
+     쓰는 법은 CustomOverlay 와 같음: const ov = KMap.label({ position, content, xAnchor, yAnchor, zIndex, clickable }); ov.setMap(map) · getMap · setZIndex · setPosition …
+     · 판은 층(zIndex 1~5 · 6~19 · 20~)과 누를 수 있는지에 따라 나뉨 → 동 번호·경계선 같은 다른 겹과의 위아래 순서가 예전과 같음. sheet: '이름' 을 주면 그 이름의 판 하나에만 모음 (층 = sheetZ) */
+  const SHEETS = new WeakMap(), bandOf = (z) => (z >= 20 ? 20 : z >= 6 ? 6 : 1);
+  class Sheet {
+    constructor(map, z, click) {
+      this.map = map; this.items = new Set(); this.lv = map.getLevel();
+      const el = this.el = document.createElement('div'); el.className = 'kl-sheet'; el.style.cssText = 'position:relative;width:0;height:0';
+      this.c = map.getCenter(); this.ov = new kakao.maps.CustomOverlay({ position: this.c, content: el, xAnchor: 0, yAnchor: 0, zIndex: z, clickable: click }); this.ov.setMap(map);
+    }
+    /** 판을 지금 지도 가운데로 옮기고, 라벨마다 판에서 떨어진 거리를 다시 적음 */
+    seat() {
+      const map = this.map, pr = map.getProjection(); this.lv = map.getLevel(); this.c = map.getCenter(); this.ov.setPosition(this.c);
+      const a = pr.containerPointFromCoords(this.c); for (const L of this.items) L._at(pr, a);
+    }
+    /** 확대 단계가 바뀌었거나 위치가 어긋났으면 다시 */
+    check() {
+      if (!this.items.size) return; if (this.map.getLevel() !== this.lv) return this.seat();
+      const pr = this.map.getProjection(), a = pr.containerPointFromCoords(this.c), L = this.items.values().next().value, p = pr.containerPointFromCoords(L.p);
+      if (Math.abs(Math.round(p.x - a.x) - L.x) > 1 || Math.abs(Math.round(p.y - a.y) - L.y) > 1) this.seat();
+    }
+    add(L) {
+      if (this.map.getLevel() !== this.lv) this.seat();
+      const pr = this.map.getProjection(); this.items.add(L); L._at(pr, pr.containerPointFromCoords(this.c)); this.el.appendChild(L.w);
+    }
+    cut(L) { this.items.delete(L); L.w.remove(); }
+  }
+  function sheetOf(map, key, z, click) {
+    let m = SHEETS.get(map);
+    if (!m) { SHEETS.set(map, m = new Map()); const again = () => m.forEach(s => s.check()); kakao.maps.event.addListener(map, 'zoom_changed', again); kakao.maps.event.addListener(map, 'idle', again); }
+    const k = `${key}|${z}|${click ? 1 : 0}`; let s = m.get(k); if (!s) m.set(k, s = new Sheet(map, z, click)); return s;
+  }
+  const FX = { 0: 'flex-start', 0.5: 'center', 1: 'flex-end' };
+  class Label {
+    constructor(o) {
+      this.p = o.position; this.z = o.zIndex || 0; this.click = !!o.clickable; this.key = o.sheet || ''; this.sz = o.sheetZ || 0; this.x = this.y = NaN; this.m = this.s = null;
+      const w = this.w = document.createElement('div'); w.className = 'kl'; w.style.cssText = `position:absolute;left:0;top:0;width:0;height:0;display:flex;white-space:nowrap;justify-content:${FX[o.xAnchor ?? 0.5]};align-items:${FX[o.yAnchor ?? 0.5]};z-index:${this.z}`;
+      this.setContent(o.content); if (o.map) this.setMap(o.map);
+    }
+    setContent(c) { this.ct = c; if (typeof c === 'string') this.w.innerHTML = c; else { this.w.textContent = ''; if (c) this.w.appendChild(c); } const e = this.w.firstElementChild; if (e) e.style.flex = 'none'; }
+    getContent() { return this.ct; }
+    _at(pr, a) { const q = pr.containerPointFromCoords(this.p), x = Math.round(q.x - a.x), y = Math.round(q.y - a.y); if (x !== this.x || y !== this.y) { this.x = x; this.y = y; this.w.style.transform = `translate(${x}px,${y}px)`; } }
+    _sheet() { return sheetOf(this.m, this.key, this.key ? this.sz : bandOf(this.z), this.click); }
+    setMap(m) { m = m || null; if (m === this.m) return; if (this.s) { this.s.cut(this); this.s = null; } this.m = m; if (m) { this.s = this._sheet(); this.s.add(this); } }
+    getMap() { return this.m; }
+    setZIndex(z) { if (z === this.z) return; this.z = z; this.w.style.zIndex = z; if (this.m) { const s = this._sheet(); if (s !== this.s) { this.s.cut(this); this.s = s; s.add(this); } } }
+    getZIndex() { return this.z; }
+    setPosition(p) { this.p = p; if (this.s) { const pr = this.m.getProjection(); this._at(pr, pr.containerPointFromCoords(this.s.c)); } }
+    getPosition() { return this.p; }
+    setVisible(v) { this.w.style.visibility = v ? '' : 'hidden'; }
+  }
+  const label = (o) => new Label(o);
 
   /** 점선 + 가운데 거리 표시 */
   function line(map, a, b, color = '#ff3b30', text) {
@@ -175,5 +238,5 @@ const KMap = (() => {
     return new Promise(res => new S.Places().keywordSearch(q, (list, st, page) => res(st === S.Status.OK ? page.totalCount : 0), { location: LL(p), radius }));
   }
 
-  return { ready, needKeyHtml, load, geocode, km, create, dot, line, circle, fit, category, keyword, keywordCount, LL, tag };
+  return { ready, needKeyHtml, load, geocode, km, create, dot, line, circle, fit, category, keyword, keywordCount, LL, tag, label, note };
 })();

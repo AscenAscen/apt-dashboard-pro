@@ -57,7 +57,7 @@ const ImjangMap = (() => {
     const rec = { state: 'loading', list: [], tp: null };
     rec.p = (async () => {
       const r = regs.get(code); if (!r) { rec.state = 'none'; return; }
-      const [idx, kp, nm] = await Promise.all([Data.index(code), Data.kapt(code), namesP, Nm.want([`${code}|`]).catch(() => {})]);
+      const [idx, kp, keys] = await Promise.all([Data.index(code), Data.kapt(code), Data.keysOf(code), Nm.want([`${code}|`]).catch(() => {})]);
       const by = new Map();
       const get = (key) => {
         if (!by.has(key)) {
@@ -71,7 +71,7 @@ const ImjangMap = (() => {
         }
         return by.get(key);
       };
-      for (const key of (nm && nm.r && nm.r[code]) || []) get(key);
+      for (const key of keys) get(key);
       for (const key of Object.keys(idx.c || {})) get(key);
       rec.list = [...by.values()];
       rec.list.forEach(cx => { cx.name = Nm.text(cx.id, cx.name); });      // 다른 탭과 같은 이름(네이버 이름)으로
@@ -785,7 +785,6 @@ const ImjangMap = (() => {
     st.codes = Array.isArray(st.codes) ? st.codes : [];
     SchoolKit.onLoad(midRepaint);                                  // 학교 자료가 도착하면 중학교 핀 색·글자를 다시 칠함
     regList = await Data.regions(); regs = new Map(regList.map(r => [r[0], r]));
-    namesP = Data.names().catch(() => null);
     st.codes = st.codes.filter(c => regs.has(c));
     build();
     document.addEventListener('keydown', (e) => {

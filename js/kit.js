@@ -90,7 +90,7 @@ const Kit = (() => {
     try { Land.all().forEach(l => recQ(l.id, l)); } catch (e) { /* 무시 */ }
     const sv = Store.get('apt.yardSurveys.v1', {}) || {};
     Object.values(sv).sort((a, b) => String(b.date).localeCompare(String(a.date))).forEach(v => { const m = String(v.date || '').slice(0, 7).replace('-', ''); for (const id of Object.keys(v.q || {})) put(id, m, v.q[id]?.s, v.date); });
-    for (const it of Object.values(Store.get('apt.onepan.v1', {}) || {})) for (const g of Object.keys(it?.h || {})) for (const m of Object.keys(it.h[g])) put(`${it.code}|${it.key || it.n}#${g}`, m, it.h[g][m]?.s, it.h[g][m]?.at);
+    for (const it of Object.values(Store.view('apt.onepan.v1', {}) || {})) for (const g of Object.keys(it?.h || {})) for (const m of Object.keys(it.h[g])) put(`${it.code}|${it.key || it.n}#${g}`, m, it.h[g][m]?.s, it.h[g][m]?.at);
     const out = new Map();
     by.forEach((r, code) => {
       let sum = 0, m = 0;
@@ -105,10 +105,11 @@ const Kit = (() => {
 /* ───────────── 단지 세대수 찾기 (2026.12.24) ─────────────
    신고가·급락 표처럼 이름만 있는 목록에 세대수를 붙임. 단지 요약(data/cx/시도.json)의 동·이름으로 찾음 */
 const HhOf = (() => {
-  const m = new Map(), got = new Set(), k = (code, dong, name) => `${code}|${String(dong || '').replace(/\s/g, '')}|${String(name || '').replace(/\s/g, '')}`;
+  const nz = (t) => { t = String(t || ''); return t.indexOf(' ') < 0 ? t : t.replace(/\s/g, ''); };
+  const m = new Map(), got = new Set(), k = (code, dong, name) => `${code}|${nz(dong)}|${nz(name)}`;
   async function load(codes) {
     const sds = [...new Set([...codes].map(c => String(c).slice(0, 2)))].filter(s => !got.has(s));
-    for (const j of await Promise.all(sds.map(sd => Data.cx(sd).catch(() => null)))) for (const r of (j && j.rows) || []) { const p = String(r[1]).split('|'), id = k(r[0], p[0], p.slice(2).join('|')); if (r[4] && !m.has(id)) m.set(id, +r[4]); }
+    for (const j of await Promise.all(sds.map(sd => Data.cx(sd).catch(() => null)))) for (const r of (j && j.rows) || []) { if (!r[4]) continue; const t = String(r[1]), a = t.indexOf('|'), b = t.indexOf('|', a + 1), id = k(r[0], t.slice(0, a), t.slice(b + 1)); if (!m.has(id)) m.set(id, +r[4]); }
     sds.forEach(s => got.add(s));
   }
   return { load, of: (code, dong, name) => m.get(k(code, dong, name)) || null,
@@ -234,22 +235,26 @@ const Pins = (() => {
    가격을 저장할 때마다 직전 상태와 견주어, "이미 적혀 있던 값이 바뀌거나 지워진 경우"만 남깁니다. (새로 적는 것은 남기지 않음) */
 const QLog = (() => {
   const KEY = 'apt.qlog.v1', MAX = 400, NAMES = { s: '매매', r: '전세', sn: '매매 매물', rn: '전세 매물' };
-  let prev = null;
-  const flat = (recs) => { const m = new Map(); for (const { id, rec } of recs) for (const ym in rec.quotes || {}) for (const f in rec.quotes[ym]) m.set(`${id}\t${ym}\t${f}`, rec.quotes[ym][f]); return m; };
+  let prev = null;                                             // id → { 달: { 칸: 값 } } — 지난번에 본 값의 복사본
+  const copyQ = (q) => { const o = {}; for (const ym in q) { const a = q[ym], b = o[ym] = {}; for (const f in a) b[f] = a[f]; } return o; };
+  /* 2026.12.25 속도: 저장할 때마다 전체 호가를 표로 새로 만들어 견주던 것을, 단지별로 바로 견주고 바뀐 단지만 다시 적어 둠 */
   function check() {
     if (typeof Tracking === 'undefined') return;
-    const cur = flat(Tracking.allRecords());
-    if (prev) {
-      const changes = [];
-      for (const [k, old] of prev) { const now = cur.get(k); if (now !== old) changes.push([k, old, now ?? null]); }
-      if (changes.length) {
-        const log = Store.get(KEY, []), t = new Date().toISOString().slice(0, 16).replace('T', ' ');
-        if (changes.length > 40) log.unshift({ t, bulk: changes.length });          // 백업 불러오기 같은 일괄 변경
-        else for (const [k, old, now] of changes) { const [id, ym, f] = k.split('\t'); log.unshift({ t, id, ym: +ym, f, a: old, b: now }); }
-        Store.set(KEY, log.slice(0, MAX));
-      }
+    if (!prev) { prev = new Map(); for (const { id, rec } of Tracking.allRecords()) prev.set(id, copyQ(rec.quotes || {})); return; }
+    const changes = [], live = new Set();
+    for (const { id, rec } of Tracking.allRecords()) {
+      live.add(id); const q = rec.quotes || {}, p = prev.get(id); if (!p) { prev.set(id, copyQ(q)); continue; }
+      let diff = false;
+      for (const ym in p) { const a = p[ym], b = q[ym]; for (const f in a) { const now = b ? b[f] : undefined; if (now !== a[f]) { changes.push([`${id}\t${ym}\t${f}`, a[f], now ?? null]); diff = true; } } }
+      if (!diff) for (const ym in q) { const a = p[ym], b = q[ym]; for (const f in b) if (!a || a[f] !== b[f]) diff = true; }      // 새로 적은 칸 (이력에는 안 남김)
+      if (diff) prev.set(id, copyQ(q));
     }
-    prev = cur;
+    for (const [id, p] of prev) if (!live.has(id)) { for (const ym in p) for (const f in p[ym]) if (p[ym][f] !== undefined) changes.push([`${id}\t${ym}\t${f}`, p[ym][f], null]); prev.delete(id); }
+    if (!changes.length) return;
+    const log = Store.get(KEY, []), t = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    if (changes.length > 40) log.unshift({ t, bulk: changes.length });          // 백업 불러오기 같은 일괄 변경
+    else for (const [k, old, now] of changes) { const [id, ym, f] = k.split('\t'); log.unshift({ t, id, ym: +ym, f, a: old, b: now }); }
+    Store.set(KEY, log.slice(0, MAX));
   }
   const all = () => Store.get(KEY, []);
   const clear = () => Store.set(KEY, []);
@@ -268,8 +273,8 @@ const Real = (() => {
     const t = new Date(), d30 = U.ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 30)), d90 = U.ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 90));
     for (const code of new Set(need.map(x => x.code))) {
       if (force) Data.refresh(code);
-      const [data, idx, kp] = await Promise.all([Data.loadYears(code, Math.floor(CONFIG.PEAK_FROM / 10000), t.getFullYear()), Data.index(code), Data.kapt(code)]);
       const mine = need.filter(x => x.code === code), keys = new Set(mine.map(x => x.key));
+      const [data, idx, kp] = await Promise.all([Data.loadKeys(code, keys, Math.floor(CONFIG.PEAK_FROM / 10000), t.getFullYear()), Data.index(code), Data.kapt(code)]);
       const b = new Map(mine.map(x => [x.id, { sale: null, rent: null, peak: null, trough: null, n30: 0, n90: 0, r90: 0, sum: Array(12).fill(0), cnt: Array(12).fill(0),
         buildYear: idx.c[x.key] || null, hh: kp.m[x.key]?.[0] || null, dongs: kp.m[x.key]?.[1] || null, corr: kp.m[x.key]?.[3] || null }]));
       Data.eachTrade(data.sale, k => keys.has(k), (key, tr) => {
@@ -351,12 +356,15 @@ const Finder = (() => {
   async function nvAll() {
     const one = await Data.naverSearch().catch(() => null);
     if (one && one.r) {
-      const out = [];
+      const out = [], P = pace(); let w;
       for (const code of Object.keys(one.r)) {
         const items = []; out.push({ code, items });
-        for (const dn of Object.keys(one.r[code])) for (const [n, nm, t, j, hh, ua, y, x, a] of one.r[code][dn]) items.push({
-          n, nm, t: t || 'A01', dn, j, hh: hh || null, ua: ua ? String(ua) : '', y: y ? 30 + y / 1e5 : null, x: x ? 120 + x / 1e5 : null, lite: 1,
-          a: !a ? [] : Array.isArray(a) ? a.map(([c, k]) => [c || code, k]) : [[code, `${dn}|${j}|${a === 1 ? nm : a}`]] });
+        for (const dn of Object.keys(one.r[code])) {
+          for (const [n, nm, t, j, hh, ua, y, x, a] of one.r[code][dn]) items.push({
+            n, nm, t: t || 'A01', dn, j, hh: hh || null, ua: ua ? String(ua) : '', y: y ? 30 + y / 1e5 : null, x: x ? 120 + x / 1e5 : null, lite: 1,
+            a: !a ? [] : Array.isArray(a) ? a.map(([c, k]) => [c || code, k]) : [[code, `${dn}|${j}|${a === 1 ? nm : a}`]] });
+          if ((w = P(items.length))) await w;
+        }
       }
       return out;
     }
@@ -378,54 +386,89 @@ const Finder = (() => {
     [/(^|[^a-z])xi(?![a-z])/g, '$1자이'],
     [/맨숀/g, '맨션'], [/ⅰ/g, '1'], [/ⅱ/g, '2'], [/ⅲ/g, '3'],
   ];
+  /* 2026.12.25 속도: 전국 4만여 단지를 한 번에 정리하느라 0.5초(느린 기기 2초)씩 멈췄음
+     → ① 이름을 한 가지 표기로 바꾸는 일(norm)은 검색할 때만 필요하므로 뒤로 미루고(쉬는 틈에 조금씩, 먼저 검색하면 그때 마저)
+       ② 목록 만들기는 8ms 씩 끊어서 함 ③ 바꿀 표기가 없는 이름(대부분)은 표기 규칙을 돌지 않음 */
+  const HARD = /[a-z#ⅰ-ⅲ\-]|에스케이|맨숀/, TRIM = /아파트|apt|[·.,()\[\]_]/g;
   const norm = (t) => {
     let s = String(t || '').toLowerCase().replace(/\s+/g, '');
-    for (const [re, to] of BRAND) s = s.replace(re, to);
-    return s.replace(/아파트|apt|[·.,()\[\]_]/g, '');
+    if (HARD.test(s)) for (const [re, to] of BRAND) s = s.replace(re, to);
+    return s.replace(TRIM, '');
   };
+  const rest = () => new Promise(r => { if (window.scheduler && scheduler.yield) scheduler.yield().then(r); else { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); } });
+  /** 긴 일을 8ms 마다 끊기: 200번에 한 번 시계를 보고, 넘었으면 화면에 차례를 넘김 */
+  function pace() { let t = performance.now(), n = 0; return (k) => { if (k == null ? ++n % 200 : (n += 4) % 20) return null; if (performance.now() - t < 8) return null; return rest().then(() => { t = performance.now(); }); }; }
+  let byKey = new Map(), nAt = 0;                    // byKey: "코드|키" → 단지 · nAt: 표기 정리를 마친 개수
+  const regN = new Map();
+  /** 표기 정리 (검색용 글자 n · n2 · w) — 한 단지 */
+  function tidy1(x) {
+    let r = regN.get(x.sido + '|' + x.sgg + x.dong); if (r == null) regN.set(x.sido + '|' + x.sgg + x.dong, r = norm(x.sido + x.sgg + x.dong));
+    x.n = norm(x.name); x.w = r + x.n; const nn = x.nvName && x.nvName !== x.name ? norm(x.nvName) : ''; if (nn && nn !== x.n) { x.n2 = nn; x.w += nn; }
+  }
+  const tidyAll = () => { if (list) while (nAt < list.length) tidy1(list[nAt++]); };
+  /** 쉬는 틈에 조금씩 (이미 다 했으면 바로 끝) */
+  function tidySoon() {
+    if (!list || nAt >= list.length) return;
+    const go = (dl) => { const T = performance.now(); while (nAt < list.length && (dl && dl.timeRemaining ? dl.timeRemaining() > 2 : performance.now() - T < 6)) for (let k = 0; k < 60 && nAt < list.length; k++) tidy1(list[nAt++]); if (nAt < list.length) next(); };
+    const next = () => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 4000 }) : setTimeout(go, 60)); next();
+  }
   function load() { return loading || (loading = load0()); }    // 여러 곳에서 동시에 불러도 한 번만, 모두 끝날 때까지 기다림
   async function load0() {
     state = 'loading';
     const [names, regs, nv] = await Promise.all([Data.names(), Kit.regions(), nvAll().catch(() => [])]);
-    list = [];
-    const byKey = new Map();
-    const make = (code, key, reg) => { const p = Data.parseKey(key), x = { code, sido: reg[1], sgg: reg[2], key, dong: p.dong, jibun: p.jibun, name: p.name, n: norm(p.name), w: norm(reg[1] + reg[2] + p.dong + p.name) }; list.push(x); byKey.set(code + '|' + key, x); return x; };
+    const L = [], K = new Map(), P = pace(); let w;
+    const make = (code, key, reg) => { const a = key.indexOf('|'), b = key.indexOf('|', a + 1), x = { code, sido: reg[1], sgg: reg[2], key, dong: a < 0 ? key : key.slice(0, a), jibun: a < 0 ? '' : b < 0 ? key.slice(a + 1) : key.slice(a + 1, b), name: b < 0 ? '' : key.slice(b + 1), n: '', w: '' }; L.push(x); K.set(code + '|' + key, x); return x; };
     if (names && names.r) for (const code of Object.keys(names.r)) {
       const reg = regs.get(code); if (!reg) continue;
-      for (const key of names.r[code]) make(code, key, reg);
+      for (const key of names.r[code]) { make(code, key, reg); if ((w = P())) await w; }
     }
-    const jn = (j) => String(j || '').replace(/\s+/g, '').replace(/(외\d+필지|일원|일대|번지)$/g, '');
-    const byJ = new Map(); list.forEach(x => { if (x.jibun) { const k = `${x.code}|${x.dong}|${jn(x.jibun)}`; if (!byJ.has(k)) byJ.set(k, x); } });
     // 네이버 단지 목록: 연결된 아틀라스 단지에는 네이버 이름·번호를 붙이고, 연결 안 된(실거래 없는) 단지는 새로 넣음
-    nvMap = new Map();
+    const M = new Map(), jn = (j) => String(j || '').replace(/\s+/g, '').replace(/(외\d+필지|일원|일대|번지)$/g, '');
     // 연결된 단지를 먼저, 연결 안 된 단지를 나중에 (이미 다른 네이버 단지가 붙은 아틀라스 단지는 빼앗지 않게)
-    const ordered = [];
-    for (const { code, items } of nv) for (const it of items) ordered.push({ code, it });
-    ordered.sort((a, b) => ((b.it.a || []).length ? 1 : 0) - ((a.it.a || []).length ? 1 : 0));
-    for (const { code, it } of ordered) {
-      {
-        let links = (it.a || []).filter(([c]) => regs.get(c));
-        if (!links.length) { const y = byJ.get(`${code}|${it.dn}|${jn(it.j)}`); if (y && !y.nv) links = [[y.code, y.key]]; }   // 연결 안 됐어도 같은 동·지번의 아틀라스 단지가 있으면 그 단지로 (중복 방지)
-        const tg = links.length ? links : [[code, `${it.dn || ''}|${it.j || ''}|${it.nm || it.n}`]];
-        for (const [c, k] of tg) {
-          const reg = regs.get(c); if (!reg) continue;
-          const x = byKey.get(c + '|' + k) || make(c, k, reg);
-          x.nv = it.n; x.nvName = it.nm || x.name; x.kind = it.t || ''; x.hh = it.hh || null; x.yr = +String(it.ua || '').slice(0, 4) || null; x.nlat = it.y || null; x.nlng = it.x || null;
-          x.nvOnly = !links.length;
-          const nn = norm(it.nm); if (nn && nn !== x.n) { x.n2 = nn; x.w += nn; }
-          nvMap.set(c + '|' + k, it);
-        }
+    const linked = [], free = [];
+    for (const { code, items } of nv) for (const it of items) ((it.a || []).length ? linked : free).push([code, it]);
+    const codes = new Set(free.map(f => f[0])), byJ = new Map();
+    for (const x of L) { if (x.jibun && codes.has(x.code)) { const k = `${x.code}|${x.dong}|${jn(x.jibun)}`; if (!byJ.has(k)) byJ.set(k, x); } if ((w = P())) await w; }
+    for (const part of [linked, free]) for (const [code, it] of part) {
+      let links = (it.a || []).filter(([c]) => regs.get(c));
+      if (!links.length) { const y = byJ.get(`${code}|${it.dn}|${jn(it.j)}`); if (y && !y.nv) links = [[y.code, y.key]]; }   // 연결 안 됐어도 같은 동·지번의 아틀라스 단지가 있으면 그 단지로 (중복 방지)
+      for (const [c, k] of links.length ? links : [[code, `${it.dn || ''}|${it.j || ''}|${it.nm || it.n}`]]) {
+        const reg = regs.get(c); if (!reg) continue;
+        const x = K.get(c + '|' + k) || make(c, k, reg);
+        x.nv = it.n; x.nvName = it.nm || x.name; x.kind = it.t || ''; x.hh = it.hh || null; x.yr = +String(it.ua || '').slice(0, 4) || null; x.nlat = it.y || null; x.nlng = it.x || null;
+        x.nvOnly = !links.length;
+        M.set(c + '|' + k, it);
       }
+      if ((w = P())) await w;
     }
+    nvMap.forEach((v, k) => { if (!M.has(k)) M.set(k, v); });      // learn 으로 먼저 알아 둔 것
+    list = L; byKey = K; nvMap = M; nAt = 0;
     state = list.length ? 'ok' : 'none';
+    Data.forget('names.json'); Data.forget('naver/search.json');      // 목록으로 옮겨 담았으니 원본은 기억에서 내려놓음
+    tidySoon();
+  }
+  /** 단지 몇 곳의 네이버 번호만 필요할 때: 전국 목록(4MB)을 만들지 않고 그 단지들이 있는 지역 파일만 받음. ids = ['코드|동|지번|이름'(#평형은 있어도 됨), …] */
+  async function learn(ids) {
+    if (list) return;
+    const by = new Map(), jn = (j) => String(j || '').replace(/\s+/g, '').replace(/(외\d+필지|일원|일대|번지)$/g, '');
+    for (const id0 of ids) { const id = String(id0).split('#')[0], c = id.slice(0, 5); if (!nvMap.has(id)) (by.get(c) || by.set(c, new Set()).get(c)).add(id.slice(6)); }
+    const idx = by.size ? await Data.json('naver/index.json', null).catch(() => null) : null;
+    await Promise.all([...by].map(async ([c, keys]) => {
+      if (idx && idx.r && !idx.r[c]) return;                      // 네이버 목록이 없는 지역
+      const m = await NvUrl.region(c).catch(() => null); if (!m || !m.size) return;
+      const link = new Map(), J = new Map();
+      for (const it of m.values()) { const a = it.a || []; if (a.length) a.forEach(([cc, k]) => link.set(`${cc || c}|${k}`, it)); else if (it.j) J.set(`${it.dn}|${jn(it.j)}`, it); }
+      keys.forEach(k => { const p = Data.parseKey(k), it = link.get(`${c}|${k}`) || J.get(`${p.dong}|${jn(p.jibun)}`); if (it) nvMap.set(`${c}|${k}`, it); });
+    }));
   }
   /** 검색: 띄어 쓴 낱말이 모두 들어 있는 단지. 예) "평촌 래미안", "송파 헬리오" */
   function find(q, max = 40) {
     const words = q.trim().split(/\s+/).map(norm).filter(Boolean);
     if (!list || !words.length) return [];
+    tidyAll();                                                      // 아직 표기 정리가 안 끝났으면 마저
     const whole = norm(q), out = [], seen = new Set();
     const push = (x, score) => { const id = x.code + '|' + x.key; if (!seen.has(id)) { seen.add(id); out.push({ x, score }); } };
-    for (const a of Alias.all()) if (norm(a.a).includes(whole)) { const x = list.find(v => v.code === a.code && v.key === a.key); if (x) push(x, 0); }
+    for (const a of Alias.all()) if (norm(a.a).includes(whole)) { const x = byKey.get(a.code + '|' + a.key); if (x) push(x, 0); }
     for (const x of list) {
       if (out.length > 600) break;
       const n2 = x.n2 || '';
@@ -484,14 +527,16 @@ const Finder = (() => {
   const naver = (code, key) => nvMap.get(code + '|' + key) || null;
   /** 평형 목록까지 든 네이버 단지 정보 — 가벼운 목록에서 온 것이면 그 지역 파일 하나만 받아 채움 (없으면 null) */
   async function full(code, key) {
-    if (!list) await load().catch(() => {});
+    if (!list) await learn([`${code}|${key}`]).catch(() => {});          // 이 단지 하나 때문에 전국 목록을 만들지 않음 (2026.12.25)
     const it = nvMap.get(code + '|' + key); if (!it || !it.lite || it.p) return it || null;
     const f = await NvUrl.region(code).catch(() => null), r = f && f.get(String(it.n)); if (r) Object.assign(it, { p: r.p || [], ua: r.ua || it.ua, dc: r.dc, hf: r.hf, rd: r.rd, d: r.d });
     return it;
   }
   /** 네이버 단지 번호 (목록을 아직 안 불러왔거나 없으면 null) */
   const nvNo = (code, key) => { const it = nvMap.get(code + '|' + key); return it ? it.n : null; };
-  return { attach, areas, find, load, naver, full, nvNo, nvReady: () => nvMap.size > 0, all: () => list || [] };   // all: 휴대폰 지도(js/m-map.js)가 네이버 좌표로 단지를 찍을 때 씀
+  /** 단지 하나 (목록을 아직 안 만들었거나 없으면 null) */
+  const get = (code, key) => byKey.get(code + '|' + key) || null;
+  return { attach, areas, find, load, learn, get, naver, full, nvNo, nvReady: () => nvMap.size > 0, all: () => list || [] };   // all: 휴대폰 지도(js/m-map.js)가 네이버 좌표로 단지를 찍을 때 씀
 })();
 
 /* ─────────────────────────────────────────────────────────
@@ -611,7 +656,7 @@ const OpFill = (() => {
   const eok = (v) => +(v / 10000).toFixed(2) + '억';
   /** 단지·평형 → 한판정리 기록. 단지는 네이버 번호 → 실거래 이름표 순서로 맞추고, 평형은 같은 ㎡(없으면 1㎡ 차이까지) */
   function finder() {
-    const op = Store.get('apt.onepan.v1', null) || {}, byKey = new Map();
+    const op = Store.view('apt.onepan.v1', null) || {}, byKey = new Map();
     for (const it of Object.values(op)) if (it && it.key) byKey.set(`${it.code}|${it.key}`, it);
     return (t) => {
       const p = Kit.parseId(t.id), it = byKey.get(`${p.code}|${p.key}`) || (t.nv && op[String(t.nv)]) || op[String(Finder.nvNo(p.code, p.key) || '')]; if (!it) return null;
@@ -634,7 +679,7 @@ const OpFill = (() => {
   }
   function open(o) {
     if (typeof Vault !== 'undefined' && Vault.isLocked()) return U.toast('잠금 상태입니다. 오른쪽 위 ⚙ 에서 [잠금]을 풀면 고칠 수 있습니다.');
-    if (!Object.keys(Store.get('apt.onepan.v1', null) || {}).length) return U.toast('한판정리에 모아 둔 단지가 아직 없어요.');
+    if (!Object.keys(Store.view('apt.onepan.v1', null) || {}).length) return U.toast('한판정리에 모아 둔 단지가 아직 없어요.');
     if (!o.targets.length) return U.toast('호가를 넣을 단지가 없어요.');
     const p = plan(o); let m = document.getElementById('opfModal');
     if (!m) { m = document.createElement('div'); m.className = 'modal'; m.id = 'opfModal'; document.body.appendChild(m); m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-close]')) m.hidden = true; }); document.addEventListener('keydown', (e) => { if (e.key === 'Escape') m.hidden = true; }); }

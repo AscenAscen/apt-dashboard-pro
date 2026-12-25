@@ -10,6 +10,7 @@
  */
 const ColFilter = (() => {
   const SKEY = 'apt.colf.v1', BLANK = '(빈칸)';
+  const KON = new Intl.Collator('ko', { numeric: true }).compare;           // 글자 속 숫자까지 순서대로 (localeCompare 에 이 옵션을 주면 30배 느림)
   const all = {};
   let pop = null, cur = null;
   const store = () => Store.get(SKEY, {}) || {};
@@ -73,7 +74,7 @@ const ColFilter = (() => {
     const cmpTxt = (col, d) => (a, b) => {
       const x = val(col, a), y = val(col, b);
       if (x === BLANK || y === BLANK) return x === y ? 0 : x === BLANK ? 1 : -1;
-      return x.localeCompare(y, 'ko', { numeric: true }) * d;
+      return KON(x, y) * d;
     };
 
     function syncSel() {
@@ -152,7 +153,7 @@ const ColFilter = (() => {
         if (st.f[k]) st.f[k].forEach(v => { if (!cnt.has(v)) cnt.set(v, 0); });
         let vals = [...cnt.keys()].filter(v => v !== BLANK);
         vals.sort(col.num ? (a, b) => { const x = nums.get(a), y = nums.get(b); return (x == null || isNaN(x) ? 1e15 : x) - (y == null || isNaN(y) ? 1e15 : y) || a.localeCompare(b, 'ko'); }
-          : (a, b) => a.localeCompare(b, 'ko', { numeric: true }));
+          : (a, b) => KON(a, b));
         if (cnt.has(BLANK)) vals.push(BLANK);
         const on = (v) => !st.f[k] || st.f[k].has(v);
         const lo = col.num ? '낮은 순' : '가나다순', hi = col.num ? '높은 순' : '역순';

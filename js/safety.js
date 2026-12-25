@@ -30,7 +30,6 @@ const Safety = (() => {
   const nm = (k) => (NAMES[k] ? NAMES[k][0] : k);
   const unit = (k) => (NAMES[k] ? NAMES[k][1] : '개');
   const cnt = (v) => (v == null ? 0 : Array.isArray(v) ? v.length : (typeof v === 'object') ? Object.keys(v).length : 1);
-  const scoreOf = (store) => { let n = 0; WATCH.forEach(k => { n += cnt(store[k]); }); return n; };
   const day = (t) => { const d = new Date(t || Date.now()); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
   const when = (t) => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const DAILY_KEEP = 7, EVENT_KEEP = 10, POINT_KEEP = 20, FILE_KEEP = 10, LOG_KEEP = 40, SHRINK = 0.5;
@@ -63,18 +62,101 @@ const Safety = (() => {
   const kvGet = (k, d) => tx('kv', 'readonly', s => rq(s.get(k))).then(v => (v === undefined ? d : v)).catch(() => d);
   const kvSet = (k, v) => tx('kv', 'readwrite', s => rq(s.put(v, k))).catch(e => console.warn('안전 보관 저장 실패', e));
 
-  /* ═════════ 지금 기록을 한 벌로 모으기 ═════════ */
-  function gather() {
-    const store = {};
-    Store.keys().filter(k => !SKIP.has(k)).forEach(k => { const v = Store.get(k, undefined); if (v !== undefined) store[k] = v; });
-    return store;
+  /* ═════════ 지금 기록을 한 벌로 모으기 ═════════
+     2026.12.25 속도: 기록을 풀지 않고 "저장된 글자 그대로" 모아서 보관합니다 (예전에는 접속할 때·창으로 돌아올 때·30분마다·저장할 때마다
+     전체 기록 수 MB 를 풀었다가 다시 복사해, 기록이 많을수록 그때마다 화면이 멈췄음).
+     · 개수는 글자를 한 번 훑어 세고, 글자가 그대로면 다시 세지 않음
+     · 보관본은 { raw: { 이름: 글자 } } 로 저장. 예전 모양({ store: { 이름: 값 } })으로 보관해 둔 것도 그대로 읽고 되돌릴 수 있음 */
+  /** 온전한 JSON 글자인지 (짧은 것은 풀어 보고, 긴 것은 앞뒤 짝만 — Store.set 이 만든 글자라 사실상 늘 온전함) */
+  function fine(r) {
+    if (!r) return false;
+    if (r.length > 3000) { const a = r[0], b = r[r.length - 1]; return (a === '{' && b === '}') || (a === '[' && b === ']') || (a === '"' && b === '"'); }
+    try { JSON.parse(r); return true; } catch (e) { return false; }
   }
+  /** 지금 기록 전체 → { 이름: 저장된 글자 } */
+  function texts() { const o = {}; Store.keys().forEach(k => { if (SKIP.has(k)) return; const r = Store.raw(k); if (fine(r)) o[k] = r; }); return o; }
+  const parseAll = (raw) => { const o = {}; Object.keys(raw || {}).forEach(k => { try { o[k] = JSON.parse(raw[k]); } catch (e) { /* 깨진 값은 건너뜀 */ } }); return o; };
+  const gather = () => parseAll(texts());
+  /** 글자에서 맨 바깥 항목 개수 세기: {…} 는 칸 수, […] 는 개수, 없음·null 은 0, 그 밖은 1 (= cnt 를 풀지 않고) */
+  function count(s) {
+    if (!s || s === 'null') return 0;
+    const c0 = s.charCodeAt(0); if (c0 !== 123 && c0 !== 91) return 1;
+    let d = 0, n = 0, q = false, any = false;
+    for (let i = 1, L = s.length - 1; i < L; i++) {
+      const c = s.charCodeAt(i);
+      if (q) { if (c === 92) i++; else if (c === 34) q = false; continue; }
+      if (c === 34) { q = true; any = true; } else if (c === 123 || c === 91) { d++; any = true; } else if (c === 125 || c === 93) d--; else if (c === 44) { if (!d) n++; } else if (c > 32) any = true;
+    }
+    return any ? n + 1 : 0;
+  }
+  const CM = new Map();                                  // 이름 → { r: 글자, n: 개수 }
+  function cntOf(k) { const r = Store.raw(k), m = CM.get(k); if (m && m.r === r) return m.n; const n = fine(r) ? count(r) : 0; CM.set(k, { r, n }); return n; }
+  const cntIn = (T, k) => (T[k] === undefined ? 0 : T[k] === Store.raw(k) ? cntOf(k) : count(T[k]));
+  const countsIn = (T) => { const o = {}; WATCH.forEach(k => { if (T[k] !== undefined) o[k] = cntIn(T, k); }); return o; };
+  const countsNow = () => { const o = {}; WATCH.forEach(k => { if (Store.raw(k) != null) o[k] = cntOf(k); }); return o; };
+  const scoreIn = (T) => { let n = 0; WATCH.forEach(k => { n += cntIn(T, k); }); return n; };
   const countsOf = (store) => { const o = {}; WATCH.forEach(k => { if (store[k] !== undefined) o[k] = cnt(store[k]); }); return o; };
+  /** { 이름: 글자 } → 한 덩어리 JSON 글자 (풀지 않고 이어 붙임) */
+  const joinT = (T) => '{' + Object.keys(T).map(k => JSON.stringify(k) + ':' + T[k]).join(',') + '}';
+
+  /* 매일 보관 · 큰 보관본 압축 · 백업 파일 만들기는 화면과 따로(Worker) — 그쪽에서 저장소(IndexedDB)를 직접 읽고 쓰므로 화면은 멈추지 않습니다.
+     ※ 글자로 바꿔 따로 돌리는 함수라 바깥 이름을 쓰지 않습니다 (count·fine 은 위와 같은 내용)
+     op: 'count' 개수만 · 'daily' 개수 + 오늘 보관본 저장 · 'zip' 보관본 하나 압축 · 'pack' 전체 기록을 머리말·꼬리말과 이어 한 덩어리로 (how: gz 압축 / blob 파일) */
+  async function core(a) {
+    const rq = (r) => new Promise((s, j) => { r.onsuccess = () => s(r.result); r.onerror = () => j(r.error); });
+    const open = (n) => new Promise((s, j) => { const r = indexedDB.open(n); r.onsuccess = () => s(r.result); r.onerror = () => j(r.error); r.onupgradeneeded = () => { r.transaction.abort(); }; });
+    const fine = (r) => { if (typeof r !== 'string' || !r) return false; if (r.length > 3000) { const x = r[0], y = r[r.length - 1]; return (x === '{' && y === '}') || (x === '[' && y === ']') || (x === '"' && y === '"'); } try { JSON.parse(r); return true; } catch (e) { return false; } };
+    const count = (s) => {
+      if (!s || s === 'null') return 0; const c0 = s.charCodeAt(0); if (c0 !== 123 && c0 !== 91) return 1;
+      let d = 0, n = 0, q = false, any = false;
+      for (let i = 1, L = s.length - 1; i < L; i++) {
+        const c = s.charCodeAt(i); if (q) { if (c === 92) i++; else if (c === 34) q = false; continue; }
+        if (c === 34) { q = true; any = true; } else if (c === 123 || c === 91) { d++; any = true; } else if (c === 125 || c === 93) d--; else if (c === 44) { if (!d) n++; } else if (c > 32) any = true;
+      }
+      return any ? n + 1 : 0;
+    };
+    const join = (T) => '{' + Object.keys(T).map(k => JSON.stringify(k) + ':' + T[k]).join(',') + '}';
+    const pipe = async (C, u8) => { const c = new C('gzip'), out = new Response(c.readable).arrayBuffer(), w = c.writable.getWriter(); await Promise.all([w.write(u8), w.close()]); return out; };
+    const canZip = typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
+    const zip = async (text) => {                          // 압축 → 다시 풀어 글자가 똑같은지 확인
+      JSON.parse(text); const buf = await pipe(CompressionStream, new TextEncoder().encode(text));
+      if (new TextDecoder().decode(await pipe(DecompressionStream, new Uint8Array(buf))) !== text) throw new Error('압축 확인 실패');
+      return buf;
+    };
+    if (a.op === 'zip') {
+      if (!canZip) return { ok: 0 }; const d = await open('apt-safety');
+      try {
+        const s = await rq(d.transaction('snap').objectStore('snap').get(a.id)); if (!s || !s.raw || s.t !== a.t) return { ok: 0 };
+        const z = await zip(join(s.raw)), st = d.transaction('snap', 'readwrite').objectStore('snap'), c = await rq(st.get(a.id)); if (!c || c.t !== a.t || !c.raw) return { ok: 0 };
+        delete c.raw; c.z = z; await rq(st.put(c)); return { ok: 1 };
+      } finally { d.close(); }
+    }
+    const T = {}, d = await open('apt-dashboard');
+    try { const os = d.transaction('kv').objectStore('kv'), [k, v] = await Promise.all([rq(os.getAllKeys()), rq(os.getAll())]); k.forEach((x, i) => { if (String(x).startsWith('apt.') && !a.skip.includes(x) && fine(v[i])) T[x] = v[i]; }); } finally { d.close(); }
+    if (a.op === 'pack') { const text = a.head + join(T) + a.tail; return a.how === 'blob' ? { blob: new Blob([text], { type: 'application/json' }) } : { gz: 1, buf: await pipe(CompressionStream, new TextEncoder().encode(text)) }; }
+    const counts = {}, len = {}; let score = 0; a.watch.forEach(k => { if (T[k] !== undefined) { score += counts[k] = count(T[k]); len[k] = T[k].length; } });
+    const out = { counts, len, score, n: Object.keys(T).length, saved: 0 };
+    if (a.op === 'daily' && out.n && score >= a.min) {
+      const rec = { ...a.rec, score }; if (canZip) try { rec.z = await zip(join(T)); } catch (e) { /* 아래에서 그대로 */ } if (!rec.z) rec.raw = T;
+      const s = await open('apt-safety'); try { await rq(s.transaction('snap', 'readwrite').objectStore('snap').put(rec)); } finally { s.close(); }
+      out.saved = 1;
+    }
+    return out;
+  }
+  const bg = (o) => Bg.run('safety', core, { skip: [...SKIP], watch: [...WATCH], ...o });
+  const canBg = () => typeof Bg !== 'undefined' && typeof Worker !== 'undefined' && Store.usage().big;      // 큰 저장소(IndexedDB)를 쓰는 중일 때만
+  /** 지금 기록 전체를 한 덩어리로 (head + { 이름: 값 } + tail). how: 'gz' → { gz, buf } · 'blob' → { blob } */
+  async function pack(how, head, tail) {
+    if (canBg() && (how === 'blob' || window.CompressionStream)) try { return await bg({ op: 'pack', how, head, tail }); } catch (e) { console.warn('따로 만들기 실패 → 화면에서', e); }
+    const text = head + joinT(texts()) + tail; return how === 'blob' ? { blob: new Blob([text], { type: 'application/json' }) } : Bg.gzip(text);
+  }
+  const HEAD = () => `{"type":"apt-safety","v":1,"savedAt":"${new Date().toISOString()}","store":`;
+  const TAIL = (sv) => (sv ? ',"saves":' + JSON.stringify(sv) : '') + '}';
   /** 가져올 내용(inc)으로 바꾸면 줄어드는 중요 항목 목록. wipe=true 면 inc 에 없는 항목은 0개가 되는 것으로 봄 (vault.js 확인창이 사용) */
   function loss(inc, wipe) {
     const out = [];
     WATCH.forEach(k => {
-      const cur = cnt(Store.get(k, undefined)); if (!cur) return;
+      const cur = cntOf(k); if (!cur) return;
       const has = inc && inc[k] !== undefined; if (!has && !wipe) return;
       const n = has ? cnt(inc[k]) : 0; if (n < cur) out.push({ k, name: nm(k), unit: unit(k), cur, n });
     });
@@ -101,13 +183,22 @@ const Safety = (() => {
 
   /* ═════════ 보관함 읽고 쓰기 (이 브라우저) ═════════ */
   async function index() { return (await kvGet('snapIndex', [])).slice().sort((a, b) => b.t - a.t); }
-  async function addSnap(kind, label, store, opts = {}) {
-    const t = Date.now(), id = kind === 'daily' ? 'd' + day(t) : kind === 'point' ? `rp${t}` : `${kind[0]}${t}`;
-    const rec = { id, kind, t, day: day(t), label, store, score: scoreOf(store) };
-    const meta = { id, kind, t, label, score: rec.score, n: Object.keys(store).length, counts: countsOf(store) };
-    try {
-      await tx('snap', 'readwrite', s => rq(s.put(rec)));
-      let idx = (await index()).filter(x => x.id !== id); idx.push(meta);
+  /* 목록(snapIndex)을 고치는 일은 한 번에 하나씩 — 지우기 직전 + 급감처럼 두 보관본이 동시에 만들어질 때 하나가 목록에서 빠지지 않게 */
+  let line = Promise.resolve();
+  const inLine = (fn) => { const p = line.then(fn, fn); line = p.catch(() => {}); return p; };
+  const SQZ = 200000;                                       // 이보다 큰 보관본은 나중에 조용히 압축
+  /** T = { 이름: 저장된 글자 } */
+  const addSnap = (kind, label, T) => { const t = Date.now(); return inLine(() => addSnap0(kind, label, T, t)); };
+  async function addSnap0(kind, label, T, t) {
+    const id = kind === 'daily' ? 'd' + day(t) : kind === 'point' ? `rp${t}` : `${kind[0]}${t}`;
+    const rec = { id, kind, t, day: day(t), label, raw: T, score: scoreIn(T) };
+    const meta = { id, kind, t, label, score: rec.score, n: Object.keys(T).length, counts: countsIn(T) };
+    if (Object.values(T).reduce((a, r) => a + r.length, 0) > SQZ) { meta.big = 1; clearTimeout(sqT); sqT = setTimeout(squeeze, 5000); }
+    try { await tx('snap', 'readwrite', s => rq(s.put(rec))); return await enlist(meta); } catch (e) { console.warn('안전 보관 실패', e); return null; }
+  }
+  /** 저장한 보관본을 목록에 올리고 오래된 것을 정리 */
+  async function enlist(meta) {
+      let idx = (await index()).filter(x => x.id !== meta.id); idx.push(meta);
       /* 오래된 것 정리: 매일 7개 + 기록이 가장 많았던 날 1개 / 사고·수동 보관은 최근 10개 / 복구 지점은 최근 20개 (따로 셈) */
       const daily = idx.filter(x => x.kind === 'daily').sort((a, b) => b.t - a.t), ev = idx.filter(x => x.kind !== 'daily' && x.kind !== 'point').sort((a, b) => b.t - a.t);
       const pts = idx.filter(x => x.kind === 'point').sort((a, b) => b.t - a.t);
@@ -116,34 +207,58 @@ const Safety = (() => {
       if (dropIds.length) { await tx('snap', 'readwrite', s => Promise.all(dropIds.map(i => rq(s.delete(i))))); idx = idx.filter(x => !dropIds.includes(x.id)); }
       await kvSet('snapIndex', idx);
       return meta;
-    } catch (e) { console.warn('안전 보관 실패', e); return null; }
   }
-  const getSnap = (id) => tx('snap', 'readonly', s => rq(s.get(id)));
+  /** 큰 보관본을 뒤에서 조용히 압축 (약 1/10). 먼저 글자 그대로 저장을 끝낸 뒤에 하므로, 도중에 창을 닫아도 보관본은 남아 있음.
+      압축 → 다시 풀어 글자가 똑같은지 확인된 것만 바꿔 넣음 (화면과 따로 계산) */
+  let sqT = null, sqBusy = false;
+  async function squeeze() {
+    if (sqBusy || !canBg() || !window.CompressionStream || !window.DecompressionStream) return; sqBusy = true;
+    try {
+      for (const { id, t } of (await index()).filter(x => x.big)) {
+        try { await bg({ op: 'zip', id, t }); } catch (e) { console.warn('보관본 압축 건너뜀', e); }
+        await inLine(async () => { const idx = await index(), m = idx.find(x => x.id === id && x.t === t); if (m) { delete m.big; await kvSet('snapIndex', idx); } });
+      }
+    } catch (e) { console.warn('보관본 압축', e); } finally { sqBusy = false; }
+  }
+  /** 보관본 하나 → { …, store: { 이름: 값 } } (글자·압축으로 보관한 것은 여기서 풂, 예전 모양은 그대로) */
+  async function getSnap(id) {
+    const s = await tx('snap', 'readonly', st => rq(st.get(id))); if (!s || s.store) return s;
+    if (s.z) { const ds = new DecompressionStream('gzip'), out = new Response(ds.readable).text(), w = ds.writable.getWriter(); await Promise.all([w.write(new Uint8Array(s.z)), w.close()]); s.store = JSON.parse(await out); }
+    else if (s.raw) s.store = parseAll(s.raw);
+    return s;
+  }
 
   /* ═════════ ① 지우기 직전 · ③ 급감 감시 (Store 를 지켜봄) ═════════ */
   function preSnap(f) {
     const now = Date.now(); if (now - lastPre < 60000) return;     // 1분에 한 번만 (연속으로 지울 때 첫 순간에 한 번)
     lastPre = now;
-    const store = gather(); if (!Object.keys(store).length) return;
-    addSnap('pre', `지우기 직전 (${whoText(f)})`, store);
+    const T = texts(); if (!Object.keys(T).length) return;
+    addSnap('pre', `지우기 직전 (${whoText(f)})`, T);
     log('pre', `지우기 동작 직전 전체 보관 — ${whoText(f)}`);
   }
-  function onDrop(key, prev, a, b, f) {
+  function onDrop(key, prev, a, b, f) {                     // prev = 줄기 전 값의 저장된 글자
     const now = Date.now();
     if (key === lastDropKey && now - lastDropAt < 4000) return; lastDropKey = key; lastDropAt = now;
     const label = `${nm(key)} ${a}${unit(key)} → ${b}${unit(key)} (${whoText(f)})`;
     addSnap('drop', label, { [key]: prev });
     log('drop', `급감: ${label}`, key);
-    if (!quietN) banner(`⚠ <b>${esc(nm(key))}</b>이(가) <b>${a}${unit(key)} → ${b}${unit(key)}</b>로 줄었습니다. <span class="sfsub">(${esc(whoText(f))})</span>`, [['되돌리기', () => restoreKeys({ [key]: prev }, [key], '급감 직전 값으로 되돌렸습니다.')], ['그대로 두기', null]]);
+    if (!quietN) banner(`⚠ <b>${esc(nm(key))}</b>이(가) <b>${a}${unit(key)} → ${b}${unit(key)}</b>로 줄었습니다. <span class="sfsub">(${esc(whoText(f))})</span>`, [['되돌리기', () => restoreKeys(parseAll({ [key]: prev }), [key], '급감 직전 값으로 되돌렸습니다.')], ['그대로 두기', null]]);
   }
+  /** 저장될 값의 개수 (값이 없는 칸은 저장될 때 빠지므로 세지 않음) */
+  function cntNext(v) { if (!v || typeof v !== 'object' || Array.isArray(v)) return cnt(v); let n = 0; for (const k in v) if (v[k] !== undefined) n++; return n; }
   function check(key, next) {
-    const prev = Store.get(key, undefined), a = cnt(prev), b = cnt(next);
-    if (a >= 5 && (b === 0 || (a >= 10 && b < a * 0.3))) onDrop(key, prev, a, b, who());
+    const a = cntOf(key), b = cntNext(next);
+    if (a >= 5 && (b === 0 || (a >= 10 && b < a * 0.3))) onDrop(key, Store.raw(key), a, b, who());
+    return b;
   }
   function install() {
     if (typeof Store === 'undefined' || Store.__safe) return;
     const oSet = Store.set, oRem = Store.remove;
-    Store.set = function (key, value) { try { if (WATCH.has(key)) check(key, value); } catch (e) { console.warn(e); } return oSet.apply(Store, arguments); };
+    Store.set = function (key, value) {
+      let b = null; try { if (WATCH.has(key)) b = check(key, value); } catch (e) { console.warn(e); }
+      const r = oSet.apply(Store, arguments); if (b != null) CM.set(key, { r: Store.raw(key), n: b });      // 방금 센 개수를 기억 → 다음 저장 때 이전 값을 다시 세지 않음
+      return r;
+    };
     Store.remove = function (key) { try { if (String(key).startsWith('apt.') && !SKIP.has(key)) { const f = who(); preSnap(f); if (WATCH.has(key)) check(key, undefined); } } catch (e) { console.warn(e); } return oRem.apply(Store, arguments); };
     Store.__safe = true;
   }
@@ -152,7 +267,7 @@ const Safety = (() => {
 
   /* ═════════ 되돌리기 (선택한 항목만) ═════════ */
   async function restoreKeys(map, keys, msg) {
-    try { await addSnap('pre', '되돌리기 직전', gather()); } catch (e) { /* 무시 */ }
+    try { await addSnap('pre', '되돌리기 직전', texts()); } catch (e) { /* 무시 */ }
     quiet(() => { keys.forEach(k => { if (map[k] === undefined) Store.remove(k); else Store.set(k, map[k]); }); });
     log('restore', `되돌림: ${keys.map(nm).join(', ')}`);
     toast(`${msg || '되돌렸습니다.'} 화면을 새로 고칩니다.`);
@@ -163,9 +278,9 @@ const Safety = (() => {
   /* ═════════ ⑦ 복구 지점 ═════════ */
   /** 지금 전체 기록을 복구 지점으로 저장. 업로드·연결처럼 큰 작업을 하기 직전에 부르세요. 성공하면 정보(meta), 실패하면 null */
   async function point(label, memo) {
-    const store = gather(); if (!Object.keys(store).length) return null;
+    const T = texts(); if (!Object.keys(T).length) return null;
     const text = (label || '복구 지점') + (memo ? ` · ${String(memo).slice(0, 60)}` : '');
-    const meta = await addSnap('point', text, store);
+    const meta = await addSnap('point', text, T);
     if (meta) { await kvSet('lastPoint', meta.t); log('point', `복구 지점 저장: ${text}`); lastPointText(); }
     return meta;
   }
@@ -176,22 +291,23 @@ const Safety = (() => {
   /** 그 뒤에 새로 생긴 기록 중 되돌릴 때 정리하는 것 = 중요한 기록(WATCH)만. 설정·임시 값은 그대로 둠 */
   const dropOnRestore = (k) => WATCH.has(k) && !keepOnRestore(k);
   /** 복구 지점과 지금을 견줌: 중요 항목 개수, 값이 달라진 항목 수, 그 뒤 새로 생긴(되돌리면 지워질) 항목 */
-  function pointDiff(snap) {
-    const now = gather(), keys = new Set([...Object.keys(now), ...Object.keys(snap)].filter(k => !keepOnRestore(k)));
+  function pointDiff(snap, raw) {                           // raw = 글자로 보관된 것이면 그대로 견줌
+    const now = texts(), S = raw || Object.fromEntries(Object.keys(snap).map(k => [k, JSON.stringify(snap[k])]).filter(x => x[1] !== undefined));
+    const keys = new Set([...Object.keys(now), ...Object.keys(S)].filter(k => !keepOnRestore(k)));
     let changed = 0; const added = [];
     keys.forEach(k => {
-      if (snap[k] === undefined) { if (dropOnRestore(k)) added.push(k); return; }
-      if (now[k] === undefined || JSON.stringify(now[k]) !== JSON.stringify(snap[k])) changed++;
+      if (S[k] === undefined) { if (dropOnRestore(k)) added.push(k); return; }
+      if (now[k] !== S[k]) changed++;
     });
-    const rows = [...WATCH].filter(k => now[k] !== undefined || snap[k] !== undefined).map(k => ({ k, cur: cnt(now[k]), snap: cnt(snap[k]), same: JSON.stringify(now[k]) === JSON.stringify(snap[k]) }));
+    const rows = [...WATCH].filter(k => now[k] !== undefined || S[k] !== undefined).map(k => ({ k, cur: cntIn(now, k), snap: cntIn(S, k), same: now[k] === S[k] }));
     return { rows: rows.sort((a, b) => (a.same - b.same) || a.k.localeCompare(b.k)), changed, added };
   }
   /** 복구 지점 그대로 되돌리기: 그때 값으로 바꾸고, 그 뒤에 새로 생긴 기록은 정리. 되돌리기 직전 상태는 새 복구 지점으로 남김 */
   async function restorePoint(id) {
     const s = await getSnap(id); if (!s || !s.store) throw new Error('복구 지점을 찾지 못했습니다.');
-    const back = await addSnap('point', `되돌리기 직전 자동 저장 (${when(s.t)} 지점으로 가기 전)`, gather());
+    const back = await addSnap('point', `되돌리기 직전 자동 저장 (${when(s.t)} 지점으로 가기 전)`, texts());
     if (!back) throw new Error('지금 상태를 먼저 보관하지 못해서 되돌리지 않았습니다. 잠시 후 다시 해 보세요.');
-    const now = gather(), added = Object.keys(now).filter(k => s.store[k] === undefined && dropOnRestore(k));
+    const added = Store.keys().filter(k => s.store[k] === undefined && dropOnRestore(k));
     quiet(() => {
       Object.keys(s.store).forEach(k => { if (!keepOnRestore(k)) Store.set(k, s.store[k]); });
       added.forEach(k => Store.remove(k));
@@ -224,24 +340,32 @@ const Safety = (() => {
 
   /* ═════════ ② 매일 자동 보관 + ④ 파일 + ⑤ 클라우드 ═════════ */
   const opts = async () => Object.assign({ cloud: 1, file: 1, git: 1, saves: 0 }, await kvGet('opts', {}));
+  let counted = false;
   async function dailyJob(force) {
     if (busyDaily) return; busyDaily = true;
     try {
-      const store = gather(), sc = scoreOf(store), base = await kvGet('baseScore', 0), today = day();
-      if (!Object.keys(store).length) return;
+      if (!Store.keys().some(k => !SKIP.has(k))) return;
+      const today = day(), base = await kvGet('baseScore', 0), need = !force && !(await index()).some(x => x.kind === 'daily' && x.day === today);
+      let done = false;                                                          // 개수 세기 + 오늘 보관을 화면과 따로 (처음 한 번. 그 뒤로는 바뀐 기록만 다시 셈)
+      if (canBg() && (need || !counted)) try {
+        const t = Date.now(), meta = { id: 'd' + today, kind: 'daily', t, label: '매일 자동 보관' }, w = await bg({ op: need ? 'daily' : 'count', min: base >= 20 ? base * SHRINK : 0, rec: { ...meta, day: today } });
+        for (const k in w.counts) { const r = Store.raw(k); if (!CM.has(k) && r && r.length === w.len[k]) CM.set(k, { r, n: w.counts[k] }); }
+        counted = true; if (w.saved) { await inLine(() => enlist({ ...meta, score: w.score, n: w.n, counts: w.counts })); done = true; }
+      } catch (e) { console.warn('따로 보관하지 못해 화면에서 합니다', e); }
+      const sc = Object.values(countsNow()).reduce((a, n) => a + n, 0);
       /* 평소보다 기록이 절반 넘게 줄어 있으면 자동 보관을 건너뜀 (좋은 보관본이 나쁜 것으로 밀려나지 않게) */
       if (!force && base >= 20 && sc < base * SHRINK) {
         if ((await kvGet('skipDay', '')) !== today) { await kvSet('skipDay', today); log('skip', `기록이 평소(${base})보다 크게 줄어(${sc}) 오늘 자동 보관을 건너뜀`); banner(`⚠ 기록이 평소보다 크게 줄어 있어요 (${sc} ← ${base}). 좋은 보관본을 지키려고 오늘 자동 보관은 건너뛰었습니다.`, [['보관본 보기', () => open()], ['닫기', null]]); }
         return;
       }
       const o = await opts();
-      if (force || !(await index()).some(x => x.kind === 'daily' && x.day === today)) await addSnap(force ? 'manual' : 'daily', force ? '지금 보관(수동)' : '매일 자동 보관', store);
+      if (force || (need && !done)) await addSnap(force ? 'manual' : 'daily', force ? '지금 보관(수동)' : '매일 자동 보관', texts());
       if (o.file && (force || (await kvGet('fileDay', '')) !== today)) { const r = await fileBackup(false).catch(() => null); if (r === true) await kvSet('fileDay', today); }
-      if (o.cloud && (force || (await kvGet('cloudDay', '')) !== today)) { const r = await cloudBackup(store).catch(async e => { console.warn('클라우드 보관', e); await kvSet('errCloud', { t: Date.now(), msg: String((e && e.message) || e).slice(0, 120) }); log('info', `클라우드 보관 실패: ${(e && e.message) || e}`); return null; }); if (r) await kvSet('cloudDay', today); }
-      if (o.git && (force || (await kvGet('gitDay', '')) !== today)) { const r = await ghBackup(store).catch(async e => { console.warn('GitHub 보관', e); await kvSet('errGit', { t: Date.now(), msg: String((e && e.message) || e).slice(0, 120) }); log('info', `GitHub 보관 실패: ${(e && e.message) || e}`); return null; }); if (r) await kvSet('gitDay', today); }
-      await kvSet('baseScore', sc);
+      if (o.cloud && (force || (await kvGet('cloudDay', '')) !== today)) { const r = await cloudBackup(sc).catch(async e => { console.warn('클라우드 보관', e); await kvSet('errCloud', { t: Date.now(), msg: String((e && e.message) || e).slice(0, 120) }); log('info', `클라우드 보관 실패: ${(e && e.message) || e}`); return null; }); if (r) await kvSet('cloudDay', today); }
+      if (o.git && (force || (await kvGet('gitDay', '')) !== today)) { const r = await ghBackup().catch(async e => { console.warn('GitHub 보관', e); await kvSet('errGit', { t: Date.now(), msg: String((e && e.message) || e).slice(0, 120) }); log('info', `GitHub 보관 실패: ${(e && e.message) || e}`); return null; }); if (r) await kvSet('gitDay', today); }
+      if (sc !== base) await kvSet('baseScore', sc);
       await kvSet('lastDaily', Date.now());
-      await trendJob(store, today);
+      await trendJob(today);
     } finally { busyDaily = false; setTimeout(() => { healthChip(); healthWarn(); }, 300); }
   }
 
@@ -268,16 +392,17 @@ const Safety = (() => {
     const h = await dirHandle(); if (!h) return false;
     try { return await fileBackupIn(h, gesture); } catch (e) { await kvSet('errFile', { t: Date.now(), msg: String((e && e.message) || e).slice(0, 120) }); log('info', `폴더 백업 실패: ${(e && e.message) || e}`); throw e; }
   }
+  /** 전체 백업 파일 */
+  const fullBlob = async () => (typeof Vault !== 'undefined' && Vault.packBlob ? (await Vault.packBlob()).blob : (await pack('blob', `{"type":"apt-full","v":1,"savedAt":"${new Date().toISOString()}","store":`, '}')).blob);
   async function fileBackupIn(h, gesture) {
     const p = await dirPerm(h, gesture);
     if (p !== 'granted') {
       if (!gesture && (await kvGet('permAsk', '')) !== day()) { await kvSet('permAsk', day()); banner('📁 오늘의 자동 백업을 저장하려면 폴더 접근을 한 번 허용해 주세요.', [['허용하고 저장', async () => { if (await fileBackup(true)) { await kvSet('fileDay', day()); toast('📁 오늘 백업을 폴더에 저장했습니다.'); } render(); }], ['나중에', null]]); }
       return false;
     }
-    const o = (typeof Vault !== 'undefined' && Vault.packFull) ? await Vault.packFull() : { type: 'apt-full', v: 1, savedAt: new Date().toISOString(), store: gather() };
-    const name = `apt-atlas-autobackup_${day()}.json`;
+    const body = await fullBlob(), name = `apt-atlas-autobackup_${day()}.json`;
     const fh = await h.getFileHandle(name, { create: true }), w = await fh.createWritable();
-    await w.write(new Blob([JSON.stringify(o)], { type: 'application/json' })); await w.close();
+    await w.write(body); await w.close();
     const old = []; for await (const [n] of h.entries()) if (FILE_RE.test(n)) old.push(n);        // 오래된 자동 백업 정리 (이 이름 규칙의 파일만)
     old.sort().slice(0, Math.max(0, old.length - FILE_KEEP)).forEach(n => h.removeEntry(n).catch(() => {}));
     await kvSet('lastFile', Date.now()); await kvSet('errFile', null); log('info', `폴더 백업 저장: ${name}`);
@@ -286,11 +411,6 @@ const Safety = (() => {
 
   /* ── ⑤ Google 일별 보관함 ── */
   const b64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
-  async function gz(text) {
-    if (!window.CompressionStream) return { gz: 0, t: text };
-    const cs = new CompressionStream('gzip'), w = cs.writable.getWriter(); w.write(new TextEncoder().encode(text)); w.close();
-    return { gz: 1, t: b64(await new Response(cs.readable).arrayBuffer()) };
-  }
   async function ungz(t, isGz) {
     if (!isGz) return t;
     const bin = atob(t), u = Uint8Array.from(bin, c => c.charCodeAt(0)), ds = new DecompressionStream('gzip'), w = ds.writable.getWriter(); w.write(u); w.close();
@@ -301,13 +421,12 @@ const Safety = (() => {
     if (!FbSync.current()) { try { await Promise.race([FbSync.load(), new Promise((_, r) => setTimeout(() => r(new Error('t')), 8000))]); } catch (e) { return null; } }
     return FbSync.current() ? FbSync.user() : null;
   };
-  async function cloudBackup(store) {
+  async function cloudBackup(score) {
     const u = await cloudUser(); if (!u) return false;
     const items = await FbSync.bkList(u), today = day();
     const sv = (await opts()).saves ? await savesOf() : null;
-    const text = JSON.stringify({ type: 'apt-safety', v: 1, savedAt: new Date().toISOString(), store, saves: sv || undefined });
-    const z = await gz(text);
-    const entry = { day: today, t: Date.now(), score: scoreOf(store), saves: sv ? sv.items.length : 0, gz: z.gz, len: z.t.length, device: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? '휴대폰' : 'PC' };
+    const p = await pack('gz', HEAD(), TAIL(sv)), z = p.gz ? { gz: 1, t: b64(p.buf) } : { gz: 0, t: new TextDecoder().decode(p.buf) };
+    const entry = { day: today, t: Date.now(), score, saves: sv ? sv.items.length : 0, gz: z.gz, len: z.t.length, device: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? '휴대폰' : 'PC' };
     let next = items.filter(x => x.day !== today).concat([entry]).sort((a, b) => b.day.localeCompare(a.day));
     const peak = next.slice().sort((a, b) => b.score - a.score)[0];
     const keep = next.filter((x, i) => i < DAILY_KEEP || x === peak), drop = items.filter(x => !keep.some(k => k.day === x.day) || x.day === today);
@@ -365,22 +484,16 @@ const Safety = (() => {
     if (j.permissions && j.permissions.push === false) throw new Error('이 토큰으로는 저장할 수 없어요. 토큰 권한에서 Contents 를 Read and write 로 바꿔 주세요.');
     return j;
   }
-  async function gzBytes(text) {
-    const raw = new TextEncoder().encode(text);
-    if (!window.CompressionStream) return { ext: 'json', buf: raw.buffer };
-    const cs = new CompressionStream('gzip'), w = cs.writable.getWriter(); w.write(raw); w.close();
-    return { ext: 'json.gz', buf: await new Response(cs.readable).arrayBuffer() };
-  }
   const devName = () => (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'phone' : 'pc');
   async function ghList(cfg) {
     const r = await ghFetch(cfg, `contents/${GH_DIR}`); if (r.status === 404) return [];
     if (!r.ok) throw await ghErr(r);
     return (await r.json()).filter(f => /^apt-\d{8}-(pc|phone)\.json(\.gz)?$/.test(f.name)).map(f => ({ name: f.name, path: f.path, sha: f.sha, size: f.size })).sort((a, b) => b.name.localeCompare(a.name));
   }
-  async function ghBackup(store) {
+  async function ghBackup() {
     const cfg = await ghCfg(); if (!cfg) return false;
     const sv = (await opts()).saves ? await savesOf() : null;
-    const z = await gzBytes(JSON.stringify({ type: 'apt-safety', v: 1, savedAt: new Date().toISOString(), store, saves: sv || undefined }));
+    const g0 = await pack('gz', HEAD(), TAIL(sv)), z = { ext: g0.gz ? 'json.gz' : 'json', buf: g0.buf };
     const name = `${GH_DIR}/apt-${day()}-${devName()}.${z.ext}`;
     let sha; const g = await ghFetch(cfg, `contents/${name}`); if (g.ok) sha = (await g.json()).sha; else if (g.status !== 404) throw await ghErr(g);
     const p = await ghFetch(cfg, `contents/${name}`, { method: 'PUT', body: JSON.stringify({ message: `자동 보관 ${day()} (${devName()})`, content: b64(z.buf), ...(sha ? { sha } : {}) }) });
@@ -401,8 +514,7 @@ const Safety = (() => {
 
   /* ── ④ 폰 보완: 폴더 자동 저장이 안 되는 기기에서 백업 파일을 직접 저장·공유 ── */
   async function phoneFile() {
-    const o = (typeof Vault !== 'undefined' && Vault.packFull) ? await Vault.packFull() : { type: 'apt-full', v: 1, savedAt: new Date().toISOString(), store: gather() };
-    const name = `apt-atlas-backup_${day()}.json`, blob = new Blob([JSON.stringify(o)], { type: 'application/json' });
+    const name = `apt-atlas-backup_${day()}.json`, blob = await fullBlob();
     try {
       const file = new File([blob], name, { type: 'application/json' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: '단지 아틀라스 백업' }); await kvSet('phoneFile', Date.now()); log('info', `백업 파일 공유: ${name}`); return 'share'; }
@@ -478,8 +590,8 @@ const Safety = (() => {
 
   /* ═════════ 서서히 줄어드는 감소 알림 (어제 대비) ═════════ */
   /** 오늘 이전의 매일 보관본과 지금을 견줌. 기준: 바로 전 보관일 + 그동안 가장 많았을 때 */
-  async function trend(store) {
-    const today = day(), cur = countsOf(store || gather());
+  async function trend() {
+    const today = day(), cur = countsNow();
     const prev = (await index()).filter(x => x.kind === 'daily' && x.counts && x.day !== today && day(x.t) !== today).sort((a, b) => b.t - a.t);
     if (!prev.length) return { rows: [], baseT: 0 };
     const last = prev[0], keys = new Set([...WATCH].filter(k => cur[k] != null || last.counts[k] != null)), rows = [];
@@ -490,10 +602,10 @@ const Safety = (() => {
     });
     return { rows: rows.filter(r => r.cur !== r.base || r.alert).sort((a, b) => (b.base - b.cur) - (a.base - a.cur)), baseT: last.t };
   }
-  async function trendJob(store, today) {
+  async function trendJob(today) {
     if ((await kvGet('trendDay', '')) === today) return;
     await kvSet('trendDay', today);
-    const { rows } = await trend(store), hit = rows.filter(r => r.alert);
+    const { rows } = await trend(), hit = rows.filter(r => r.alert);
     if (!hit.length) return;
     const txt = hit.slice(0, 6).map(r => `${r.name} ${r.dayDown ? r.base : r.peak}${r.unit} → ${r.cur}${r.unit}`).join(', ');
     log('drop', `서서히 줄어듦: ${txt}`);
@@ -538,7 +650,7 @@ const Safety = (() => {
     if (view) return renderView(m);
     const [idx, lg, o, dn, lf, ld, lc] = await Promise.all([index(), logs(), opts(), kvGet('dirName', ''), kvGet('lastFile', 0), kvGet('lastDaily', 0), kvGet('cloudDay', '')]);
     const h = await dirHandle(), perm = h ? await dirPerm(h, false) : 'none';
-    const cur = countsOf(gather()), hl = await health(), tr = await trend(), gc = await ghCfg(), pf = await kvGet('phoneFile', 0), lgit = await kvGet('lastGit', 0);
+    const cur = countsNow(), hl = await health(), tr = await trend(), gc = await ghCfg(), pf = await kvGet('phoneFile', 0), lgit = await kvGet('lastGit', 0);
     let savesN = 0; try { savesN = (await Store.saves.all()).length; } catch (e) { /* 무시 */ }
     const snapRows = (list) => list.map(x => `<tr><td>${esc(when(x.t))}</td><td>${esc(x.label)}</td><td class="n">${x.counts && x.counts['apt.land.v1'] != null ? '랜드마크 ' + x.counts['apt.land.v1'] : ''}${x.counts && x.counts['apt.tracking.v1'] != null ? ' · 트래킹 ' + x.counts['apt.tracking.v1'] : ''}</td><td><button class="mini" data-open-local="${esc(x.id)}">열기</button></td></tr>`).join('');
     const ev = idx.filter(x => x.kind !== 'daily' && x.kind !== 'point'), dl = idx.filter(x => x.kind === 'daily'), pts = idx.filter(x => x.kind === 'point');
@@ -600,11 +712,11 @@ const Safety = (() => {
     </div>`;
   }
   function rowsFor(store) {
-    const cur = countsOf(gather()), snap = countsOf(store), keys = [...new Set([...WATCH].filter(k => cur[k] != null || snap[k] != null))];
+    const cur = countsNow(), snap = countsOf(store), keys = [...new Set([...WATCH].filter(k => cur[k] != null || snap[k] != null))];
     return keys.map(k => ({ k, cur: cur[k] ?? 0, snap: snap[k] ?? 0 })).sort((a, b) => (b.snap - b.cur) - (a.snap - a.cur) || a.k.localeCompare(b.k));
   }
   function renderPoint(m) {
-    const s = view.point, d = pointDiff(s.store);
+    const s = view.point, d = pointDiff(s.store, s.raw);
     m.innerHTML = `<div class="modalbox sfbox">
       <div class="bar"><strong>⏪ 복구 지점 미리보기</strong><span class="grow"></span><button data-back>← 목록</button><button data-close>닫기</button></div>
       <p style="margin:6px 0"><b>${esc(when(s.t))}</b> · ${esc(s.label)}</p>
@@ -660,10 +772,10 @@ const Safety = (() => {
           alert(msg); return;
         }
         await kvSet('gh', { repo, token }); await kvSet('gitDay', ''); await kvSet('errGit', null);
-        try { await ghBackup(gather()); await kvSet('gitDay', day()); toast('✅ GitHub 연결 완료 · 첫 보관을 올렸습니다.'); } catch (err) { await kvSet('errGit', { t: Date.now(), msg: String(err.message || err).slice(0, 120) }); toast('연결은 됐지만 올리지 못했습니다: ' + (err.message || err)); }
+        try { await ghBackup(); await kvSet('gitDay', day()); toast('✅ GitHub 연결 완료 · 첫 보관을 올렸습니다.'); } catch (err) { await kvSet('errGit', { t: Date.now(), msg: String(err.message || err).slice(0, 120) }); toast('연결은 됐지만 올리지 못했습니다: ' + (err.message || err)); }
         healthChip(); return render();
       }
-      if ('ghnow' in d) { b.disabled = true; try { await ghBackup(gather()); await kvSet('gitDay', day()); toast('✅ GitHub에 올렸습니다.'); } catch (err) { await kvSet('errGit', { t: Date.now(), msg: String(err.message || err).slice(0, 120) }); toast('올리지 못했습니다: ' + (err.message || err)); } healthChip(); return render(); }
+      if ('ghnow' in d) { b.disabled = true; try { await ghBackup(); await kvSet('gitDay', day()); toast('✅ GitHub에 올렸습니다.'); } catch (err) { await kvSet('errGit', { t: Date.now(), msg: String(err.message || err).slice(0, 120) }); toast('올리지 못했습니다: ' + (err.message || err)); } healthChip(); return render(); }
       if ('ghclear' in d) { if (!confirm('GitHub 연결을 해제할까요? (저장소에 올라간 파일은 그대로 남아요)')) return; await kvSet('gh', null); healthChip(); return render(); }
       if ('ghlist' in d) {
         const box = $('sfGit'); box.innerHTML = '<p class="hint">불러오는 중…</p>';
@@ -710,7 +822,7 @@ const Safety = (() => {
 
   /* ═════════ 시작 ═════════ */
   /** 직접 적은 기록이 있는지 (처음 온 사람·예시만 보는 사람에게는 백업 안내를 하지 않음) */
-  const own = () => { const n = (k) => Object.keys(Store.get(k, null) || {}).length; return (typeof Tracking !== 'undefined' ? Tracking.all().filter(x => !(typeof Welcome !== 'undefined' && Welcome.isEx(x))).length : 0) + n('apt.yard.v1') + n('apt.hold.v1') + n('apt.yardmap.v1') + n('apt.smap.v1') >= 3 || (typeof AutoSync !== 'undefined' && AutoSync.state && !!AutoSync.state().on); };
+  const own = () => { const n = cntOf; return (typeof Tracking !== 'undefined' ? Tracking.all().filter(x => !(typeof Welcome !== 'undefined' && Welcome.isEx(x))).length : 0) + n('apt.yard.v1') + n('apt.hold.v1') + n('apt.yardmap.v1') + n('apt.smap.v1') >= 3 || (typeof AutoSync !== 'undefined' && AutoSync.state && !!AutoSync.state().on); };
   async function askFolderOnce() {
     if (!fsOk() || await dirHandle() || !own()) return;
     const last = await kvGet('dirAsk', 0); if (Date.now() - last < 3 * 864e5) return;
@@ -724,10 +836,10 @@ const Safety = (() => {
     setTimeout(async () => { await run(); if (!(await index()).some(x => x.kind === 'daily') ) return; setTimeout(askFolderOnce, 4000); setTimeout(askPhoneFileOnce, 4500); }, 6000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(run, 1500); });
     setInterval(() => { if (document.visibilityState === 'visible') run(); }, 30 * 60000);
-    setTimeout(() => { healthChip(); healthWarn(); }, 9000);
+    setTimeout(() => { healthChip(); healthWarn(); }, 9000); setTimeout(squeeze, 20000);      // 지난번에 못 끝낸 압축 마저
   }
 
   install();                        // 이 파일이 읽히는 순간부터 지켜보기 시작
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
-  return { open, init, quiet, quietNow: () => quietN > 0, loss, health, trend, chip: healthChip, point, points, restorePoint, pointNow, _pointDiff: pointDiff, _ghBackup: ghBackup, _ghList: async () => ghList(await ghCfg()), _ghLoad: ghLoad, _ghCheck: ghCheck, _phoneFile: phoneFile, _savesOf: savesOf, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
+  return { open, init, quiet, quietNow: () => quietN > 0, loss, health, trend, chip: healthChip, point, points, restorePoint, pointNow, _pointDiff: pointDiff, _ghBackup: ghBackup, _ghList: async () => ghList(await ghCfg()), _ghLoad: ghLoad, _ghCheck: ghCheck, _phoneFile: phoneFile, _savesOf: savesOf, snapshot: () => dailyJob(true), _check: check, _gather: gather, _texts: texts, _count: count, _squeeze: squeeze, _pack: pack, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _ungz: ungz };
 })();

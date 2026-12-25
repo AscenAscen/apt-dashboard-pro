@@ -8,7 +8,7 @@
    · 나뉜 곳(인천 중구·서구, 화성시)은 동 이름으로 새 구를 고르고, 아직 정할 수 없으면 그대로 두었다가 다음 접속 때 다시 시도
    ───────────────────────────────────────────────────────── */
 const RegFix = (() => {
-  const SK = 'apt.regfix.v1';
+  const SK = 'apt.regfix.v1', SEEN = 'atlasRegfix.v1';                                       // SEEN: 바꿀 것이 없던 큰 기록의 표시 (이 기기에만, 백업·동기화에 안 들어감)
   const ONE = {
     '29110': '12210', '29140': '12240', '29155': '12270', '29170': '12300', '29200': '12330',
     '46110': '12110', '46130': '12130', '46150': '12150', '46170': '12170', '46230': '12190', '46710': '12710', '46720': '12720', '46730': '12730',
@@ -96,16 +96,20 @@ const RegFix = (() => {
   /** 접속할 때 한 번: 바뀔 것이 있는 기록만 고침 */
   async function run() {
     let todo = [];
-    try {
+    try {                                                         // 저장된 글자에서 바로 찾음 (2026.12.25: 예전엔 접속할 때마다 모든 기록을 풀었다가 다시 글자로 만들어 찾았음)
+      let done = {}; try { done = JSON.parse(localStorage.getItem(SEEN) || '{}') || {}; } catch (e) { /* 무시 */ }
+      const ok = {};
       for (const k of Store.keys()) {
         if (k === SK) continue;
-        const v = Store.get(k, null); if (v == null) continue;
-        let raw; try { raw = JSON.stringify(v); } catch (e) { continue; }
-        if (OLD_RE.test(raw)) todo.push(k);
+        const raw = Store.raw(k); if (raw == null) continue;
+        const t = raw.length > 20000 ? raw.length + '.' + raw.slice(-24) + raw.slice(raw.length >> 1, (raw.length >> 1) + 24) : '';   // 큰 기록: 지난번에 바꿀 것이 없었고 그대로면 다시 훑지 않음
+        if (t && done[k] === t) { ok[k] = t; continue; }
+        if (OLD_RE.test(raw)) todo.push(k); else if (t) ok[k] = t;
       }
+      try { localStorage.setItem(SEEN, JSON.stringify(ok)); } catch (e) { /* 무시 */ }
     } catch (e) { console.error(e); return { changed: 0 }; }
     if (!todo.length) return { changed: 0 };
-    if (todo.some(k => /"(?:c:)?(28110|28260|41590)(?=["|#])/.test(JSON.stringify(Store.get(k, null))))) await loadKnown();
+    if (todo.some(k => /"(?:c:)?(28110|28260|41590)(?=["|#])/.test(Store.raw(k) || ''))) await loadKnown();
     pending = 0;
     let changed = 0;
     for (const k of todo) {

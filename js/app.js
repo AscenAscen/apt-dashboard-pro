@@ -62,8 +62,10 @@ const App = (() => {
     if (typeof Settings !== 'undefined' && Settings.sync) Settings.sync(host);      // 지금 탭이 [더보기] 안에 있으면 단추에 이름 표시
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === host));     // 묶인 화면이면 대표 탭에 불
     try { sessionStorage.setItem('apt.curTab', name); } catch (e) { /* 무시 */ }      // 새로고침하면 이 탭으로 돌아옴
-    const nav = $('tabs'), on = nav && nav.querySelector('button.on');               // 휴대폰처럼 메뉴가 옆으로 넘칠 때: 누른 탭을 가운데로
-    if (on && nav.scrollWidth > nav.clientWidth + 4) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2, behavior: 'smooth' });
+    requestAnimationFrame(() => setTimeout(() => {                                   // 휴대폰처럼 메뉴가 옆으로 넘칠 때: 누른 탭을 가운데로 (새 탭이 다 그려진 뒤에 크기를 읽음 — 먼저 읽으면 큰 표를 두 번 배치하게 됨)
+      const nav = $('tabs'), on = nav && nav.querySelector('button.on');
+      if (on && nav.scrollWidth > nav.clientWidth + 4) nav.scrollTo({ left: on.offsetLeft - nav.clientWidth / 2 + on.offsetWidth / 2, behavior: 'smooth' });
+    }, 0));
     if (name === 'home' && typeof Home !== 'undefined' && Home.openTab) Home.openTab();      // 실거래 조회 탭: 처음 열 때만 자료 읽기
     if (name === 'tracking') Tracking.open();
     if (name === 'map') PriceMap.open();

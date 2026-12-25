@@ -257,6 +257,9 @@ const LabelKit = (() => {
    * el 하나를 라벨로 꾸밈.
    * d = { id(고친 값 찾는 이름), name, year, ym(YYYYMM), hh, py('84㎡'), pr(만원), chg(%), future, emph(내 단지), on(선택), badges(html) }
    */
+  /** 내용이 그대로면 다시 그리지 않음 (라벨 크기도 전에 잰 값을 그대로 씀 — js/labfree.js 의 measure) */
+  const put = (el, h) => { if (el._lfH === h && el.firstChild) return; el.innerHTML = h; el._lfH = h; el._lfS = null; };
+  const cls = (el, c) => { if (el.className !== c) el.className = c; };
   const KEEP = ['mini', 'sp-dot', 'sp-hide', 'lf-off', 'lf-out', 'lf-grp', 'lf-new'];      // 다시 그려도 남길 표시 (lf-* = js/labfree.js 가 정한 자리·가림 → 잠깐 겹쳐 보이지 않게)
   function render(el, m, d) {
     if (d.cl) return renderCl(el, m, d);                       // 새 라벨 86가지 (js/cxlabels.js · cxlabels2.js)
@@ -281,11 +284,11 @@ const LabelKit = (() => {
       h = `<div class="lk-b"><div class="lk-n">${star}${nm}${bd}</div>${info ? `<div class="lk-i">${info}</div>` : ''}</div>`;
     }
     const keep = KEEP.filter(k => el.classList.contains(k));
-    el.className = ['lk', 'lk-' + s.ds, d.emph || e.s ? 'emph' : '', d.on ? 'on' : '', (d.hh || 0) < (s.du || 0) && !d.emph && !e.s ? 'lk-small' : '', e.h ? 'lk-hid' : '', d.cls || '', ...keep].filter(Boolean).join(' ');
+    cls(el, ['lk', 'lk-' + s.ds, d.emph || e.s ? 'emph' : '', d.on ? 'on' : '', (d.hh || 0) < (s.du || 0) && !d.emph && !e.s ? 'lk-small' : '', e.h ? 'lk-hid' : '', d.cls || '', ...keep].filter(Boolean).join(' '));
     el.style.setProperty('--lkc', c);
     el.style.setProperty('--lkr', Math.round(7 + Math.min(d.hh || 0, 3000) / 3000 * 15) + 'px');
     el._lkm = m; el._lkid = d.id;
-    el.innerHTML = `${h}<i class="lk-tail"></i><b class="lk-dt">${dotTxt(d.hh || 0)}</b>`;
+    put(el, `${h}<i class="lk-tail"></i><b class="lk-dt">${dotTxt(d.hh || 0)}</b>`);
     el.dataset.lkname = d.name || '';
     applyOff(el);
     return el;
@@ -294,12 +297,12 @@ const LabelKit = (() => {
   function renderCl(el, m, d) {
     const s = get(m), e = E(d.id), o = d.cl;
     const keep = KEEP.filter(k => el.classList.contains(k));
-    el.className = ['lk', 'lk-cl', d.emph || e.s ? 'emph' : '', d.on ? 'on' : '', (d.hh || 0) < (s.du || 0) && !o.q.rows.length && !d.emph && !e.s ? 'lk-small' : '', e.h ? 'lk-hid' : '', d.cls || '', ...keep].filter(Boolean).join(' ');
+    cls(el, ['lk', 'lk-cl', d.emph || e.s ? 'emph' : '', d.on ? 'on' : '', (d.hh || 0) < (s.du || 0) && !o.q.rows.length && !d.emph && !e.s ? 'lk-small' : '', e.h ? 'lk-hid' : '', d.cls || '', ...keep].filter(Boolean).join(' '));
     el.style.setProperty('--lkc', CxLabels.tone(o.q, o.ds));
     el.style.setProperty('--clz', o.sz);
     el.style.setProperty('--lkr', Math.round(7 + Math.min(d.hh || 0, 3000) / 3000 * 15) + 'px');
     el._lkm = m; el._lkid = d.id;
-    el.innerHTML = `<div class="lk-b"><div class="cl-fu">${CxLabels.render(o.ds, o.q, o)}</div><div class="cl-on">${CxLabels.short(o.ds, o.q, o)}</div><div class="cl-nm">${CxLabels.nameOnly(o.ds, o.q)}</div></div><i class="lk-tail"></i><b class="lk-dt">${dotTxt(d.hh || 0)}</b>`;
+    put(el, `<div class="lk-b"><div class="cl-fu">${CxLabels.render(o.ds, o.q, o)}</div><div class="cl-on">${CxLabels.short(o.ds, o.q, o)}</div><div class="cl-nm">${CxLabels.nameOnly(o.ds, o.q)}</div></div><i class="lk-tail"></i><b class="lk-dt">${dotTxt(d.hh || 0)}</b>`);
     el.dataset.lkname = d.name || '';
     applyOff(el);
     return el;
@@ -323,7 +326,7 @@ const LabelKit = (() => {
     mt.host.dataset.lkz = 'near';
     const sc = parseFloat(getComputedStyle(mt.host).getPropertyValue('--lks')) || 1, ed = editing.has(m), items = [];
     for (const x of list) {
-      x.el.classList.remove('mini', 'sp-dot', 'sp-hide', 'lf-new'); if (!x.ov.getMap || !x.ov.getMap() || (x.el.classList.contains('lk-hid') && !ed) || x.el.classList.contains('hid')) continue;
+      x.el.classList.remove('mini', 'sp-dot', 'sp-hide'); if (!x.ov.getMap || !x.ov.getMap() || (x.el.classList.contains('lk-hid') && !ed) || x.el.classList.contains('hid')) continue;
       items.push({ id: x.id, el: x.el, ov: x.ov, lat: x.lat, lng: x.lng, moved: movedOf(m, x.id, x.el), modes: [0, 2], scale: sc, color: x.el.style.getPropertyValue('--lkc') || '#334155', dong: x.dong || x.sgg || '', sgg: x.sgg || '', sido: x.sido || '',
         pri: (x.el.classList.contains('on') ? 1e8 : 0) + (x.el.classList.contains('emph') ? 1e7 : 0) + (x.w || 0) });
     }

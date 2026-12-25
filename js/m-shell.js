@@ -399,7 +399,7 @@ const M = (() => {
       }
     } catch (e) { /* 무시 */ }
     try {
-      const items = Store.get('apt.onepan.v1', {}) || {};
+      const items = Store.view('apt.onepan.v1', {}) || {};
       for (const op of Object.values(items)) {
         if (!op || op.code !== code || op.key !== key) continue;
         const H = (op.h || {})[g]; if (!H) continue;
@@ -415,14 +415,14 @@ const M = (() => {
   const myPos = () => { const p = M.lastPos; return p && Date.now() - p.t < 30 * 60000 ? p : null; };
   const fmtDist = (km) => (km < 1 ? `${Math.round(km * 1000)}m` : `${km.toFixed(1)}km`);
   /** 네이버 단지 목록의 좌표 (없으면 null) */
-  const posOf = (code, key) => { try { const f = Finder.all().find(v => v.code === code && v.key === key); return f && f.nlat ? { lat: +f.nlat, lng: +f.nlng } : null; } catch (e) { return null; } };
+  const posOf = (code, key) => { try { const f = Finder.get(code, key), n = f && f.nlat ? null : Finder.naver(code, key); return f && f.nlat ? { lat: +f.nlat, lng: +f.nlng } : n && n.y ? { lat: +n.y, lng: +n.x } : null; } catch (e) { return null; } };
 
   async function openComplex(x, opt = {}) {
     const st = { g: x.g || null, yrs: Store.get('apt.m.cxYrs', 3) || 3, areas: null, tok: 0, tk: 's', tn: 10, hl: null, tr: null, s: null, open: false };
     const body = sheet('<p class="m-empty">단지 정보를 불러오는 중…</p>', opt);
     const name = x.nvName || x.name;
     let info = x;
-    try { await Finder.load(); const nv = Finder.naver(x.code, x.key); if (nv) info = Object.assign({}, x, { nv: x.nv || nv.n, hh: x.hh || nv.hh, yr: x.yr || +String(nv.ua || '').slice(0, 4) || null }); } catch (e) { /* 네이버 목록 없이도 계속 */ }
+    try { await Finder.learn([`${x.code}|${x.key}`]); const nv = Finder.naver(x.code, x.key); if (nv) info = Object.assign({}, x, { nv: x.nv || nv.n, hh: x.hh || nv.hh, yr: x.yr || +String(nv.ua || '').slice(0, 4) || null }); } catch (e) { /* 네이버 목록 없이도 계속 */ }
     try { st.areas = await Finder.areas(x.code, x.key); } catch (e) { body.innerHTML = `<p class="m-empty">거래 자료를 불러오지 못했어요.<br>${esc(e.message || e)}</p>`; return; }
     if (!st.g || !st.areas.list.some(a => a.g === st.g)) st.g = st.areas.best;
     const ym = thisYm();
@@ -697,11 +697,12 @@ const M = (() => {
   const pillHtml = (inner) => { const s = syncState(); return inner ? `<span class="m-pill ${s.kind}"><i></i>${esc(s.text)}</span>` : `<button class="m-pill ${s.kind}" data-sync><i></i>${esc(s.text)}</button>`; };
   function paintPills() { document.querySelectorAll('[data-syncpill]').forEach(el => { el.innerHTML = pillHtml(el.dataset.syncpill === 'in'); }); }
   function watchSync() {
-    const b = $('#btnAutoSync'); let last = '';
+    const b = $('#btnAutoSync'); let last = '', got = 0;
     new MutationObserver(() => {
       paintPills();
       const now = b.textContent;
-      if (last && /⏳/.test(last) && !/⏳/.test(now)) refresh();           // 동기화가 끝나면 지금 화면을 다시 그림 (받은 기록 반영)
+      const a = typeof AutoSync !== 'undefined' ? AutoSync.state().applied : 0;
+      if (last && /⏳/.test(last) && !/⏳/.test(now) && a !== got) { got = a; refresh(); }           // 동기화로 받은 기록이 있을 때만 지금 화면을 다시 그림 (예전엔 바뀐 게 없어도 5분마다 다시 그려 멈칫했음)
       last = now;
     }).observe(b, { childList: true, characterData: true, subtree: true, attributes: true });
     document.addEventListener('click', (e) => { if (e.target.closest('[data-sync]')) openSync(); });
@@ -828,7 +829,6 @@ const M = (() => {
     arm();                                                       // 뒤로 가기 지킴이 (바로 나가지 않게)
     paintPills();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-    setTimeout(() => { if (typeof Finder !== 'undefined') Finder.load().catch(() => {}); }, 4000);   // 검색이 바로 되게 미리 받아 둠
   }
   boot().catch((e) => { console.error(e); const b = $('#mBoot'); if (b) b.innerHTML = `<p style="padding:20px;color:#f88">시작하지 못했어요: ${esc(e.message || e)}<br><a href="index.html?pc=t">PC 화면으로 열기</a></p>`; });
 

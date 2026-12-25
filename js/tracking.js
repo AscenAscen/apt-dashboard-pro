@@ -159,7 +159,7 @@ const Tracking = (() => {
     if (curFolder && !it.folders.includes(curFolder)) { curFolder = ''; Store.set('apt.curFolder', ''); }
     ['trkRegion', 'trkBand', 'trkShow', 'trkHH', 'trkPy', 'trkSt', 'trkRm', 'trkBa'].forEach(k => { if ($(k)) $(k).value = ''; });
     fillSelects(); render();
-    const i = visible().indexOf(it), tr = document.querySelector(`#trkTable tr[data-i="${i}"]`) || document.querySelector(`#trkCards [data-i="${i}"]`);
+    const i = visible().indexOf(it), tr = (!cardMode() && view && i >= 0 ? view.row(i) : null) || document.querySelector(`#trkCards [data-i="${i}"]`);
     if (tr) { tr.scrollIntoView({ behavior: 'smooth', block: 'center' }); tr.classList.add('flash'); setTimeout(() => tr.classList.remove('flash'), 2500); }
   }
 
@@ -299,7 +299,8 @@ const Tracking = (() => {
     for (const id of [...checked]) if (!items.some(it => it.id === id)) checked.delete(id);   // 삭제된 단지의 체크는 정리
     if (window.innerWidth < 760) $('trkManage').open = false;
     autoReal();                                   // 새로고침 후 체크돼 있던 단지의 실거래를 다시 읽어 전고점·전저점 채움
-    save(); fillSelects();
+    const b = $('trackCount'); if (b) b.textContent = items.length;
+    (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => save(), { timeout: 6000 }); fillSelects();      // 정리한 값 저장은 화면이 뜬 뒤 한가할 때
   }
 
   function fillSelects() {
@@ -415,10 +416,10 @@ const Tracking = (() => {
       const nowY = new Date().getFullYear();
       for (const code of new Set(list.map(it => it.code))) {
         if (popup) Data.refresh(code);                       // 버튼을 누를 때마다 최신 파일을 다시 받음
-        const [data, kp] = await Promise.all([Data.loadYears(code, Math.floor(CONFIG.PEAK_FROM / 10000), nowY), Data.kapt(code)]);
-        const mine = list.filter(it => it.code === code);
-        mine.forEach(it => autoFill(it, kp));   // 세대수·구조·방·화 자동 채움 (비어 있을 때만)
-        const keys = new Set(mine.map(it => it.key));
+        const mine = list.filter(it => it.code === code), keys = new Set(mine.map(it => it.key));
+        const blank = mine.some(it => ['households', 'structure', 'rooms', 'baths'].some(f => !String(it[f] || '').trim()));
+        const [data, kp] = await Promise.all([Data.loadKeys(code, keys, Math.floor(CONFIG.PEAK_FROM / 10000), nowY), blank ? Data.kapt(code) : null]);   // 담은 단지의 거래만 (바뀐 파일만 새로 읽음)
+        if (blank) mine.forEach(it => autoFill(it, kp));   // 세대수·구조·방·화 자동 채움 (비어 있을 때만)
         const bucket = new Map(mine.map(it => [it.id, { sale: null, rent: null, peak: null, trough: null }]));
         Data.eachTrade(data.sale, k => keys.has(k), (key, t) => {
           const b = bucket.get(`${code}|${key}#${t.g}`);
@@ -519,6 +520,7 @@ const Tracking = (() => {
     return c;
   }
 
+  let view = null;                                          // 지금 그려 둔 표 (js/vbox.js)
   const cardMode = () => (ui.card == null ? window.innerWidth < 760 : ui.card);
 
   /** 체크된 단지 중 실거래를 아직 읽지 않은 단지만 조용히 읽어서 전고점·전저점을 자동으로 채움 */
@@ -560,7 +562,7 @@ const Tracking = (() => {
       const est = (f === 'rooms' || f === 'baths') && it.af?.[f];
       return `<span${est ? ' class="est" title="전용면적·연식으로 추정한 흔한 구성"' : ''}>${U.esc(f === 'households' && !isNaN(+v) ? (+v).toLocaleString() : v)}</span>`; };
     const inp = (it, f, cls = '', ph = '') => `<input class="${cls}" data-f="${f}" value="${U.esc(it[f] || '')}" placeholder="${ph}">`;
-    const body = list.map((it, i) => {
+    const rowHtml = (it, i) => {
       const c = compute(it), cells = calcCells(c);
       const [si, gu] = U.siGu(it.sido, it.sgg);
       const cell = (k, extra = '') => `<td data-c="${k}" class="${cells[k][1]} ${extra}">${cells[k][0]}</td>`;
@@ -575,10 +577,10 @@ const Tracking = (() => {
         `${over('peakO', c.peak, c.peakAuto)}${cell('drop')}${over('troughO', c.trough, c.troughAuto)}${cell('rise')}${cell('ask')}` +
         months.map((m, k) => qin(m, 's', '예: 14.3', true, true) + qin(m, 'sn', '개') + cell('sd' + k) + qin(m, 'r', '예: 7.5', true) + qin(m, 'rn', '개') + cell('rd' + k) + cell('gap' + k) + cell('gd' + k) + cell('ratio' + k) + cell('rtd' + k)).join('') +
         `<td class="l">${inp(it, 'memo', 'memo', '메모')}</td><td class="c"><button class="mini" data-map="${i}">위치</button></td></tr>`;
-    }).join('');
+    };
     const table = $('trkTable');
     table.className = ui.info ? '' : 'hideinfo';
-    table.innerHTML = head + `<tbody>${body}</tbody>`;
+    view = VBox.table(table, { head, rows: list, html: rowHtml });          // 줄이 많으면 화면에 보이는 줄만 그림 (js/vbox.js)
     table.querySelector('#trkAll').onclick = (e) => { list.forEach(it => (e.target.checked ? checked.add(it.id) : checked.delete(it.id))); autoReal(); render(); $('trkAll').checked = e.target.checked; };
     table.querySelector('thead').onclick = (e) => {
       const m = +e.target.dataset.delmonth;
@@ -588,14 +590,13 @@ const Tracking = (() => {
       months = months.filter(x => x !== m); items.forEach(it => { delete it.quotes[m]; }); Object.values(survey).forEach(r => { if (r.quotes) delete r.quotes[m]; });
       save(); fillSelects(); render();
     };
-    const tbody = table.querySelector('tbody');
-    tbody.onclick = (e) => {
-      const t = e.target;
+    table.onclick = (e) => {
+      const t = e.target; if (!t.closest('tbody')) return;
       if (t.dataset.chk != null) { const it = list[+t.dataset.chk]; t.checked ? checked.add(it.id) : checked.delete(it.id); autoReal(); selCnt(); }
       if (t.dataset.map != null) App.showMap(list[+t.dataset.map]);
     };
-    tbody.onchange = (e) => {
-      const t = e.target, tr = t.closest('tr');
+    table.onchange = (e) => {
+      const t = e.target, tr = t.closest('tbody tr');
       if (!tr || t.type === 'checkbox') return;
       const cells = calcCells(applyInput(t, list[+tr.dataset.i]));          // 계산 칸만 다시 그림 (입력 중인 칸은 그대로)
       tr.querySelectorAll('td[data-c]').forEach(td => { const x = cells[td.dataset.c]; if (x) { td.innerHTML = x[0]; td.className = x[1]; } });
@@ -752,14 +753,17 @@ const Tracking = (() => {
 
   /* ── 전수조사 탭·백업과 함께 쓰는 기능 ── */
   /** 단지 기록 꺼내기: 트래킹에 담긴 단지면 그 기록, 아니면 전수조사 기록. create=true 면 없을 때 새로 만듦 */
+  /* 번호로 바로 찾기 (2026.12.25: 예전엔 한 번 찾을 때마다 목록을 처음부터 훑어서, 단지가 많은 표를 그릴 때마다 수십만 번 견줬음) */
+  let ixOf = null, ixN = -1, ixM = null;
+  const itemOf = (id) => { if (ixOf !== items || ixN !== items.length) { ixOf = items; ixN = items.length; ixM = new Map(items.map(x => [x.id, x])); } return ixM.get(id); };
   function rec(id, create) {
-    const it = items.find(x => x.id === id);
+    const it = itemOf(id);
     if (it) return it;
     if (!survey[id] && create) survey[id] = { quotes: {}, qt: {} };
     if (survey[id]) { survey[id].quotes = survey[id].quotes || {}; survey[id].qt = survey[id].qt || {}; }
     return survey[id] || null;
   }
-  const has = (id) => items.some(x => x.id === id);
+  const has = (id) => !!itemOf(id);
   const getMonths = () => months;
   function addMonth(ym) {
     if (!ym || months.includes(ym)) return false;

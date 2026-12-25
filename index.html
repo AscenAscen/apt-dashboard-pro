@@ -41,7 +41,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
 <script>
   /* 화면 파일 묶음 (scripts/build_bundle.py 가 만듭니다) — 접속할 때 css 9개 → 1개. 이 목록이 묶는 순서이자 묶음이 안 열릴 때의 원본 목록 */
-  var BUILD = 'edf7c4fd';
+  var BUILD = '173a4e19';
   var CSS_FILES = ['css/style.css', 'css/start.css', 'css/labels.css', 'css/yardmap.css', 'css/onepage.css', 'css/compare2.css', 'css/imjangmap.css'];
   var RAW = /[?&]raw=1/.test(location.search);            // 주소 끝에 ?raw=1 → 묶음 없이 원본 파일로 열기 (고친 파일 확인용)
   function cssRaw() { CSS_FILES.forEach(function (f) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = f; document.head.appendChild(l); }); }
@@ -1482,6 +1482,8 @@
     <div class="bar" style="margin-top:16px"><strong>하고 싶은 일로 찾기</strong></div>
     <div class="tablewrap"><table class="wanttbl"><thead><tr><th>하고 싶은 일</th><th>여는 곳</th><th>알아 둘 것</th></tr></thead><tbody>
       <tr><td>가진 돈에 맞는 단지를 전국에서 고르기</td><td><button type="button" class="mini" data-gotab="find">실거래 조회 › 조건으로 찾기</button></td><td>투자금·전세가율·세대수·연식으로 거릅니다</td></tr>
+      <tr><td>어느 지역이든 지도에서 시세 보기</td><td><button type="button" class="mini" data-gotab="smap">시세지도 › 내 시세지도</button></td><td>지도를 옮기면 그 지역 단지에 시세가 저절로 나옵니다. 내가 적은 호가 → 시세트래킹 → 한판정리 → 최근 실거래 순이고, 숫자 옆 작은 글자(트·한·실)가 어디서 온 값인지 알려 줍니다</td></tr>
+      <tr><td>긴 표나 한판에서 단지 이름 찾기</td><td>그 화면에서 <b>Ctrl+F</b></td><td>긴 표는 보이는 줄만 그려 두어서 앱의 찾기 칸이 대신 찾아 줍니다. 한 번 더 누르면 브라우저 찾기가 열립니다</td></tr>
       <tr><td>산 집의 전세 만기와 수익 보기</td><td><button type="button" class="mini" data-gotab="hold">내 분석 › 보유 장부</button></td><td>만기 석 달 전부터 하루 한 번 알려 줍니다</td></tr>
       <tr><td>두 단지 차이가 평소보다 벌어졌는지 보기</td><td><button type="button" class="mini" data-gotab="compare">비교 › 그래프 비교</button></td><td>그래프 아래 [가격 차이]에 평소 차이가 점선으로 나옵니다</td></tr>
       <tr><td>지난 하락장에 얼마나 떨어졌는지, 동·층마다 얼마나 다른지 보기</td><td>아무 탭에서나 단지 이름 누르기</td><td>단지 한 장 요약 아래쪽에 있습니다</td></tr>
@@ -1594,17 +1596,17 @@
 </div>
 
 <script src="js/config.js?v=892e0515"></script>
-<script src="js/data.js?v=e7c75a1a"></script>
+<script src="js/data.js?v=9459a493"></script>
 <script>
 /* 나머지 파일 읽기. 새 js 파일을 만들면 이 목록에 추가하세요. (app.js 는 항상 맨 끝)
    · 예전: 한 파일이 다 받아져야 다음 파일을 요청 → 48번 기다림
    · 지금: 모든 파일을 "동시에" 받기 시작하고, 실행은 목록 순서대로 (async=false)
    · 엑셀 라이브러리(lib/xlsx.full.min.js)는 엑셀 버튼을 누를 때 needXLSX() 로 불러옵니다 */
 (function () {
-  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/cxlabels2.js', 'js/cxlabels.js', 'js/labfree.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/undo.js', 'js/rulesdata.js', 'js/rules.js', 'js/common.js', 'js/tabgroups.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/cxextra.js', 'js/hold.js', 'js/find.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landbase.js', 'js/landboard.js', 'js/land.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/access.js', 'js/people.js', 'js/alerts.js', 'js/alerts2.js', 'js/alerts3.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/naverlink.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/onepan.js', 'js/extlink.js', 'js/welcome.js', 'js/smapstyles.js', 'js/sisemap2.js', 'js/app.js'];
+  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/cxlabels2.js', 'js/cxlabels.js', 'js/labfree.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/vbox.js', 'js/undo.js', 'js/rulesdata.js', 'js/rules.js', 'js/common.js', 'js/tabgroups.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/cxextra.js', 'js/hold.js', 'js/find.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landbase.js', 'js/landboard.js', 'js/land.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/access.js', 'js/people.js', 'js/alerts.js', 'js/alerts2.js', 'js/alerts3.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/naverlink.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/onepan.js', 'js/extlink.js', 'js/welcome.js', 'js/smapstyles.js', 'js/smapauto.js', 'js/sisemap2.js', 'js/app.js'];
   /* 자주 안 여는 큰 탭은 묶음에서 빼서 "그 탭을 처음 열 때" 받습니다 (scripts/build_bundle.py 가 js/lazy-탭이름.js 로 만듦).
      ?raw=1 로 열면 위 FILES 목록대로 전부 바로 읽으므로 이 표는 쓰지 않습니다. */
-  window.LAZY_JS = { find: ['js/find.js'], smap: ['js/smapstyles.js', 'js/sisemap2.js'], onepan: ['js/onepan-core.js', 'js/onepan.js'], onepage: ['js/onepage.js'], imjangmap: ['js/imjangmap.js'], yardmap: ['js/yardmap.js'], yard: ['js/yard.js'], cmp2: ['js/compare2.js'] };
+  window.LAZY_JS = { find: ['js/find.js'], smap: ['js/smapstyles.js', 'js/smapauto.js', 'js/sisemap2.js'], onepan: ['js/onepan-core.js', 'js/onepan.js'], onepage: ['js/onepage.js'], imjangmap: ['js/imjangmap.js'], yardmap: ['js/yardmap.js'], yard: ['js/yard.js'], cmp2: ['js/compare2.js'] };
   window.LAZY_RAW = RAW;
   var RAWJS = FILES.filter(function (f) { return f.indexOf('js/') === 0; });
   var LIBS = FILES.filter(function (f) { return f.indexOf('js/') !== 0; });

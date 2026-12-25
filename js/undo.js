@@ -18,14 +18,25 @@ const Undo = (() => {
   const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x), idArr = (a) => Array.isArray(a) && a.length > 0 && a.every(x => isObj(x) && x.id != null);
   const js = (v) => (v === undefined ? undefined : JSON.stringify(v));
   /** 두 값의 다른 칸 → out 에 [길, 앞, 뒤] */
+  /** 저장된 모양으로 같은지 — 글자로 만들지 않고 바로 견줌 (2026.12.25: 예전엔 칸 단계마다 전체를 글자로 만들어 견줘서, 큰 기록은 하나 고칠 때마다 멈칫했음) */
+  function eq(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return js(a) === js(b);
+    const A = Array.isArray(a); if (A !== Array.isArray(b)) return false;
+    if (A) { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (!eq(a[i] === undefined ? null : a[i], b[i] === undefined ? null : b[i])) return false; return true; }
+    for (const k in a) if (a[k] !== undefined && (b[k] === undefined || !eq(a[k], b[k]))) return false;
+    for (const k in b) if (b[k] !== undefined && a[k] === undefined) return false;
+    return true;
+  }
+  const copy = (v) => (v && typeof v === 'object' ? JSON.parse(js(v)) : v);
   function diff(a, b, path, out, d) {
-    if (js(a) === js(b)) return;
+    if (eq(a, b)) return;
     if (d < 6 && isObj(a) && isObj(b)) { for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) diff(a[k], b[k], [...path, k], out, d + 1); return; }
     if (d < 6 && Array.isArray(a) && Array.isArray(b) && (idArr(a) || !a.length) && (idArr(b) || !b.length)) {
       const A = new Map(a.map(x => [x.id, x])), B = new Map(b.map(x => [x.id, x]));
       for (const id of new Set([...A.keys(), ...B.keys()])) diff(A.get(id), B.get(id), [...path, { id }], out, d + 1); return;
     }
-    out.push([path, a, b]);
+    out.push([path, a, copy(b)]);                                 // b 는 화면이 쓰고 있는 값이라 복사해 둠
   }
   const at = (o, seg) => (o == null ? undefined : isObj(seg) ? (Array.isArray(o) ? o.find(x => x && x.id === seg.id) : undefined) : o[seg]);
   /** cur 안의 길에 앞 값을 다시 넣음. 그 칸이 뒤 값 그대로일 때만. → true 되돌림 */
@@ -56,9 +67,10 @@ const Undo = (() => {
     const ids = new Set(use.map(x => x[1].map(segText).find(s => /^\d{5}\|/.test(s)) || segText(x[1][0]))).size;
     return { k, t: t.replace(/\s+/g, ' ').trim(), more: ids > 1 ? ids - 1 : 0 };
   }
-  function note(key, a, b) {
+  /** a = 이전에 저장된 글자, pb = 새로 저장한 값 (지웠으면 undefined) */
+  function note(key, a, pb) {
     if (quietN || (typeof Safety !== 'undefined' && Safety.quietNow && Safety.quietNow()) || Date.now() - lastAct > 2000) return;
-    let pa, pb; try { pa = a == null ? undefined : JSON.parse(a); pb = b == null ? undefined : JSON.parse(b); } catch (e) { return; }
+    let pa; try { pa = a == null ? undefined : JSON.parse(a); } catch (e) { return; }
     const d = []; diff(pa === undefined ? (Array.isArray(pb) ? [] : {}) : pa, pb === undefined ? (Array.isArray(pa) ? [] : {}) : pb, [], d, 0); if (!d.length) return;
     const real = d.filter(([p, x]) => !p.some(s => AUX.has(segText(s))) && !(AUTO.has(segText(p[p.length - 1])) && (x == null || x === '')));
     if (!real.length) return;
@@ -135,8 +147,8 @@ body>#mNav~#udPill{bottom:calc(var(--safe-b,0px) + 84px)}
 
   /* ── 지켜보기 ── */
   const oSet = Store.set, oRem = Store.remove;
-  Store.set = function (key, value) { const w = NAMES[key] && !quietN, a = w ? Store.raw(key) : null, r = oSet.apply(Store, arguments); if (w) { const b = Store.raw(key); if (a !== b) try { note(key, a, b); } catch (e) { console.warn('[undo]', e); } } return r; };
-  Store.remove = function (key) { const w = NAMES[key] && !quietN, a = w ? Store.raw(key) : null, r = oRem.apply(Store, arguments); if (w && a != null) try { note(key, a, null); } catch (e) { console.warn('[undo]', e); } return r; };
+  Store.set = function (key, value) { const w = NAMES[key] && !quietN, a = w ? Store.raw(key) : null, r = oSet.apply(Store, arguments); if (w) { const b = Store.raw(key); if (a !== b) try { note(key, a, value); } catch (e) { console.warn('[undo]', e); } } return r; };
+  Store.remove = function (key) { const w = NAMES[key] && !quietN, a = w ? Store.raw(key) : null, r = oRem.apply(Store, arguments); if (w && a != null) try { note(key, a, undefined); } catch (e) { console.warn('[undo]', e); } return r; };
   ['change', 'click', 'keydown', 'paste', 'drop', 'pointerup'].forEach(t => document.addEventListener(t, () => { lastAct = Date.now(); }, true));
   document.addEventListener('keydown', (e) => {                       // Ctrl+Z (입력 칸 밖에서) = 마지막으로 고친 것 되돌리기
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return; const a = document.activeElement; if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return;

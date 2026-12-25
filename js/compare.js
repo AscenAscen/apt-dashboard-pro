@@ -377,7 +377,7 @@ const Compare = (() => {
   const pickedStations = () => { const on = [...$('cmpStations').querySelectorAll('input:checked')].map(x => x.value); return stList.filter(h => on.includes(h.name)); };
   const route = (r, h) => `https://map.kakao.com/link/from/${encodeURIComponent(r.name)},${r.pos.lat},${r.pos.lng}/to/${encodeURIComponent(h.name)},${h.lat},${h.lng}`;
   async function place(res) {
-    const seq = ++placeSeq, msg = $('cmpMapMsg'), cards = $('cmpDist');
+    const seq = ++placeSeq, msg = KMap.note('cmpMapMsg', $('cmpMap')), cards = $('cmpDist');
     const say = (html) => { msg.innerHTML = html; msg.hidden = false; cards.innerHTML = ''; $('cmpStTable').innerHTML = ''; shapes.forEach(x => x.remove()); shapes = []; };
     if (!KMap.ready()) return say(KMap.needKeyHtml);
     if (!res.length) return say('단지를 고르면 지도와 거리가 표시됩니다.');
