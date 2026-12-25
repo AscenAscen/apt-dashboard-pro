@@ -319,6 +319,176 @@ const Stations = (() => {
   return { all, hubs, mount, open, DEFAULTS, onChange: (f) => onChange.push(f) };
 })();
 
+/* ═════════ ④-2 접었다 펴는 칸 (2026.12.24) ═════════
+   지도·표 위에 늘 펼쳐져 있던 추가·거르기 칸을 단추 하나로 접음. 편 상태는 기기마다 기억 (Store apt.fold.v1 = { 칸이름: 1(폄) | 0(접음) }) */
+const Fold = (() => {
+  const KEY = 'apt.fold.v1', all = {};
+  const saved = (k) => { const v = (Store.get(KEY, {}) || {})[k]; return v == null ? null : !!v; };
+  /** 단추(btn)와 칸(box)을 묶음. label() = 단추 글자, open = 처음 상태(함수도 됨) */
+  function wire(k, btn, box, label, open) {
+    if (!btn || !box) return;
+    all[k] = { btn, box, label, open };
+    btn.onclick = () => { const m = Store.get(KEY, {}) || {}; m[k] = box.hidden ? 1 : 0; Store.set(KEY, m); sync(k); const i = !box.hidden && box.querySelector('input[type=search]'); if (i) i.focus(); };
+    sync(k);
+  }
+  /** 단추 글자·펴진 상태 다시 맞춤 */
+  function sync(k) {
+    const f = all[k]; if (!f) return;
+    const s = saved(k), on = s == null ? !!(typeof f.open === 'function' ? f.open() : f.open) : s;
+    f.box.hidden = !on; f.btn.classList.toggle('foldon', on); f.btn.setAttribute('aria-expanded', on);
+    f.btn.textContent = `${f.label()} ${on ? '▴' : '▾'}`;
+  }
+  return { wire, sync, saved, set: (k, v) => { const m = Store.get(KEY, {}) || {}; m[k] = v ? 1 : 0; Store.set(KEY, m); } };
+})();
+
+/* ═════════ ④-3 긴 화면의 바로가기 줄 (2026.12.24) ═════════
+   구역이 많은 탭 맨 위에 구역 이름 단추를 늘어놓음. 이름은 각 구역의 제목에서 저절로 만들고, 지금 보이는 구역만 넣음 */
+const Jump = (() => {
+  const TABS = ['guide', 'market', 'supplymap', 'migration'];
+  const SHORT = { '신고가 · 급락 알림판': '신고가·급락', '같은 기간 입주 물량': '입주 물량' };
+  const list = (root) => [...root.querySelectorAll('section.panel')].filter(s => s.offsetParent && !s.closest('.drawer') && !s.parentElement.closest('section.panel')).map(s => {
+    const h = s.querySelector('.bar strong, .bar b, .pmbar > b, .cxchartbar > b'); if (!h) return null;
+    const t = h.textContent.replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim(); return t && !t.startsWith('⚠') ? { s, t: SHORT[t] || (t.length > 14 ? t.split(' · ')[0] : t) } : null;
+  }).filter(Boolean);
+  function draw(root) {
+    const L = list(root); let bar = root.querySelector(':scope > .jumpbar');
+    if (L.length < 3) { if (bar) bar.hidden = true; return; }
+    if (!bar) { bar = document.createElement('nav'); bar.className = 'jumpbar'; bar.setAttribute('aria-label', '바로가기'); const at = root.querySelector(':scope > .tabtools, :scope > .subtabs'); if (at) at.after(bar); else root.prepend(bar); }
+    const key = L.map(x => x.t).join('|'); bar.hidden = false; bar._L = L;
+    if (bar.dataset.k === key) return;
+    bar.dataset.k = key; bar.innerHTML = L.map((x, i) => `<button type="button" data-j="${i}">${U.esc(x.t)}</button>`).join('') + '<button type="button" data-j="top" title="맨 위로">↑</button>';
+    bar.onclick = (e) => { const j = e.target.dataset.j; if (j == null) return; if (j === 'top') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+      const s = bar._L[+j].s, top = (document.querySelector('.top')?.offsetHeight || 0) + bar.offsetHeight + 12; window.scrollTo({ top: Math.max(0, s.getBoundingClientRect().top + window.scrollY - top), behavior: 'smooth' }); };
+  }
+  /** 탭을 열 때 (app.js). 자료를 읽은 뒤 나타나는 구역도 들어가게 몇 번 더 살핌 */
+  function open(tab) {
+    if (!TABS.includes(tab)) return;
+    const root = document.getElementById('tab-' + tab); if (!root) return;
+    const go = () => { if (!root.hidden) try { draw(root); } catch (e) { console.error(e); } };
+    [0, 800, 2500, 6000].forEach(t => setTimeout(go, t));
+  }
+  return { open };
+})();
+
+/* ═════════ ④-4 고른 지역이 다른 탭으로 이어짐 (2026.12.24) ═════════
+   한 탭에서 시군구를 고르면 apt.lastRegion 에 적어 두고, 다른 탭을 열 때 그 지역으로 맞춤.
+   이미 표를 띄워 둔 실거래 조회·전수조사는 함부로 바꾸지 않고 [↪ ○○로 바꾸기] 단추만 보여 줌 */
+const RegSync = (() => {
+  const $ = (id) => document.getElementById(id), KEY = 'apt.lastRegion', inTab = (tab, id) => $('tab-' + tab)?.querySelector('#' + id) || null;      // 원페이지와 한판정리에 같은 이름(opRegion)이 있어 탭 안에서만 찾음
+  const shown = (id) => { const e = $(id); return !!e && !e.hidden && !!e.textContent.trim(); };
+  const T = {
+    /* auto = 1 : 아직 아무것도 안 불러왔으면 [조회]를 누르지 않아도 고른 지역을 바로 보여 줌 (2026.12.24) */
+    search: { s: 'selSido', g: 'selSgg', btn: 'btnSearch', busy: () => !!($('searchEmpty') && $('searchEmpty').hidden), ask: 1, auto: () => typeof Search !== 'undefined' && !Search.busy() && !$('selApt').value && !$('selDong').value },
+    survey: { s: 'svSido', g: 'svSgg', btn: 'btnSurvey', busy: () => !!($('svBody') && !$('svBody').hidden), ask: 1 },
+    trends: { s: 'trSido', g: 'trSgg', btn: 'btnTrends', busy: () => shown('trBody'), auto: () => true },
+    invest: { s: 'ivSido', g: 'ivSgg', btn: 'btnIv', busy: () => !!($('ivOut') && $('ivOut').querySelector('table')), auto: () => true },
+    imjangmap: { go: (code) => typeof ImjangMap !== 'undefined' && ImjangMap.follow && ImjangMap.follow(code) },
+    grouping: { s: 'grpSido', g: 'grpSgg' },
+    infra: { s: 'inSido', g: 'inSgg', skip: () => !!($('inApt') && $('inApt').value) },
+    land: { s: 'ldSido', g: 'ldSgg', skip: () => !!($('ldApt') && $('ldApt').value) },
+    compare: { slots: 1 },
+    onepage: { g: 'opRegion' }
+  };
+  const seen = {};                       // 탭마다 마지막으로 맞춘 지역 (그 뒤 이 탭에서 직접 고른 지역은 존중)
+  const last = () => Store.get(KEY, null);
+  const fire = (el) => el.dispatchEvent(new Event('change', { bubbles: true }));
+  let mute = false, nameOf = new Map();
+  /** 지역을 골랐다고 적어 둠 */
+  async function pick(code) {
+    code = String(code || ''); if (!nameOf.size) { try { nameOf = new Map((await Data.regions()).map(r => [r[0], r])); } catch (e) { return; } }
+    const n = nameOf.get(code); if (!n) return;
+    const l = last(); if (!l || l.code !== code) Store.set(KEY, { sido: n[1], code });
+  }
+  function put(sEl, gEl, code) {
+    const n = nameOf.get(code); if (!n || !gEl) return false;
+    mute = true;
+    try {
+      if (sEl) { if (![...sEl.options].some(o => o.value === n[1])) return false; if (sEl.value !== n[1]) { sEl.value = n[1]; fire(sEl); } }
+      if (![...gEl.options].some(o => o.value === code)) return false;
+      if (gEl.value !== code) { gEl.value = code; fire(gEl); }
+      return true;
+    } finally { mute = false; }
+  }
+  function follow(tab, code) {
+    const t = T[tab];
+    if (t.slots) { document.querySelectorAll('#tab-compare .slot').forEach(el => { const a = el.querySelector('.cApt'); if (!a || !a.value) put(el.querySelector('.cSido'), el.querySelector('.cSgg'), code); }); return; }
+    if (t.go) return t.go(code);
+    const g = inTab(tab, t.g); if (!g || !g.options || !g.options.length) return;
+    const busy = t.busy && t.busy(), first = !busy && t.auto && t.btn && t.auto();
+    if (g.value === code) { if (first && !$(t.btn).disabled) $(t.btn).click(); return; }
+    if (t.skip && t.skip()) return;
+    if (busy && t.ask) return chip(tab, code);
+    if (put(t.s && $(t.s), g, code) && (busy || first) && t.btn) $(t.btn).click();
+  }
+  function chip(tab, code) {
+    const b = $(T[tab].btn), n = nameOf.get(code); let c = b.parentElement.querySelector('.regfollow');
+    if (!c) { c = document.createElement('button'); c.type = 'button'; c.className = 'regfollow'; b.after(c); }
+    c.hidden = false; c.textContent = `↪ ${n[2]}${/군$/.test(n[2]) ? "으로" : "로"} 바꾸기`; c.title = '다른 탭에서 고른 지역입니다. 누르면 이 지역으로 다시 불러옵니다.';
+    c.onclick = () => { c.hidden = true; if (put($(T[tab].s), $(T[tab].g), code)) b.click(); };
+  }
+  /** 탭을 열 때 (app.js) */
+  async function open(tab) {
+    if (!T[tab]) return;
+    if (!nameOf.size) { try { nameOf = new Map((await Data.regions()).map(r => [r[0], r])); } catch (e) { return; } }
+    for (const wait of [60, 700]) {                       // 탭이 처음 열릴 때는 목록이 채워질 때까지 한 번 더
+      await new Promise(r => setTimeout(r, wait));
+      const l = last(), root = $('tab-' + tab); if (!l || !l.code || !root || root.hidden || seen[tab] === l.code) return;
+      const g = T[tab].go ? { options: [1] } : T[tab].slots ? root.querySelector('.cSgg') : inTab(tab, T[tab].g); if (!g || !g.options || !g.options.length) continue;
+      seen[tab] = l.code; try { follow(tab, l.code); } catch (e) { console.error(e); } return;
+    }
+  }
+  /* 어느 탭이든 시군구를 직접 고르면 적어 둠 */
+  document.addEventListener('change', (e) => {
+    if (mute) return;
+    const el = e.target; if (!el || el.tagName !== 'SELECT') return;
+    for (const k of Object.keys(T)) {
+      const t = T[k], hitG = t.slots ? el.classList.contains('cSgg') : el.id === t.g, hitS = t.slots ? el.classList.contains('cSido') : t.s && el.id === t.s;
+      if (!hitG && !hitS) continue;
+      const g = t.slots ? el.closest('.slot').querySelector('.cSgg') : inTab(k, t.g), root = $('tab-' + k);
+      setTimeout(() => { if (g && g.value) { seen[k] = g.value; pick(g.value); } const c = root && root.querySelector('.regfollow'); if (c) c.hidden = true; }, 0);
+      return;
+    }
+  }, true);
+  return { open, pick };
+})();
+
+/* ═════════ 비교 세 화면(비교표 · 그래프 비교 · 한 단지 입지) 단지 함께 쓰기 (2026.12.24) ═════════
+   마지막에 고른 단지 목록을 기억해 두었다가 다른 화면을 열면
+     · 그래프 비교: 비어 있거나 지난번에 저절로 채운 그대로면 자동으로 채워 그림, 직접 고른 단지가 있으면 [바꾸기] 단추만
+     · 한 단지 입지: 위에 단지 단추가 나와 눌러서 바로 봄 · 비교표: 표에 없는 단지를 [넣기] 단추로 */
+const CmpShare = (() => {
+  const K = 'apt.cmpShare.v1', N = { cmp2: '비교표', compare: '그래프 비교' }, id = (c) => `${c.code}|${c.key}`; let auto = '';
+  const get = () => { const s = Store.get(K, null); return s && Array.isArray(s.items) && s.items.length ? s : null; };
+  const sig = (l) => l.map(c => `${id(c)}#${c.g || ''}`).join('\n');
+  function put(src, list) {
+    const items = list.filter(c => c && c.code && c.key).slice(0, 4).map(c => ({ code: c.code, key: c.key, g: +c.g || null, name: c.name || Data.parseKey(c.key).name, sido: c.sido || '', sgg: c.sgg || '', dong: c.dong || '', jibun: c.jibun || '' }));
+    if (!items.length) return; const o = get(); if (o && sig(o.items) === sig(items)) return; Store.set(K, { src, t: Date.now(), items });
+  }
+  const nm = (c) => U.esc(Nm.text(id(c), c.name));
+  function bar(tab, html, on) {
+    const root = document.getElementById('tab-' + tab); if (!root) return; let b = root.querySelector(':scope > .cmpshare');
+    if (!html) { if (b) b.remove(); return; } if (!b) { b = document.createElement('section'); b.className = 'panel cmpshare'; const s = root.querySelector(':scope > .subtabs'); if (s) s.after(b); else root.prepend(b); }
+    b.innerHTML = html; b.onclick = (e) => { const t = e.target.closest('button'); if (t) on(t, b); };
+  }
+  async function open(tab) {
+    if (!['cmp2', 'compare', 'infra'].includes(tab)) return; const s = get(), root = document.getElementById('tab-' + tab); if (!s) return bar(tab, '');
+    if (tab === 'compare') {
+      for (let i = 0; i < 40 && !(typeof Compare !== 'undefined' && Compare.ready()); i++) await new Promise(r => setTimeout(r, 100));
+      const cur = Compare.items(), same = sig(cur) === sig(s.items); if (same) return bar(tab, '');
+      if (!cur.length || sig(cur) === auto) { bar(tab, ''); await Compare.fill(s.items); auto = sig(Compare.items()); return; }
+      return bar(tab, `<span class="hint" style="margin:0">${N[s.src] || '비교표'}에서 고른 단지: ${s.items.map(nm).join(' · ')}</span> <button type="button" class="mini">이 단지로 바꾸기</button>`, async () => { bar(tab, ''); await Compare.fill(s.items); auto = sig(Compare.items()); });
+    }
+    if (tab === 'infra') {
+      if (typeof Infra === 'undefined') return; const draw = () => { const k = `${(document.getElementById('inSgg') || {}).value}|${(document.getElementById('inApt') || {}).value}`; bar(tab, `<span class="hint" style="margin:0">비교하던 단지</span> ${s.items.map((c, i) => `<button type="button" class="mini${id(c) === k ? ' on' : ''}" data-i="${i}">${nm(c)}</button>`).join(' ')}`, async (t) => { await Infra.show(s.items[+t.dataset.i]); draw(); }); };
+      draw(); const a = document.getElementById('inApt'); if (a && !a.value && !root.hidden) { await Infra.show(s.items[0]); draw(); } return;
+    }
+    for (let i = 0; i < 60 && !(typeof Cmp2 !== 'undefined' && Cmp2._ui && Cmp2._ui().items); i++) await new Promise(r => setTimeout(r, 100));
+    if (typeof Cmp2 === 'undefined') return; const have = new Set(Cmp2._ui().items.map(id)), add = s.items.filter(c => !have.has(id(c)));
+    bar(tab, add.length ? `<span class="hint" style="margin:0">그래프 비교에서 고른 단지</span> ${add.map((c, i) => `<button type="button" class="mini" data-i="${i}">＋ ${nm(c)}</button>`).join(' ')}` : '', async (t) => { await Cmp2.addFrom(add[+t.dataset.i]); t.remove(); if (!root.querySelector('.cmpshare button')) bar(tab, ''); });
+  }
+  return { put, get, open };
+})();
+
 /* ═════════ ⑤ 탭 위쪽 공통 버튼 줄 ═════════ */
 const TabTools = (() => {
   const TABS = ['compare', 'eval', 'infra', 'survey', 'map', 'grouping', 'land', 'trends', 'supply', 'supplymap', 'migration', 'market', 'my'];     // 버튼 줄을 붙일 탭

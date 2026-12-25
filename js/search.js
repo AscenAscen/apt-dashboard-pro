@@ -8,6 +8,7 @@ const Search = (() => {
   let rows = [];           // 조회 결과 (단지·평형별 1줄)
   let view = [];           // 검색어·정렬 적용 후
   let sort = { col: 'name', dir: 1 };
+  let ran = 0;             // 마지막으로 조회를 시작한 때 (다른 탭에서 단지를 골라 넘어왔으면 지역 자동 조회를 하지 않음)
   let current = null;      // 상세에 열린 줄
   let fromDate = 0;        // 조회기간 시작일
   let chart = null;
@@ -16,16 +17,16 @@ const Search = (() => {
   // 목록 표의 열 정의 — 열을 추가/삭제하려면 여기만 고치면 됩니다
   const COLS = [
     { id: 'dong', label: '동', cls: 'l', val: r => r.dong, html: r => U.esc(r.dong) },
-    { id: 'name', label: '단지명', cls: 'l', val: r => r.name, html: r => U.esc(r.name) },
+    { id: 'name', label: '단지명', cls: 'l', val: r => r.name, html: r => Nm.html(r.id || `${r.code}|${r.key}`, r.name) },
     { id: 'buildYear', label: '연식', val: r => r.buildYear || 0, html: r => r.buildYear || '-' },
     { id: 'hh', label: '세대수', val: r => r.hh || 0, html: r => (r.hh ? r.hh.toLocaleString() : '-') },
     { id: 'g', label: '전용㎡(평형)', val: r => r.g, html: r => `${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small>` },
-    { id: 'last', label: '최근 매매', val: r => r.st.last?.price ?? -1, html: r => priceDate(r.st.last, 'sale') },
+    { id: 'last', label: '최근 매매', val: r => r.st.last?.price ?? -1, html: r => priceDate(r.st.last, 'sale') + Basis.saleMark(r.st.last) },
     { id: 'peak', label: '전고점', val: r => r.st.peak?.price ?? -1, html: r => priceDate(r.st.peak) + (r.st.warn || r.st.hot ? `<small>${U.ptMark(r.st)}</small>` : '') },
     { id: 'drop', label: '전고대비', val: r => r.st.drop ?? -999, html: r => pctCell(r.st.drop) },
     { id: 'trough', label: '전저점', val: r => r.st.trough?.price ?? -1, html: r => priceDate(r.st.trough) },
     { id: 'rise', label: '전저대비', val: r => r.st.rise ?? -999, html: r => pctCell(r.st.rise) },
-    { id: 'rentLast', label: '최근 전세', val: r => r.st.rentLast?.price ?? -1, html: r => priceDate(r.st.rentLast, 'rent') },
+    { id: 'rentLast', label: '최근 전세', val: r => r.st.rentLast?.price ?? -1, html: r => priceDate(r.st.rentLast, 'rent') + Basis.rentMark(r.st.rentLast) },
     { id: 'ratio', label: '전세가율', val: r => r.st.ratio ?? -1, html: r => (r.st.ratio == null ? '-' : r.st.ratio.toFixed(0) + '%') },
     { id: 'gap', label: '매-전', val: r => (r.st.last && r.st.rentLast ? r.st.last.price - r.st.rentLast.price : 1e12), html: r => (r.st.last && r.st.rentLast ? U.price(r.st.last.price - r.st.rentLast.price) : '-') },
     { id: 'nSale', label: '매매건수', val: r => r.nSale, html: r => r.nSale },
@@ -127,9 +128,10 @@ const Search = (() => {
     const code = $('selSgg').value;
     const reg = regions.find(r => r[0] === code);
     if (!reg) return;
+    ran = Date.now();
     const wantSale = $('chkSale').checked, wantRent = $('chkRent').checked;
     if (!wantSale && !wantRent) return U.toast('매매·전세 중 하나 이상 선택하세요.');
-    const idx = await Data.index(code);
+    const [idx] = await Promise.all([Data.index(code), Nm.want([`${code}|`]).catch(() => {})]);
     if (!Object.keys(idx.c).length) {
       show(false);
       $('searchEmpty').innerHTML = `<b>${U.esc(reg[1])} ${U.esc(reg[2])}</b> 은(는) 아직 수집된 데이터가 없습니다.<br>자동 수집이 진행되면 표시됩니다. (오른쪽 위 수집률 참고)`;
@@ -262,8 +264,15 @@ const Search = (() => {
     };
   }
 
-  function openDetail(r, scroll = true) {
-    current = r;
+  let xt = null;
+  async function openDetail(r, scroll = true) {
+    current = r; xt = null;
+    drawDetail(r, scroll);
+    const x = await CxExtra.load(r.code, r.key, r.g).catch(() => null); if (current !== r || !x) return;
+    xt = x; tradeTable(r); await Rules.load();
+    $('detailExtra').innerHTML = (CxExtra.info(x) ? `<p class="hint" style="margin:8px 0 0">${U.esc(CxExtra.info(x))}</p>` : '') + Rules.line(r.code, r.st.last?.price, r.g) + CxExtra.html(x, r.sale);
+  }
+  function drawDetail(r, scroll) {
     // 같은 단지의 다른 평형 목록
     const same = rows.filter(x => x.key === r.key).sort((a, b) => a.g - b.g);
     $('detArea').innerHTML = same.map(x => `<option value="${U.esc(x.id)}">전용 ${x.g}㎡ (${CONFIG.toPyeong(x.g)}평) · 매매 ${x.nSale}건</option>`).join('');
@@ -289,12 +298,17 @@ const Search = (() => {
     const p = periodTrades(r);
     if ($('detRange').value !== 'c' || !$('detFrom').value) applyPreset();
     drawChart(r);
-    const all = [...p.sale.map(t => ({ ...t, kind: '매매' })), ...p.rent.map(t => ({ ...t, kind: '전세' }))].sort((a, b) => b.d - a.d);
-    $('detailTable').innerHTML = '<thead><tr><th class="c">구분</th><th class="c">계약일</th><th>금액</th><th>전용㎡</th><th>층</th><th class="l">비고</th></tr></thead><tbody>' +
-      all.map(t => `<tr><td class="c ${t.kind === '매매' ? 'sale' : 'rent'}">${t.kind}</td><td class="c">${U.date(t.d)}</td><td>${U.price(t.price)}</td><td>${t.area}</td><td>${t.floor}</td><td class="l">${t.direct ? '직거래 ' : ''}${Kit.badge(t.d)}</td></tr>`).join('') +
-      '</tbody>';
+    $('detailExtra').innerHTML = ''; tradeTable(r);
     $('detailPanel').hidden = false;
     if (scroll) $('detailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function tradeTable(r) {
+    const p = periodTrades(r), can = xt && $('chkSale').checked ? xt.can.filter(t => t.d >= fromDate) : [];
+    const all = [...p.sale.map(t => ({ ...t, kind: '매매' })), ...p.rent.map(t => ({ ...t, kind: '전세' })), ...can.map(t => ({ ...t, kind: '취소' }))].sort((a, b) => b.d - a.d);
+    $('detailTable').innerHTML = '<thead><tr><th class="c">구분</th><th class="c">계약일</th><th>금액</th><th>전용㎡</th><th>층</th><th class="l">비고</th></tr></thead><tbody>' +
+      all.map(t => (t.kind === '취소' ? `<tr class="dim"><td class="c">취소</td><td class="c">${U.date(t.d)}</td><td><s>${U.price(t.price)}</s></td><td>${t.area}</td><td>${t.floor}</td><td class="l"><span class="cxm w">${U.date(t.cd)} 취소</span></td></tr>`
+        : `<tr><td class="c ${t.kind === '매매' ? 'sale' : 'rent'}">${t.kind}</td><td class="c">${U.date(t.d)}</td><td>${U.price(t.price)}</td><td>${t.area}</td><td>${t.floor}</td><td class="l">${CxExtra.mark(t, xt, t.kind)}${Kit.badge(t.d)}</td></tr>`)).join('') +
+      '</tbody>';
   }
 
   /** 빠른 기간 선택값을 시작 월·끝 월 칸에 채움 */
@@ -359,6 +373,9 @@ const Search = (() => {
     });
   }
 
+  /** 엑셀 비고 칸 글자 */
+  const memoOf = (t, kind) => CxExtra.mark(t, kind === '매매' && xt && current && xt.key === current.key ? xt : null, kind).replace(/<\/span>/g, ' ').replace(/<[^>]+>/g, '').trim();
+
   /* ── 단지 실거래 내려받기 (평형·기간 선택, 최대 20년) ── */
   async function downloadDetail() {
     const r = current;
@@ -406,12 +423,12 @@ const Search = (() => {
       sheets.push({ name: '연도별', rows: yr });
       for (const [kind, list] of sets) {
         if (list.length) sheets.push({ name: `${kind} 내역`, rows: [['단지명', '전용㎡', '평형', '계약일', '금액(만원)', '층', '비고']]
-          .concat(list.map(t => [r.name, t.area, CONFIG.toPyeong(t.g), U.date(t.d), t.price, t.floor, t.direct ? '직거래' : ''])) });
+          .concat(list.map(t => [r.name, t.area, CONFIG.toPyeong(t.g), U.date(t.d), t.price, t.floor, memoOf(t, kind)])) });
       }
       const name = `실거래_${r.name}_${a}-${b}_${U.stamp()}`;
       if ($('dlFormat').value === 'csv') {   // CSV 는 내역만 한 파일로
         const rowsCsv = [['구분', '단지명', '전용㎡', '평형', '계약일', '금액(만원)', '층', '비고']];
-        for (const [kind, list] of sets) for (const t of list) rowsCsv.push([kind, r.name, t.area, CONFIG.toPyeong(t.g), U.date(t.d), t.price, t.floor, t.direct ? '직거래' : '']);
+        for (const [kind, list] of sets) for (const t of list) rowsCsv.push([kind, r.name, t.area, CONFIG.toPyeong(t.g), U.date(t.d), t.price, t.floor, memoOf(t, kind)]);
         U.csv(name + '.csv', rowsCsv);
       } else U.download(name, sheets, 'xlsx');
       U.toast(`${sets.reduce((n, x) => n + x[1].length, 0).toLocaleString()}건을 내려받았습니다.`);
@@ -453,7 +470,7 @@ const Search = (() => {
 
   /** 다른 탭에서 지역을 넘겨받아 바로 조회 */
   async function openRegion(code) {
-    setTimeout(markPin, 0);
+    ran = Date.now(); setTimeout(markPin, 0);
     const reg = regions.find(r => r[0] === code);
     if (!reg) return;
     $('selSido').value = reg[1]; fillSgg(code);
@@ -467,7 +484,7 @@ const Search = (() => {
   async function openComplex(x) {
     const reg = regions.find(r => r[0] === x.code);
     if (!reg) return;
-    setTimeout(markPin, 0);
+    ran = Date.now(); setTimeout(markPin, 0);
     $('selSido').value = reg[1]; fillSgg(x.code);
     $('selDong').value = '';
     await fillDong();
@@ -477,5 +494,5 @@ const Search = (() => {
     if (!rows.length && $('selApt').value === x.key && $('selPeriod').value !== '20') { $('selPeriod').value = '20'; await run(); }   // 최근 거래가 없으면 기간을 넓혀 다시
   }
 
-  return { init, openRegion, openComplex };
+  return { init, openRegion, openComplex, busy: () => Date.now() - ran < 4000, hold: () => { ran = Date.now(); } };
 })();

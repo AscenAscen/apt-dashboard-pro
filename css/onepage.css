@@ -61,3 +61,4 @@
 /* ⑤ 글 */
 .op-tx { margin-bottom: 10px; }
 .op-ta { width: 100%; resize: vertical; min-height: 84px; font: inherit; line-height: 1.55; padding: 8px 10px; border-radius: 8px; }
+.op-slot.has { flex-direction: column; } .op-auto { color: #6b7280; font-size: 11px; padding: 2px 0; }

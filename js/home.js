@@ -361,6 +361,8 @@ const Home = (() => {
       (ymAdd(nowYm(), -1) <= st.ym ? '<div class="hint hmwait">이번 달·지난달은 신고 기한(계약 후 30일)이 남아 숫자가 더 늘어납니다.</div>' : '');
   }
 
+  const nmH = (r) => Nm.text(`${r.o.code}|${r.o.key}`, r.name);                    // 네이버 이름 (시세트래킹·한판정리와 같은 이름)
+  document.addEventListener('atlas:nm', () => { const t = $('tab-home'); if (t && !t.hidden && rowsNow.length) { drawCards(rowsNow); drawTable(); } });
   function drawCards(rows) {
     const bl = st.bands.length ? st.bands.map(b => BANDS[b].l).join('·') : '전체 억대';
     $('hmCardTitle').textContent = `평형별 ${st.kind === 'rent' ? '전세 ' : ''}신고가`;
@@ -368,7 +370,7 @@ const Home = (() => {
       const rs = rows.filter(r => r.pc === c), hs = rs.filter(r => r.high);
       const top = hs.slice().sort((a, b) => (b.rep.price / b.top) - (a.rep.price / a.top))[0];    // 신고가 = 이전 최고 거래 대비
       return `<div class="hmcard${st.pys.includes(c) ? ' on' : ''}${st.pys.length && !st.pys.includes(c) ? ' dim' : ''}"><div class="k">${nm}</div><div class="v">${hs.length}<small> / ${rs.length}곳</small></div>` +
-        `<div class="s">${top ? `${U.esc(top.name)} <b class="up">+${((top.rep.price / top.top - 1) * 100).toFixed(1)}%</b>` : '-'}</div>` +
+        `<div class="s">${top ? `${U.esc(nmH(top))} <b class="up">+${((top.rep.price / top.top - 1) * 100).toFixed(1)}%</b>` : '-'}</div>` +
         (hs.length ? `<button class="mini" data-card="${c}">보기</button>` : '') + '</div>';
     }).join('');
   }
@@ -397,7 +399,7 @@ const Home = (() => {
       const dr = r.rep.direct ? ' <small class="tg dir">직</small>' : '';
       const cntH = all ? (r.cnt ? `<b>${r.cnt}</b>` : '-') : (r.cnt > 1 ? `<button class="mini hmexp" data-exp="${r.rid}">${r.cnt} ${open.has(r.rid) ? '▴' : '▾'}</button>` : '1');
       let h = `<tr data-rid="${r.rid}" class="${all && r.old ? 'old' : ''}"><td class="c"><input type="checkbox" data-sel="${r.rid}" ${sel.has(r.rid) ? 'checked' : ''}></td><td class="l">${U.esc(r.si)}</td><td class="l">${U.esc(r.gu)}</td><td class="l">${U.esc(r.dong)}</td>` +
-        `<td class="l name">${tg}<a href="#" data-open="${r.rid}">${U.esc(r.name)}</a></td><td>${r.g}㎡<small>${CONFIG.toPyeong(r.area)}평</small></td><td>${pyName(r.pc)}</td>` +
+        `<td class="l name">${tg}<a href="#" data-open="${r.rid}">${U.esc(nmH(r))}</a></td><td>${r.g}㎡<small>${CONFIG.toPyeong(r.area)}평</small></td><td>${pyName(r.pc)}</td>` +
         `<td class="${rent ? 'rent' : 'sale'}"><b>${eok(r.rep.price)}</b>${dr}</td><td>${all ? `${String(r.rep.d).slice(0, 4)}.${String(r.rep.d).slice(4, 6)}` : U.date(r.rep.d).slice(3)}</td><td>${cntH}</td><td>${r.rep.floor ?? '-'}${fl}</td><td>${r.by || '-'}</td><td>${r.hh ? r.hh.toLocaleString() : '-'}</td>` +
         `<td>${eok(r.peak)}</td><td class="${U.cls(r.drop)}">${U.pct(r.drop)}</td>${all ? '' : `<td class="${U.cls(r.prevd)}">${r.prevd == null ? '-' : (r.prevd > 0 ? '+' : r.prevd < 0 ? '-' : '') + eok(Math.abs(r.prevd))}</td>`}` +
         (rent ? `<td>${eok(r.sale)}</td><td>${r.ratio == null ? '-' : r.ratio.toFixed(0) + '%'}</td><td>${eok(r.gap)}</td>` : '') +
@@ -411,7 +413,7 @@ const Home = (() => {
     if (narrow) {
       $('hmCardList').innerHTML = list.slice(0, shown).map(r => {
         const tg = [r.isNew && '<span class="tg new">NEW</span>', r.leader && '👑', r.high && '🔴', r.fall && '🔵', r.mine && '⭐', all && r.thisMonth && '🟠'].filter(Boolean).join('');
-        return `<div class="hmrc"><div class="hmrc1"><input type="checkbox" data-sel="${r.rid}" ${sel.has(r.rid) ? 'checked' : ''}> ${tg}<a href="#" data-open="${r.rid}">${U.esc(r.name)}</a> <small>${U.esc([r.gu || r.si, r.dong].join(' '))}</small></div>` +
+        return `<div class="hmrc"><div class="hmrc1"><input type="checkbox" data-sel="${r.rid}" ${sel.has(r.rid) ? 'checked' : ''}> ${tg}<a href="#" data-open="${r.rid}">${U.esc(nmH(r))}</a> <small>${U.esc([r.gu || r.si, r.dong].join(' '))}</small></div>` +
           `<div class="hmrc2"><span>${r.g}㎡ ${CONFIG.toPyeong(r.area)}평</span><b class="${rent ? 'rent' : 'sale'}">${eok(r.rep.price)}</b><span>${all ? String(r.rep.d).slice(0, 4) + '.' + String(r.rep.d).slice(4, 6) : U.date(r.rep.d).slice(3)} · ${r.rep.floor ?? '-'}층${all ? '' : ' · ' + r.cnt + '건'}</span></div>` +
           `<div class="hmrc2"><span>${rent ? '최고가' : '전고'} ${eok(r.peak)} <b class="${U.cls(r.drop)}">${U.pct(r.drop)}</b></span>${all ? '' : `<span>직전 <b class="${U.cls(r.prevd)}">${r.prevd == null ? '-' : (r.prevd > 0 ? '+' : r.prevd < 0 ? '-' : '') + eok(Math.abs(r.prevd))}</b></span>`}${rent ? `<span>전세가율 ${r.ratio == null ? '-' : r.ratio.toFixed(0) + '%'} · 매-전 ${eok(r.gap)}</span>` : ''}<button class="mini" data-add="${r.rid}">담기</button></div></div>`;
       }).join('') + (list.length > shown ? `<button class="mini" id="hmMore">더 보기 (${(list.length - shown).toLocaleString()}곳 남음)</button>` : '');

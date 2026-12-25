@@ -141,8 +141,8 @@ const Vault = (() => {
   /** 백업 알림 문구 (필요 없으면 빈 글자).  count = 기록 수 */
   function remindText(count) {
     const d = days();
-    if (count < 3 || (d != null && d < REMIND_DAYS)) return '';
-    return `${d == null ? '아직 백업한 적이 없습니다.' : `마지막 백업이 ${d}일 전입니다.`} 기록은 이 브라우저에만 있어서, 브라우저 기록을 지우면 사라집니다. <button class="mini" data-act="backup">지금 코드로 내보내기</button>`;
+    if (count < 3 || (d != null && d < REMIND_DAYS) || (typeof Welcome !== 'undefined' && Tracking.all().length && Tracking.all().every(Welcome.isEx))) return '';
+    return `${d == null ? '아직 백업한 적이 없습니다.' : `마지막 백업이 ${d}일 전입니다.`} ${typeof AutoSync !== 'undefined' && AutoSync.state && AutoSync.state().on ? '동기화 중이지만, 파일로도 가끔 받아 두면 더 안전합니다.' : '기록은 이 브라우저에만 있어서, 브라우저 기록을 지우면 사라집니다. (☁ 에서 Google 로그인을 하면 다른 기기와 맞춰집니다)'} <button class="mini" data-act="backup">지금 코드로 내보내기</button>`;
   }
 
   /* ── 코드 창 ── */
@@ -206,10 +206,11 @@ const Vault = (() => {
   const BUTTONS = '#btnTrkAddMonth, #btnTrkSame, #btnTrkDelete, #btnTrkMove, #btnTrkAddTo, #btnTrkOut, #btnFolderNew, #btnFolderRename, #btnFolderDelete, [data-delmonth], #btnSvAddMonth, #btnSvSame, #btnSvPaste, #btnSvTrack, #btnAddTrackSel, #btnDetailTrack, [data-vault=in], [data-vault=restore], #btnGrpNew, #btnGrpRename, #btnGrpDelete, #btnGrpAuto, #btnGrpAddZone, #btnGrpBands, #grpResults button, #grpTable button, [data-track], [data-cand], #svHist [data-done], table.loc .pin, table.loc .rowlab, #evAddRow, #evReset, #evTable [data-rm], #evTable [data-custom-rm]';
   function showLock() {
     document.body.classList.toggle('readonly', locked);
+    const g = $('btnTopSet'); if (g && g.firstChild) g.firstChild.textContent = locked ? '🔒' : '⚙';      // 잠가 둔 상태가 늘 보이게
     const b = $('btnLock'); if (b) { b.textContent = locked ? '🔒 잠금 켜짐' : '🔓 잠금'; b.classList.toggle('on', locked); b.title = locked ? '적어 둔 값을 고칠 수 없는 상태입니다. 누르면 풀립니다.' : '누르면 적어 둔 값을 고칠 수 없게 잠급니다.'; }
   }
   function initLock() {
-    const block = (e) => { e.preventDefault(); e.stopPropagation(); U.toast('잠금 상태입니다. 오른쪽 위 [잠금]을 눌러 풀어 주세요.'); };
+    const block = (e) => { e.preventDefault(); e.stopPropagation(); U.toast('잠금 상태입니다. 오른쪽 위 ⚙ 의 [잠금]을 눌러 풀어 주세요.'); };
     document.addEventListener('beforeinput', (e) => { if (locked && e.target.matches && e.target.matches(PROTECT)) block(e); }, true);
     document.addEventListener('mousedown', (e) => { if (locked && e.target.matches && e.target.matches('select') && e.target.matches(PROTECT)) block(e); }, true);
     document.addEventListener('keydown', (e) => { if (locked && e.key !== 'Tab' && e.target.matches && e.target.matches('select') && e.target.matches(PROTECT)) block(e); }, true);

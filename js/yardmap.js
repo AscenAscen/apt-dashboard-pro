@@ -79,7 +79,7 @@ const YardMap = (() => {
   };
   const save = () => Store.set(KEY, st);
   const saveUi = () => Store.set(UKEY, ui);
-  const locked = () => { if (typeof Vault !== 'undefined' && Vault.isLocked()) { U.toast('잠금 상태입니다. 오른쪽 위 [잠금]을 풀면 고칠 수 있습니다.'); return true; } return false; };
+  const locked = () => { if (typeof Vault !== 'undefined' && Vault.isLocked()) { U.toast('잠금 상태입니다. 오른쪽 위 ⚙ 의 [잠금]을 풀면 고칠 수 있습니다.'); return true; } return false; };
   const all = () => st.groups.flatMap(g => g.boxes.map(b => ({ b, g })));
   const find = (id) => all().find(x => x.b.id === id);
   const codeOf = (b) => regs.get(bid(b.sido, b.sgg)) || null;
@@ -104,10 +104,13 @@ const YardMap = (() => {
   };
 
   /* ═════════ 화면 ═════════ */
+  let rst = new Map();                                    // 지역마다 마지막으로 시세 적은 날·평균 변화 (Kit.regionStats)
+  const stText = (s) => { const d = s.last.split('-'); return d.length === 3 ? `${d[0] === String(new Date().getFullYear()) ? '' : d[0].slice(2) + '.'}${d[1]}.${d[2]}` : `${d[0].slice(2)}.${d[1]}`; };
+  const stTip = (s) => `\n마지막으로 시세 적은 날 ${s.last} · 시세 있는 단지·평형 ${s.n}개` + (s.chg == null ? '' : `\n매매 호가 평균 변화 ${U.pct(s.chg)} (앞에 적은 달과 견준 ${s.m}개)`);
   function boxHtml(b) {
-    const c = tierC(b.t), has = !!codeOf(b), p = b.city ? null : boxPop(b);
-    return `<button class="ym-b${b.on ? ' on' : ''}${has ? '' : ' nodata'}${edit ? ' ed' : ''}" data-id="${esc(b.id)}" ${c ? `style="--tc:${c}"` : ''} title="${esc(b.sido + ' ' + b.sgg)}${has ? '' : ' — 지역 자료에 없는 곳입니다 (단지가 연결되지 않습니다)'}">` +
-      `<span class="ym-n">${esc(b.name)}</span>${p ? `<small class="ym-p">(${p})</small>` : ''}${edit ? '<span class="ym-x" data-del title="이 지역 빼기">✕</span>' : ''}</button>`;
+    const c = tierC(b.t), has = !!codeOf(b), p = b.city ? null : boxPop(b), s = rst.get(String(codeOf(b) || ''));
+    return `<button class="ym-b${b.on ? ' on' : ''}${has ? '' : ' nodata'}${edit ? ' ed' : ''}" data-id="${esc(b.id)}" ${c ? `style="--tc:${c}"` : ''} title="${esc(b.sido + ' ' + b.sgg)}${has ? '' : ' — 지역 자료에 없는 곳입니다 (단지가 연결되지 않습니다)'}${s ? esc(stTip(s)) : ''}">` +
+      `<span class="ym-n">${esc(b.name)}${Rules.permit(codeOf(b)) ? '<i class="ym-rl" title="토지거래허가구역">허가</i>' : ''}</span>${p ? `<small class="ym-p">(${p})</small>` : ''}${s && !edit ? `<small class="ym-st">${stText(s)}${s.chg == null ? '' : ` <i class="${U.cls(+s.chg.toFixed(1))}">${U.pct(+s.chg.toFixed(1))}</i>`}</small>` : ''}${edit ? '<span class="ym-x" data-del title="이 지역 빼기">✕</span>' : ''}</button>`;
   }
   function boxesHtml(g) {
     const out = [], cities = new Set();
@@ -127,7 +130,15 @@ const YardMap = (() => {
       <header class="ym-gh" data-gh><span class="ym-gt"><b>${esc(g.name)}</b>${p ? ` <span>(${p.toLocaleString()})</span>` : ''}</span><span class="ym-gc">(${on} / ${g.boxes.length})</span><i class="ym-chev">▾</i></header>
       <div class="ym-gb${g.rows ? ' multi' : ''}" ${g.rows ? `style="--rows:${g.rows}"` : ''}>${boxesHtml(g)}</div></section>`;
   }
+  /** 판이 화면 폭보다 넓으면 폭에 맞춰 줄임 (PC). 72% 아래로는 줄이지 않고 옆으로 밀어 봄 */
+  function fitBoard() {
+    const el = $('ymBoard'); if (!el) return;
+    el.style.zoom = ''; if (window.innerWidth <= 760 || !el.clientWidth) return;
+    const z = el.clientWidth / el.scrollWidth; if (z < 0.995) el.style.zoom = Math.max(0.72, Math.floor(z * 1000) / 1000);
+  }
+  let fitT = 0; window.addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(fitBoard, 150); });
   function renderBoard() {
+    try { rst = Kit.regionStats(); } catch (e) { console.error(e); }
     const cols = [...new Set(st.groups.map(g => g.col))].sort((a, b) => a - b);
     $('ymBoard').innerHTML = cols.map(c => {
       const gs = st.groups.filter(g => g.col === c);
@@ -135,12 +146,13 @@ const YardMap = (() => {
     }).join('');
     const a = all(), on = a.filter(x => x.b.on).length;
     $('ymSum').textContent = `확보 ${on}곳 / 전체 ${a.length}곳`;
+    fitBoard();
   }
   function render() {
     root.innerHTML = `<section class="panel ym-panel">
       <div class="bar"><strong>🏡 앞마당</strong><span class="hint" style="margin:0" id="ymSum"></span><span class="grow"></span>
         <button id="ymAddBtn">＋ 지역 추가</button><button id="ymEdit" class="${edit ? 'on' : ''}">✎ 편집${edit ? ' 끝내기' : ''}</button><button id="ymReset" title="처음 구성(보내 주신 판)으로 되돌립니다">처음 구성으로</button></div>
-      <p class="hint ym-help">${edit ? '편집 중: 박스를 누르면 <b>급지 색</b>이 돌아가며 바뀌고, <b>✕</b> 로 지웁니다.' : '박스를 <b>한 번</b> 누르면 켜짐/꺼짐(색/회색), <b>두 번</b> 누르거나 <b>길게</b> 누르면 그 지역의 랜드마크·시세트래킹 단지를 보여 줍니다.'}</p>
+      <p class="hint ym-help">${edit ? '편집 중: 박스를 누르면 <b>급지 색</b>이 돌아가며 바뀌고, <b>✕</b> 로 지웁니다.' : '박스를 <b>한 번</b> 누르면 켜짐/꺼짐(색/회색), <b>두 번</b> 누르거나 <b>길게</b> 누르면 그 지역의 랜드마크·시세트래킹 단지를 보여 줍니다. 작은 글자 = 마지막으로 시세 적은 날과 매매 호가 평균 변화.'}</p>
       <div id="ymAdd" class="ym-add" hidden></div>
       <div class="ym-board" id="ymBoard"></div></section>
       <aside id="ymDetail" class="ym-detail" hidden><div class="ym-dh"><b id="ymDt"></b><span class="grow"></span><button class="mini" id="ymDx">✕ 닫기</button></div><div id="ymDb"></div></aside>`;
@@ -255,10 +267,12 @@ const YardMap = (() => {
     const x = find(id); if (!x) return;
     lastOpen = Date.now();
     const { b } = x, code = codeOf(b), box = $('ymDb');
-    $('ymDt').textContent = `${b.name}${b.city ? ` (${b.city})` : ''} · ${x.g.name}`;
+    const s0 = rst.get(String(code || ''));
+    $('ymDt').textContent = `${b.name}${b.city ? ` (${b.city})` : ''} · ${x.g.name}${s0 ? ` · 마지막 시세 ${stText(s0)}` : ''}`;
     $('ymDetail').hidden = false;
     if (!code) { box.innerHTML = '<p class="hint">이 지역은 아직 지역 자료에 없습니다. (세종 등은 자동 수집에 추가해야 단지가 연결됩니다)</p>'; return; }
     box.innerHTML = '<p class="hint">불러오는 중…</p>';
+    if (typeof RegSync !== 'undefined') RegSync.pick(code);          // 다른 탭도 이 지역으로 열리게
     const lm = (typeof Land !== 'undefined' ? Land.all() : []).filter(l => l.code === code);
     const tr = (typeof Tracking !== 'undefined' ? Tracking.all() : []).filter(it => it.code === code);
     try { await Real.load([...lm, ...tr].map(v => ({ id: v.id, code: v.code, key: v.key, g: v.g }))); } catch (e) { console.error(e); }
@@ -344,5 +358,5 @@ const YardMap = (() => {
     else renderBoard();
   }
   const reload = () => { st = load(); if (inited) renderBoard(); };
-  return { open, reload };
+  return { open, reload, groups: () => (st && st.groups) || seed() };
 })();

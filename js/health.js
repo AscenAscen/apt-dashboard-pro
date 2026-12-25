@@ -68,7 +68,10 @@ const Health = (() => {
         o.fix.push('지역코드 표(data/regions.json)를 새 코드로 맞춰야 합니다 — 이 화면을 캡처해 보내 주세요.');
       }
       (lr.warnings || []).slice(0, 5).forEach(w => o.notes.push(w));
-      if (lr.closed) o.notes.push('이번 실행: ' + Object.entries(lr.closed).map(([k, v]) => `${k === 'sale' ? '매매' : '전세'} ${v}`).join(' · '));
+      const rc = st.recollect || {}, rcT = [['rent', '전세 신규·갱신'], ['sale', '매매 동·등기·법인']].filter(([k]) => rc[k] && rc[k].total && rc[k].done < rc[k].total).map(([k, t]) => `${t} ${Math.floor(rc[k].done / rc[k].total * 100)}%`);      // 새 항목을 지난 거래에도 채우는 중 (며칠 걸림)
+      if (rcT.length) o.notes.push(`새 항목을 지난 거래에도 채우는 중이에요: ${rcT.join(' · ')}. 하루 호출 한도 안에서 며칠에 나눠 받아요. 할 일은 없어요.`);
+      if (st.lateCancel) o.notes.push(`이번 실행에서 뒤늦게 취소가 확인된 매매 ${st.lateCancel.toLocaleString()}건을 지웠어요.`);
+      if (lr.closed && Object.keys(lr.closed).length) o.notes.push('이번 실행: ' + Object.entries(lr.closed).map(([k, v]) => `${k === 'sale' ? '매매' : '전세'} ${v}`).join(' · '));
       o.lv = lv; add(o);
     }
 
@@ -100,6 +103,13 @@ const Health = (() => {
       if (o.issues.some(x => /인증|키/.test(x))) o.fix.push('GitHub Secrets 의 청약홈 인증키(공공데이터포털) 유효기간 확인');
       o.lv = lv; add(o);
     }
+
+    /* 4-2. 입주 예정 물량 (부동산원, 2026.12.24) · 5-2. 금리·미분양 */
+    const mvS = await j('movein_status.json'), mcS = await j('macro_status.json');
+    if (mvS) { const need = !!mvS.needApply, er = mvS.errors || []; add({ id: 'movein', name: '입주 예정 물량 (부동산원 · 전체 세대)', every: '매주 월요일', wf: wf('supply.yml'), when: mvS.asOf, lv: mvS.base ? (er.length ? 'warn' : need ? 'info' : byAge(hoursAgo(mvS.asOf), 24 * 9, 24 * 16)) : need ? 'info' : 'warn',
+      sum: mvS.base ? `${ago(mvS.asOf)} · ${String(mvS.base).replace(/^.*?(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3')} 조사분` : need ? '활용신청을 하면 들어와요 (한 번만)' : '아직 없음', issues: mvS.base || !need ? er.slice(0, 3) : [],
+      fix: need ? ['공공데이터포털에서 「한국부동산원_공동주택 입주예정물량정보」 → 오픈API 활용신청 (바로 승인, 실거래와 같은 키)', 'GitHub → Actions → 「공급 자료 수집」 → Run workflow'] : [] }); }
+    if (mcS) { const er = mcS.errors || []; add({ id: 'macro', name: '금리 · 미분양 (KOSIS)', every: '매주 화요일', wf: wf('migration.yml'), when: mcS.asOf, lv: mcS.ok === false ? 'bad' : er.length ? 'warn' : byAge(hoursAgo(mcS.asOf), 24 * 9, 24 * 16), sum: ago(mcS.asOf), issues: er.slice(0, 4), fix: er.some(x => /키|KEY/.test(x)) ? ['GitHub Secrets 에 KOSIS_API_KEY 가 있는지 확인 (인구이동과 같은 키)'] : [] }); }
 
     /* 5. 인구이동 (KOSIS · 매주 화) */
     if (!mig) add({ id: 'mig', name: '인구이동 (KOSIS)', every: '매주 화요일', wf: wf('migration.yml'), lv: 'warn', sum: '아직 없음', issues: ['migration_status.json 이 없습니다.'], fix: ['GitHub → Actions → 「인구이동 수집 (KOSIS)」→ Run workflow'] });
@@ -145,10 +155,15 @@ const Health = (() => {
         sum: r.error ? '오류' : `${ago(r.asOf)} · ${Object.keys(r.tables || {}).map(x => (x === 'sale' ? '매매' : '전세') + ' ' + r.tables[x].regions + '곳').join(' · ')}`, issues: r.error ? [r.error] : [] });
     }
 
+    /* 6-3. 부동산원 주간 지수 (2026.12.24) — 있으면 KB 주간은 선택 사항 */
+    const wkS = ex && ex.roneWeek, wkOk = !!(wkS && wkS.last && hoursAgo(wkS.last) < 24 * 21);
+    if (wkS) add({ id: 'roneW', name: '부동산원 주간 지수', every: '실거래 수집 때', wf: wf('update.yml'), when: wkS.last, lv: wkOk ? 'ok' : wkS.last ? 'warn' : 'info', sum: wkS.last ? `${String(wkS.last).slice(4, 6)}월 ${String(wkS.last).slice(6, 8)}일 주까지` : '주간 표를 찾는 중', issues: wkS.error && !wkOk ? [wkS.error] : [], notes: wkOk ? [] : ['주간 자료가 끊기면 화면은 저절로 월 지수로 보여 줘요.'] });
+
     /* 7. KB 주간 (엑셀 올릴 때) */
     const kbL = Store.get('apt.kbw.v1', null), kbU = kbL && kbL.weeks && (!kb || kbL.last > kb.last) ? kbL : kb;
-    add(kbU ? { id: 'kb', name: 'KB 주간 시계열', every: '직접 올릴 때', when: kbU.last, lv: byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30),
-      sum: `${String(kbU.last).slice(0, 4)}-${String(kbU.last).slice(4, 6)}-${String(kbU.last).slice(6, 8)} 주 기준 (${ago(kbU.last)})`, fix: byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30) === 'ok' ? [] : ['KB부동산 데이터허브에서 주간 시계열 엑셀 받기', '시장 신호 탭에서 그 엑셀 고르기 → [저장소용 파일 받기]', '받은 kb_weekly.json 을 자료 저장소(apt-data)의 data 폴더에 올리기(덮어쓰기) — 엑셀은 저장소에 올리지 않아요'] }
+    add(kbU ? { id: 'kb', name: 'KB 주간 시계열', every: '직접 올릴 때', when: kbU.last, lv: wkOk && byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30) !== 'ok' ? 'info' : byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30),
+      sum: `${String(kbU.last).slice(0, 4)}-${String(kbU.last).slice(4, 6)}-${String(kbU.last).slice(6, 8)} 주 기준 (${ago(kbU.last)})`, notes: wkOk && byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30) !== 'ok' ? ['매주 저절로 받는 부동산원 주간 지수가 있어서 이제 꼭 올리지 않아도 돼요.'] : [], fix: wkOk || byAge(hoursAgo(kbU.last), 24 * 14, 24 * 30) === 'ok' ? [] : ['KB부동산 데이터허브에서 주간 시계열 엑셀 받기', '시장 신호 탭에서 그 엑셀 고르기 → [저장소용 파일 받기]', '받은 kb_weekly.json 을 자료 저장소(apt-data)의 data 폴더에 올리기(덮어쓰기) — 엑셀은 저장소에 올리지 않아요'] }
+      : wkOk ? { id: 'kb', name: 'KB 주간 시계열', every: '직접 올릴 때', lv: 'info', sum: '없음 — 부동산원 주간 지수가 대신해요', notes: ['KB 지수도 함께 보고 싶을 때만 시장 신호 탭에서 엑셀을 고르세요.'] }
       : { id: 'kb', name: 'KB 주간 시계열', every: '직접 올릴 때', lv: 'warn', sum: '아직 없음', fix: ['시장 신호 탭에서 KB 주간 엑셀 고르기 → [저장소용 파일 받기] → 자료 저장소(apt-data) data 폴더에 kb_weekly.json 올리기'] });
 
     /* 8. 행정구역 개편 → 내 기록 코드 바꾸기 (js/regfix.js) */
@@ -166,7 +181,7 @@ const Health = (() => {
     const b = $('btnHealth'); if (!b) return;
     const bad = items.filter(x => x.lv === 'bad').length, warn = items.filter(x => x.lv === 'warn').length;
     b.className = 'hbtn ' + (bad ? 'bad' : warn ? 'warn' : 'ok');
-    b.innerHTML = bad ? `🔴 수집 문제 ${bad}` : warn ? `🟡 확인 필요 ${warn}` : '🟢 수집 정상';
+    b.innerHTML = bad ? `🔴 <span class="lg">수집 문제 </span>${bad}` : warn ? `🟡 <span class="lg">확인 필요 </span>${warn}` : '🟢<span class="lg"> 수집 정상</span>';
     b.title = '자동 수집 상태 보기 — ' + items.map(x => `${ICON[x.lv]} ${x.name}`).join(' / ');
   }
 
@@ -208,20 +223,17 @@ const Health = (() => {
     render(last);
   }
 
-  /** 가이드·설정 → 점검 표에 넣을 줄 (공급·인구·인구이동) */
-  async function guideRows() {
-    const items = last || await collect();
-    const map = { ok: 'ok', info: 'ok', warn: 'warn', bad: 'bad' };
-    return items.filter(x => ['pop', 'sup', 'mig'].includes(x.id)).map(x => [map[x.lv], x.name, U.esc(x.sum) + (x.issues.length ? '<br><small>' + x.issues.map(U.esc).join('<br>') + '</small>' : '')]);
-  }
+  /** 가이드·설정 → 점검 표가 쓰는 것: 다시 확인하고 위쪽 단추도 같이 맞춤 */
+  async function recheck() { const items = await collect(true); badge(items); return items; }
+  const sorted = (items) => [...items].sort((a, b) => RANK[b.lv] - RANK[a.lv]);
 
   async function init() {
     const b = $('btnHealth'); if (!b) return;
     b.onclick = () => open(false);
-    b.textContent = '수집 상태';
+    b.innerHTML = '⚪<span class="lg"> 수집 상태</span>';
     /* 첫 화면이 다 뜬 뒤(약 5초 후, 브라우저가 한가할 때) 조용히 확인 → 접속 직후의 다운로드 경쟁을 피함 */
     await new Promise(res => setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(res, { timeout: 5000 }) : res()), 5000));
-    try { badge(await collect()); } catch (e) { console.error(e); b.textContent = '수집 상태'; }
+    try { badge(await collect()); } catch (e) { console.error(e); b.innerHTML = '⚪<span class="lg"> 수집 상태</span>'; }
   }
-  return { init, open, collect, guideRows };
+  return { init, open, collect, recheck, sorted, ICON };
 })();

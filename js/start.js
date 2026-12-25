@@ -53,7 +53,7 @@ const Start = (() => {
     const rec = { state: 'loading', list: [] };
     rec.p = (async () => {
       const r = regs.get(code); if (!r) { rec.state = 'none'; return; }
-      const [idx, kp, , data] = await Promise.all([Data.index(code), Data.kapt(code), namesP, Data.loadYears(code, Math.floor(CONFIG.PEAK_FROM / 10000), NOW_Y)]);
+      const [idx, kp, , data] = await Promise.all([Data.index(code), Data.kapt(code), namesP, Data.loadYears(code, Math.floor(CONFIG.PEAK_FROM / 10000), NOW_Y), Nm.want([`${code}|`]).catch(() => {})]);
       const by = new Map();
       const get = (key) => {
         if (!by.has(key)) {
@@ -80,10 +80,10 @@ const Start = (() => {
           if (!cur || x.n > cur.n || (x.n === cur.n && x.sale.length > cur.sale.length)) cx.cls[pc] = x;
         }
         cx.rl = {};                                            // 평형별 가장 최근 전세 실거래 (새 라벨: 한판정리 전세 호가가 없을 때만 씀)
-        for (const x of cx.gs.values()) { let b = null; for (const t of x.rent) if (!b || t.d > b.d) b = t; if (b) cx.rl[x.g] = { d: b.d, price: b.price }; }
+        for (const x of cx.gs.values()) { let b = null; for (const t of x.rent) if (Basis.rent(b, t)) b = t; if (b) cx.rl[x.g] = { d: b.d, price: b.price }; }
         for (const [pc, x] of Object.entries(cx.cls)) {
           x.sale.sort((a, b) => a.d - b.d); x.rent.sort((a, b) => a.d - b.d);
-          cx.cls[pc] = { pc, g: x.g, n: x.n, last: x.sale[x.sale.length - 1] || null, rentLast: x.rent[x.rent.length - 1] || null, ...Data.peakTrough(x.sale) };
+          cx.cls[pc] = { pc, g: x.g, n: x.n, last: Basis.lastSale(x.sale), rentLast: Basis.lastRent(x.rent), ...Data.peakTrough(x.sale, Basis.noLow()) };
         }
         cx.pcs = PYC.map(p => p[0]).filter(pc => cx.cls[pc]);
         cx.main = cx.pcs.slice().sort((a, b) => cx.cls[b].n - cx.cls[a].n)[0] || null;
@@ -91,6 +91,7 @@ const Start = (() => {
         delete cx.gs;
       }
       rec.list = [...by.values()];
+      rec.list.forEach(cx => { cx.name = Nm.text(cx.id, cx.name); });      // 다른 탭과 같은 이름(네이버 이름)으로
       rec.list.forEach(cx => cxs.set(cx.id, cx));
       rec.state = 'ok';
     })().catch(e => { console.error(e); rec.state = 'err'; });
@@ -265,7 +266,7 @@ const Start = (() => {
   function renderTip() {
     const t = tipBox(); if (!tip) { t.hidden = true; return; }
     const { cx } = tip, sheet = isTouch();
-    const head = `<div class="cxt-h"><b>${U.esc(nameOf(cx))}</b>${cx.alias ? `<small>${U.esc(cx.name)}</small>` : ''}<span class="grow"></span>${tipPin ? '<button class="cxt-x" data-a="close" title="닫기 (Esc)">✕</button>' : ''}</div>
+    const head = `<div class="cxt-h"><b>${U.esc(nameOf(cx))}</b>${Rules.badge(cx.code)}${cx.alias ? `<small>${U.esc(cx.name)}</small>` : ''}<span class="grow"></span>${tipPin ? '<button class="cxt-x" data-a="close" title="닫기 (Esc)">✕</button>' : ''}</div>
       <div class="cxt-s">${[cx.year ? `${cx.year}년` : '', cx.hh ? `${cx.hh.toLocaleString()}세대${cx.ex && cx.ex.approx ? '(일반분양)' : ''}` : '세대수 모름', cx.year ? `${NOW_Y - cx.year}년차` : '', cx.ex ? (cx.ex.ym ? `🆕 ${String(cx.ex.ym).slice(2, 4)}.${String(cx.ex.ym).slice(4)} 입주${cx.ex.ym > NOW_YM ? ' 예정' : ''}` : '실거래 없음') : '', cx.vl ? `용적률 ${Math.round(cx.vl)}%` : '', lands.has(cx.id) ? '🏛 랜드마크' : '', tracked.has(cx.id) ? '⭐ 시세트래킹' : ''].filter(Boolean).join(' · ')}<br><small>${U.esc(cx.sgg)} ${U.esc(cx.dong)} ${U.esc(cx.jibun)}</small></div>`;
     let body = '';
     if (!cx.pcs.length) body = `<p class="cxt-none">${cx.ex ? '아직 실거래가 없는 단지입니다 (K-apt·청약홈 목록에서 보충).' : '2020년 이후 거래가 없습니다.'}</p>`;
@@ -366,6 +367,7 @@ const Start = (() => {
     for (const cx of (loaded.get(code) || { list: [] }).list) { const o = ovs.get(cx.id); if (o) o.ov.setMap(null); }
   }
   function goRegion(code) {
+    if (typeof RegSync !== 'undefined') RegSync.pick(code);          // 다른 탭도 이 지역으로 열리게
     const r = regs.get(code); if (!r || !geocoder) return;
     geocoder.addressSearch(`${r[1]} ${r[2]}`, (list, s) => {
       if (s === kakao.maps.services.Status.OK && list.length) { map.setLevel(6); map.setCenter(new kakao.maps.LatLng(+list[0].y, +list[0].x)); }

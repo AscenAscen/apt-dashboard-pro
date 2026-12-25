@@ -623,7 +623,7 @@ a.cxlink.mini { font-size: 12px; margin-left: 6px; }
 .cxbtns { display: flex; flex-wrap: wrap; gap: 6px; }
 .cxbtns a.btn { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; }
 .cxareas { margin: 10px 0; }
-.cxstats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 6px 0 12px; }
+.cxstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 8px; margin: 6px 0 12px; }
 .cxstat { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
 .cxstat span { font-size: .82em; color: var(--sub); } .cxstat b { font-size: 1.15em; } .cxstat small { color: var(--sub); font-size: .78em; }
 .cxchart { height: 300px; margin-bottom: 12px; }
@@ -1156,7 +1156,8 @@ kbd { display: inline-block; border: 1px solid var(--line); border-bottom-width:
 .cxt-t button{border:1px solid var(--line);background:transparent;color:var(--text);border-radius:6px;padding:2px 9px;cursor:pointer;font-size:12.5px}
 .cxt-t button.on{background:var(--c-sale);border-color:var(--c-sale);color:#fff}
 .cxt-a>div{display:flex;align-items:baseline;gap:5px;margin:3px 0;flex-wrap:wrap}
-.cxt-a span{color:var(--sub);width:52px;flex:none;font-size:12px}
+.cxt-a>div>span{color:var(--sub);width:52px;flex:none;font-size:12px}      /* 항목 이름 칸만 (안쪽 글자까지 52px 로 좁히면 '기간 밖 고점'·'전고점 돌파'가 포개짐) */
+.cxt-a small span{margin-right:6px;white-space:nowrap}
 .cxt-a b{font-size:13.5px}
 .cxt-a b.rent{color:var(--rent)}
 .cxt-a small{color:var(--sub);font-size:11px}
@@ -1411,6 +1412,83 @@ html.can-col .col-no { display: none !important; }
   color: var(--danger); font-weight: 700; display: flex; align-items: center; justify-content: center; }
 #yd5Trash[hidden] { display: none; }
 #yd5Trash.over { background: rgba(255, 92, 92, .25); }
+
+/* ═════════ 2026.12.24 탭 검토 — 1차 ═════════ */
+/* 글자만 있는 표(단지 요약 창 · 월간 요약): 칸 안쪽 여백. table.grid 는 원래 시세그룹핑의 글 적는 칸이라 여백이 0 */
+.cxcols table.grid,#msOut table.grid{min-width:0;table-layout:auto;width:100%}
+.cxcols table.grid td,#msOut table.grid td{padding:6px 9px;vertical-align:middle;text-align:right}
+.cxcols table.grid td:first-child,#msOut table.grid td.l{text-align:left}
+.cxcols table.grid td.hint{text-align:center}
+.cxcols>div{min-width:0}.cxmemo{display:block}.cxmemo textarea{display:block;width:100%;box-sizing:border-box;margin:4px 0 8px;resize:vertical}
+#msOut .msz{color:var(--sub)}
+/* 점검 표 */
+#hcTable{width:100%;table-layout:auto}#hcTable th,#hcTable td{padding:8px 10px;text-align:left;vertical-align:top;white-space:normal;line-height:1.5}
+#hcTable .c{width:48px;text-align:center}#hcTable .n{width:210px}#hcTable .n small{display:block;color:var(--sub);font-weight:400}#hcTable .t{word-break:keep-all;overflow-wrap:anywhere}
+#hcTable .hcm{margin-top:4px;color:var(--sub);font-size:13px}#hcTable .hcm b{margin-right:4px;color:var(--text)}#hcTable tr.g td{background:var(--panel2);font-weight:700}
+@media (max-width:760px){#hcTable .n{width:110px}}
+
+/* ═══ 2026.12.24 탭 검토 — 2차: 위쪽 한 줄 · 접는 칸 ═══ */
+@media (min-width: 761px) {
+  .top { flex-wrap: nowrap; gap: 8px; padding: 8px 16px; min-height: 56px; }
+  .top h1 { flex: none; white-space: nowrap; margin-right: 6px; }
+  .tabs { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 2px; padding: 4px 0; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: none; white-space: nowrap; padding: 6px 11px; }
+  .tabs .tabmore { flex: none; position: sticky; right: 0; width: 112px; padding: 6px 8px; display: flex; align-items: center; justify-content: center; gap: 3px; background: var(--bg); box-shadow: -8px 0 8px var(--bg); }
+  .tabs .tabmore span { overflow: hidden; text-overflow: ellipsis; }
+  .tabs .tabmore.on { background: var(--accent); }
+  .top > .ckbtn, .top > .hbtn { flex: none; min-height: 34px; padding: 5px 10px; }
+  .top > .topmore { display: inline-flex; align-items: center; gap: 4px; border-radius: 8px; }
+  .top .topmore .topdot { display: none; width: 8px; height: 8px; border-radius: 50%; background: #e0a800; }
+  .top .topmore[data-dot] .topdot { display: inline-block; }
+  .top .topset { display: none; position: absolute; right: 16px; top: calc(100% + 6px); z-index: 45; width: max-content; max-width: min(92vw, 460px); padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.35); flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .top.open .topset { display: flex; }
+  .top .topset .lockbtn { margin: 0; }
+  .top .topset .status { flex: 1 1 100%; margin: 0; text-align: left; white-space: normal; }
+}
+@media (min-width: 761px) and (max-width: 1700px) { .top .lg { display: none; } }
+@media (min-width: 761px) and (max-width: 1360px) { .top h1 > span { display: none; } .top h1 { margin-right: 0; } .top h1 img { margin-right: 0 !important; } .tabs button { padding: 6px 8px; font-size: 13.5px; } .tabs .tabmore { width: 100px; font-size: 13.5px; } }
+@media (max-width: 760px) { .top.open .topset { display: contents; } .top .topset { flex-wrap: wrap; gap: 6px; align-items: center; } }
+.sf-banner { top: auto !important; bottom: 18px; }
+.foldbar { display: flex; align-items: flex-start; gap: 10px; }
+.foldbar .chips { flex: 1; min-width: 0; margin: 0; }
+.foldbar > button { flex: none; }
+button.foldon { border-color: var(--accent); }
+.pti { display: inline-block; font-size: 12px; margin-left: 2px; cursor: help; }
+#cxmCond:not([open]) summary { padding: 0; }
+/* 긴 화면의 바로가기 줄 (js/common.js Jump) */
+.jumpbar { position: sticky; top: 60px; z-index: 12; display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 10px; padding: 7px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.jumpbar button { min-height: 0; padding: 5px 11px; font-size: 13px; border-radius: 999px; background: var(--panel); }
+.jumpbar button:hover { border-color: var(--accent); }
+@media (max-width: 760px) { .jumpbar { position: static; flex-wrap: nowrap; overflow-x: auto; } .jumpbar button { flex: none; } }
+.regfollow { border: 1px dashed var(--accent); color: var(--accent); background: transparent; }
+/* 이름이 둘인 단지: 실거래 자료 이름을 작게 (js/kit.js Nm) */
+td small.nm2 { display: block; margin: 0; font-size: 11px; line-height: 1.15; color: var(--sub); font-weight: 400; }
+small.nm2 { color: var(--sub); font-weight: 400; margin-left: 4px; } .nm2i { font-size: 12px; font-weight: 500; color: var(--sub); }
+
+/* ── 2026.12.24 : 월간 요약(시도별 한 줄 · 묶음 단추 · 취소된 신고가) ── */
+.mssds{display:flex;flex-wrap:wrap;gap:6px 8px;margin:0 0 6px}.mssd{padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:12.5px;color:var(--sub);white-space:nowrap}.mssd>b{color:var(--text);margin-right:2px}
+#msOut .msgrp{margin:16px 0 0}#msOut .msgrp .mini{padding:5px 12px}#msOut tr[data-ms]{cursor:pointer}#msOut .msgone summary{cursor:pointer;font-weight:600;margin:16px 0 6px}
+.ivchips{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center}
+.cxareas .grow{flex:1}
+.cmpshare{padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}.cmpshare .on{border-color:var(--accent);color:var(--accent);font-weight:700}
+
+/* ── 2026.12.24 : 노트북 폭에서 넘치던 곳 ── */
+#myTable th,#myTable td{padding:7px 7px}#myTable td small{display:block;margin-left:0}#myTable td.l{white-space:normal;min-width:168px;word-break:keep-all}#myTable td.l small{display:block}
+@media (min-width:761px) and (max-width:1500px){
+  #trkTable td.name{white-space:normal;max-width:158px;min-width:130px;word-break:keep-all}
+  #trkTable th.name{max-width:158px}
+  #trkTable tbody td small{display:block;margin-left:0}
+  #trkTable thead tr:first-child th:nth-child(9),#trkTable tbody tr>td:nth-child(9):not([colspan]){display:none}
+  .yd-head .filters{gap:10px}.yd-head .filters select{min-width:0;max-width:124px}.yd-head .bar{gap:6px;flex-wrap:nowrap}.yd-head .bar button{padding:8px 10px;flex:none}.yd-head .bar #ydStatus{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.yd-head .bar .yd-saved,.yd-head .bar .yd-remind{white-space:nowrap}
+}
+@media (min-width:761px) and (max-width:1320px){#myTable th,#myTable td{padding:6px 5px;font-size:13px}#trkTable th,#trkTable td{padding:6px 4px}#tab-tracking .filters select{max-width:128px;min-width:0}.yd-head .bar button{padding:7px 8px;font-size:12.5px}}
+
+/* 가격 차이 단추 · 가이드 "하고 싶은 일" 표 (2026.12.24) */
+#cmpGapBox button.on { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.top.open { z-index: 60; }      /* ⚙ 메뉴를 열었을 때는 지도 위 단추보다 앞에 */
+.wanttbl th, .wanttbl td { text-align: left; } .wanttbl td:first-child { font-weight: 600; } .wanttbl button.mini { white-space: normal; text-align: left; } .wanttbl td:last-child { color: var(--sub); font-size: 12.5px; }
+.subtabs .badge { margin-left: 4px; } .subtabs button.on .badge { background: var(--on-accent); color: var(--accent); }
 /* ===== css/start.css ===== */
 /* ─────────────────────────────────────────────────────────
    start.css — [홈] 탭 전용 모양 (js/start.js). 다른 탭에는 쓰이지 않습니다.
@@ -1775,6 +1853,10 @@ body.st-full .lk-host[data-lkmap="start"] .lk-legend { bottom: 8px; }
   touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; transition: background-color .15s, border-color .15s, transform .1s, box-shadow .15s, color .15s; }
 .ym-b:hover { color: var(--text); background: color-mix(in srgb, var(--text) 9%, var(--bg)); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--tc, transparent) 70%, transparent), 0 2px 8px rgba(0,0,0,.14); }
 .ym-b:active { transform: scale(.97); }
+/* 마지막 시세 적은 날 · 평균 변화: 이름 아래 작은 줄 */
+.ym-b:has(.ym-st) { flex-wrap: wrap; row-gap: 1px; }
+.ym-b .ym-st { flex: 1 0 100%; text-align: center; font-size: 11px; font-weight: 500; color: var(--sub); font-variant-numeric: tabular-nums; }
+.ym-b .ym-st i { font-style: normal; font-weight: 700; } .ym-b .ym-st i.up { color: var(--up); } .ym-b .ym-st i.down { color: var(--down); }
 .ym-b .ym-p { opacity: .7; font-weight: 400; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 /* 켜짐: 급지 색(없으면 빨강) 연한 바탕 + 가는 테두리 + 왼쪽 굵은 띠 */
 .ym-b.on { --c: var(--tc, #e5484d); border: 1px solid color-mix(in srgb, var(--c) 70%, transparent); color: var(--text); font-weight: 700;
@@ -1845,6 +1927,8 @@ body.st-full .lk-host[data-lkmap="start"] .lk-legend { bottom: 8px; }
   .ym-t td:nth-child(7)::before { content: '직전 실거래 전세'; }
   .ym-t input.ym-q { width: 100%; box-sizing: border-box; }
 }
+
+.ym-rl{font-style:normal;font-size:9.5px;font-weight:700;margin-left:4px;padding:0 4px;border-radius:5px;color:#d48806;border:1px solid rgba(212,136,6,.55);vertical-align:1px}
 /* ===== css/onepage.css ===== */
 /* ─────────────────────────────────────────────────────────
    onepage.css — [원페이지] 탭 모양 (js/onepage.js)
@@ -1909,6 +1993,7 @@ body.st-full .lk-host[data-lkmap="start"] .lk-legend { bottom: 8px; }
 /* ⑤ 글 */
 .op-tx { margin-bottom: 10px; }
 .op-ta { width: 100%; resize: vertical; min-height: 84px; font: inherit; line-height: 1.55; padding: 8px 10px; border-radius: 8px; }
+.op-slot.has { flex-direction: column; } .op-auto { color: #6b7280; font-size: 11px; padding: 2px 0; }
 /* ===== css/compare2.css ===== */
 /* ─────────────────────────────────────────────────────────
    compare2.css — [비교] 탭 모양 (js/compare2.js)

@@ -26,7 +26,7 @@ function needPptx() {
 const OnePage = (() => {
   const root = document.getElementById('tab-onepage');
   if (!root) return {};
-  const $ = (id) => document.getElementById(id);
+  const $ = (id) => { const r = document.getElementById('tab-onepage'); return (r && r.querySelector('#' + id)) || document.getElementById(id); };      // 한판정리 탭에도 같은 이름(opRegion·opStat·opFile)이 있어 이 탭 안에서 먼저 찾음
   const esc = (s) => U.esc(s);
   const KEY = 'apt.onepage.v1', UKEY = 'apt.onepageUi.v1';
   const PY = 34;                                   // 그래프 평형: 공급 34평 = 전용 84형 (고정)
@@ -56,7 +56,7 @@ const OnePage = (() => {
     const ok = Store.set(KEY, pages);
     const el = $('opSaved'); if (el) { const t = new Date(); el.textContent = ok === false ? '⚠ 저장 실패 — 백업 파일로 저장해 두세요' : `✓ 저장됨 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; el.classList.toggle('bad', ok === false); }
   }
-  const locked = () => { if (typeof Vault !== 'undefined' && Vault.isLocked()) { U.toast('잠금 상태입니다. 오른쪽 위 [잠금]을 풀면 고칠 수 있습니다.'); return true; } return false; };
+  const locked = () => { if (typeof Vault !== 'undefined' && Vault.isLocked()) { U.toast('잠금 상태입니다. 오른쪽 위 ⚙ 의 [잠금]을 풀면 고칠 수 있습니다.'); return true; } return false; };
 
   /* ═════════ 작은 도구 ═════════ */
   const clean = (s) => String(s ?? '').replace(/[　 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -122,7 +122,7 @@ const OnePage = (() => {
     const y1 = Math.floor(endYm / 100), y0 = Math.min(Math.floor(CONFIG.PEAK_FROM / 10000), Math.floor(startYm / 100), y1 - 6), endD = endYm * 100 + 31;
     const tr = await Data.complexTrades(lm.code, lm.key, null, y0, y1);
     const sale = tr.sale.filter(t => !t.direct && t.d <= endD && CONFIG.toPyeong(t.area) === PY);
-    const rent = tr.rent.filter(t => t.d <= endD && CONFIG.toPyeong(t.area) === PY);
+    const rent = Basis.rents(tr.rent.filter(t => t.d <= endD && CONFIG.toPyeong(t.area) === PY));      // 전세 기준(신규 계약만 / 갱신 포함)을 따름
     if (!sale.length && !rent.length) return { empty: true };
     const sl = months.map(() => []), rl = months.map(() => []);
     sale.forEach(t => { const i = pos.get(Math.floor(t.d / 100)); if (i != null) sl[i].push(t.price); });
@@ -136,7 +136,7 @@ const OnePage = (() => {
       return s < 0 ? { e, v: vals[e] } : { e, s, v: vals[e], v0: vals[s], pct: (vals[e] / vals[s] - 1) * 100, diff: vals[e] - vals[s] };
     };
     const cs = change(sv), cr = change(rv);
-    const all2020 = sale.filter(t => t.d >= CONFIG.PEAK_FROM), pt = Data.peakTrough(all2020), pk = pt.peak, last = sale[sale.length - 1] || null;   // 전고점 = 2021~2022 월평균 최고
+    const all2020 = sale.filter(t => t.d >= CONFIG.PEAK_FROM), pt = Data.peakTrough(all2020, Basis.noLow()), pk = pt.peak, last = Basis.lastSale(sale);   // 전고점 = 2021~2022 월평균 최고
     const cnt = (arr, a, b) => arr.slice(a, b).reduce((s, x) => s + x.length, 0), n = months.length;
     return { months, sv, rv, sn: sl.map(a => a.length), rn: rl.map(a => a.length), cs, cr, peak: pk, last,
       newHigh: pt.hot, warn: pt.warn, fromPeak: pt.recent && pk ? (pt.recent.price / pk.price - 1) * 100 : null,       // 최근 월평균 ÷ 전고점
@@ -153,17 +153,20 @@ const OnePage = (() => {
       const [s0, s1] = pair('s'), [r0, r1] = pair('r'), rl = Real.get(it.id) || {};
       const s = s0 ?? rl.sale?.price ?? null, r = r0 ?? rl.rent?.price ?? null;
       const askGap = s0 != null && rl.sale ? (s0 - rl.sale.price) / rl.sale.price * 100 : null;
-      return { id: it.id, name: it.name, dong: it.dong, by: it.buildYear || rl.buildYear || null, hh: +it.households || rl.hh || null, g: it.g, py: CONFIG.toPyeong(it.g),
+      return { id: it.id, name: Nm.n(it), dong: it.dong, by: it.buildYear || rl.buildYear || null, hh: +it.households || rl.hh || null, g: it.g, py: CONFIG.toPyeong(it.g),
         struct: it.structure || '', rooms: it.rooms || '', baths: it.baths || '', s, sReal: s0 == null && s != null, ds: s0 != null && s1 != null ? s0 - s1 : null,
         r, rReal: r0 == null && r != null, dr: r0 != null && r1 != null ? r0 - r1 : null, gap: s != null && r != null ? s - r : null, ratio: s && r ? r / s * 100 : null, askGap, folders: it.folders || [] };
     }).sort((a, b) => (b.s ?? -1) - (a.s ?? -1) || a.name.localeCompare(b.name, 'ko'));
     return { rows };
   }
 
+  let MV = null;                                                              // 부동산원 입주예정물량 (data/movein.json) → 부동산지인 엑셀과 같은 모양
+  async function loadMv() { if (MV) return; const j = await Data.movein().catch(() => null); if (j && j.items) MV = j.items.map((x, i) => ({ id: 'mv' + i, sido: x.sd, sgg: x.sg, name: x.nm, ym: `${Math.floor(x.mv / 100)}-${String(x.mv % 100).padStart(2, '0')}`, hh: x.hh, type: x.r ? '임대' : x.ty })); }
   /** ③ 공급물량 (공급지도 탭에 올린 부동산지인 엑셀) */
   function buildSupply(reg, ym) {
     const data = Store.get('apt.supply.v1', { rows: [], files: [] }) || { rows: [] };
     const so = Store.get('apt.supplyOpts.v1', {}) || {}, ratio = so.ratio ?? 0.5;
+    if ((!data.rows || !data.rows.length) && MV) data.rows = MV;             // 부동산지인 엑셀이 없으면 부동산원 입주예정물량(전체 세대)으로
     if (!data.rows || !data.rows.length) return { none: true };
     const sido = sidoShort(reg[1]), sgg = reg[2], city = sgg.split(' ')[0];
     const inScope = (r) => sidoShort(r.sido) === sido && (ui.supScope === 'gu' ? nosp(r.sgg) === nosp(sgg) : (nosp(r.sgg).startsWith(nosp(city)) || nosp(r.sgg) === nosp(sgg)));
@@ -197,7 +200,7 @@ const OnePage = (() => {
         for (let i = surveys.length - 1; i >= 0; i--) { const q = surveys[i].q?.[id]; if (q && (q.s != null || q.r != null)) { v = { s: q.s ?? null, r: q.r ?? null }; break; } }
         if (!v || v.s == null) continue;
         const first = Object.values(picks[ym] || {}).some(gp => Object.values(gp).some(p => p.id === id));
-        pool.set(id, { id, grp: gr.k, name: c.name, s: v.s, r: v.r, gap: v.r != null ? v.s - v.r : null, by: null, first, pk: !!c.pick?.[g], trk: false });
+        pool.set(id, { id, grp: gr.k, name: Nm.text(id, c.name), s: v.s, r: v.r, gap: v.r != null ? v.s - v.r : null, by: null, first, pk: !!c.pick?.[g], trk: false });
       }
     }
     for (const t of trkRows) {                                             // 시세트래킹 단지 (이 지역)
@@ -265,12 +268,14 @@ const OnePage = (() => {
 
   async function build() {
     const code = ui.code, ym = +ui.ym, reg = regionMap.get(code);
-    const pg = page(), lms = (typeof Land !== 'undefined' ? Land.all() : []).filter(l => l.code === code);
+    await Nm.ready([`${code}|`]);                                            // 단지 이름을 다른 탭과 같게 (네이버 이름)
+    const pg = page(), lms = (typeof Land !== 'undefined' ? Land.all() : []).filter(l => l.code === code).map(l => ({ ...l, name: Nm.n(l) }));
     const lm = lms.find(l => l.id === pg.lm) || lms[0] || null;
     const m = { code, ym, reg, lms, lm, page: pg };
     m.chart = lm ? await buildChart(lm, ym) : null;
     m.trk = await buildTracking(code, ym);
-    m.supply = buildSupply(reg, ym);
+    await loadMv(); m.supply = buildSupply(reg, ym);
+    m.vol = buildVol(code, ym); m.volImg = m.vol ? { a: volImage(m.vol, 's', '#d95926'), b: volImage(m.vol, 'r', '#199e70') } : null;
     m.scan = ui.mode === 'deep' ? buildScan(code, ym, m.trk.rows) : null;
     m.draft = drafts(m);
     return m;
@@ -282,6 +287,7 @@ const OnePage = (() => {
     <section class="panel op-ctl">
       <div class="bar"><strong>📄 원페이지</strong><span class="hint" style="margin:0">지역·월을 고르면 한 장으로 정리됩니다 · PPT 로 내려받기</span><span class="grow"></span>
         <span class="op-saved" id="opSaved" title="글·제외한 단지·입주 단지 메모는 입력하는 순간 이 브라우저에 지역·월별로 저장됩니다 (아실 사진은 저장하지 않음)">✓ 자동 저장</span>
+        <button id="opPptMany" title="고른 지역마다 한 장씩, 파일 하나로">📚 여러 지역 한 PPT</button>
         <button id="opPpt" class="primary">📊 PPT 다운로드</button></div>
       <div class="filters">
         <label>지역 <select id="opRegion" style="min-width:190px"></select></label>
@@ -352,8 +358,8 @@ const OnePage = (() => {
       `<div class="op-ch">${p ? `<span>${p} (6개월)</span> ` : ''}${[chg('매매', s), chg('전세', r)].filter(Boolean).join(' / ') || '<small>6개월 전 비교 자료 없음</small>'}</div>` +
       `<div class="op-sub">${c.newHigh ? `🔥 전고점 돌파 ${pct1(c.fromPeak)} · ` : c.fromPeak != null ? `전고점(${eok(c.peak.price)}, ${U.ptd(c.peak)}) 대비 ${pct1(c.fromPeak)} · ` : ''}거래 최근 3개월 매매 ${c.c3}건(직전 ${c.p3}건) · 전세 ${c.rc3}건(직전 ${c.rp3}건)</div></div>`;
   }
-  const imgSlot = (k, title) => `<div class="op-slot${imgs[k] ? ' has' : ''}${activeSlot === k ? ' act' : ''}" data-slot="${k}" tabindex="0" title="클릭한 뒤 Ctrl+V 로 붙여넣기 · 사진을 끌어 놓기 · 두 번 눌러 파일 고르기">` +
-    (imgs[k] ? `<img src="${imgs[k].data}" alt="${esc(title)}"><button class="mini op-x" data-delimg="${k}" title="사진 지우기">✕</button>` : `<div class="op-ph"><b>${esc(title)}</b><span>여기를 한 번 누르고 <kbd>Ctrl</kbd>+<kbd>V</kbd><br>(사진을 끌어 놓거나, 두 번 눌러 파일 고르기)</span></div>`) + '</div>';
+  const imgSlot = (k, title) => `<div class="op-slot${slotImg(k) ? ' has' : ''}${activeSlot === k ? ' act' : ''}" data-slot="${k}" tabindex="0" title="클릭한 뒤 Ctrl+V 로 붙여넣기 · 사진을 끌어 놓기 · 두 번 눌러 파일 고르기">` +
+    (!imgs[k] && slotImg(k) ? `<img src="${slotImg(k).data}" alt="${esc(title)}"><small class="op-auto">자동 그래프 · 캡처를 붙이면(Ctrl+V) 그 사진으로 바뀝니다</small>` : imgs[k] ? `<img src="${imgs[k].data}" alt="${esc(title)}"><button class="mini op-x" data-delimg="${k}" title="사진 지우기">✕</button>` : `<div class="op-ph"><b>${esc(title)}</b><span>여기를 한 번 누르고 <kbd>Ctrl</kbd>+<kbd>V</kbd><br>(사진을 끌어 놓거나, 두 번 눌러 파일 고르기)</span></div>`) + '</div>';
 
   function paint(m) {
     const lmSel = m.lms.length > 1 ? `<select id="opLm" class="op-lm">${m.lms.map(l => `<option value="${esc(l.id)}" ${m.lm && l.id === m.lm.id ? 'selected' : ''}>[${esc(l.grade)}] ${esc(l.name)}</option>`).join('')}</select>` : '';
@@ -362,8 +368,8 @@ const OnePage = (() => {
     <div class="op-grid">
       <section class="panel op-a"><h3>① 랜드마크 가격 변화 <small>${m.lm ? esc(m.lm.name) : ''} · 34평(전용 84형) · 실거래${m.chart && m.chart.months ? ` · ${ymDot(m.chart.months[0])}~${ymDot(m.chart.months[m.chart.months.length - 1])}` : ''}</small></h3>${lmSel}
         <div class="op-chartbox"><canvas id="opChart"></canvas></div>${chartInfo(m)}</section>
-      <section class="panel op-b1"><h3>② 매매/전세 물량 <small>아실 캡처 · 저장되지 않고 PPT 에만 들어갑니다</small></h3>
-        ${imgSlot('a', '매매 물량 (아실)')}${imgSlot('b', '전세 물량 (아실)')}<input type="file" id="opFile" accept="image/*" hidden></section>
+      <section class="panel op-b1"><h3>② 매매/전세 물량 <small>${m.vol ? `한판정리 매물 수 · ${ymDot(m.vol.ms[0])}~${ymDot(m.vol.ms[m.vol.ms.length - 1])}` : '한판정리에 이 지역 매물 수가 없어 비어 있어요 · 아실 캡처를 붙이세요'}</small></h3>
+        ${imgSlot('a', '매매 물량')}${imgSlot('b', '전세 물량')}<input type="file" id="opFile" accept="image/*" hidden></section>
       <section class="panel op-b2"><h3>③ 공급물량 <small>입주 예정 단지</small></h3>${supplyTable(m)}</section>
       <section class="panel op-c1"><h3>${ui.mode === 'deep' ? '④ 시세 스캐닝 <small>평형 × 억대별 · 매매/전세(투자금)</small>' : '④ 시세트래킹 단지 <small>호가 기준 · 만원</small>'}</h3>${ui.mode === 'deep' ? scanTable(m) : trkTable(m)}</section>
       <section class="panel op-c2"><div class="bar" style="margin:0 0 6px"><h3 style="margin:0">⑤ 지역정리 · 리스크 · 내 생각</h3><span class="grow"></span><button id="opDraftAll" title="세 칸 모두 계산으로 만든 문장으로 채움">✨ 자동 초안 전체</button></div>
@@ -394,6 +400,39 @@ const OnePage = (() => {
         scales: { x: { ticks: { color: col.sub, maxTicksLimit: 8, autoSkip: true }, grid: { display: false } }, y: { ticks: { color: col.sub, callback: (x) => x + '억' }, grid: { color: col.line } } } } });
   }
 
+  /* ═════════ 매매·전세 물량 그래프 (2026.12.24): 한판정리에 달마다 모아 둔 매물 수로 저절로 그림 ═════════
+     달마다 모은 단지 수가 다르면 늘고 준 것처럼 보이므로, 그리는 달에 모두 기록이 있는 "같은 단지·평형"만 더함. 캡처를 붙이면 캡처가 우선 */
+  function buildVol(code, ym) {
+    const rows = []; let all = new Set();
+    for (const it of Object.values(Store.get('apt.onepan.v1', {}) || {})) if (it && it.code === code) for (const g of Object.keys(it.h || {})) {
+      const o = {}; for (const m of Object.keys(it.h[g])) { const q = it.h[g][m]; if (+m <= ym && q && (q.sn != null || q.rn != null)) { o[m] = q; all.add(+m); } }
+      if (Object.keys(o).length) rows.push(o);
+    }
+    const ms = [...all].sort((a, b) => a - b).slice(-12); if (!ms.length) return null;
+    const cnt = (m) => rows.filter(o => o[m]).length, top = Math.max(...ms.map(cnt));
+    const use = ms.filter(m => cnt(m) >= top * 0.6), same = rows.filter(o => use.every(m => o[m]));
+    if (!use.length || !same.length) return null;
+    const sum = (f) => use.map(m => same.reduce((a, o) => a + (+o[m][f] || 0), 0));
+    return { ms: use, n: same.length, s: sum('sn'), r: sum('rn') };
+  }
+  /** 물량 막대그래프 → 사진 ({data,w,h}) : 화면 칸과 PPT 에 같이 씀 */
+  function volImage(v, k, col) {
+    if (!v) return null;
+    const W = 720, H = 340, S = 2, cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
+    const c = cv.getContext('2d'), a = v[k], nm = k === 's' ? '매매' : '전세', F = (px, b) => { c.font = `${b ? '700 ' : ''}${px}px Pretendard, "Noto Sans KR", "Malgun Gothic", sans-serif`; };
+    c.scale(S, S); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+    const last = a[a.length - 1], d = a.length > 1 ? last - a[0] : null;
+    F(30, 1); c.fillStyle = '#111827'; c.fillText(`${nm} 매물 ${last.toLocaleString()}개`, 24, 44);
+    if (d != null) { const x = 24 + c.measureText(`${nm} 매물 ${last.toLocaleString()}개`).width + 16; F(24, 1); c.fillStyle = d > 0 ? '#d92b2b' : d < 0 ? '#1a6fe0' : '#6b7280'; c.fillText(`${ymDot(v.ms[0])} 대비 ${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d).toLocaleString()}개${a[0] ? ` (${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d / a[0] * 100).toFixed(0)}%)` : ''}`, x, 43); }
+    F(19); c.fillStyle = '#6b7280'; c.fillText(`한판정리 · 같은 단지·평형 ${v.n}개 합계`, 24, 72); c.textAlign = 'center';
+    const x0 = 24, x1 = W - 24, y0 = 122, y1 = H - 42, mx = Math.max(1, ...a), st = (x1 - x0) / a.length, bw = Math.min(110, st * 0.6);
+    c.strokeStyle = '#d1d5db'; c.lineWidth = 2; c.beginPath(); c.moveTo(x0, y1); c.lineTo(x1, y1); c.stroke();
+    a.forEach((n, i) => { const x = x0 + st * (i + .5), h = (y1 - y0) * n / mx; c.globalAlpha = i === a.length - 1 ? 1 : .55; c.fillStyle = col; c.beginPath(); if (c.roundRect) c.roundRect(x - bw / 2, y1 - h, bw, h, [6, 6, 0, 0]); else c.rect(x - bw / 2, y1 - h, bw, h); c.fill(); c.globalAlpha = 1;
+      F(a.length > 8 ? 18 : 23, 1); c.fillStyle = '#111827'; c.fillText(n.toLocaleString(), x, y1 - h - 9); F(a.length > 8 ? 16 : 21); c.fillStyle = '#4b5563'; c.fillText(a.length > 8 ? `${v.ms[i] % 100}월` : ymDot(v.ms[i]), x, H - 14); });
+    return { data: cv.toDataURL('image/png'), w: W, h: H, auto: 1 };
+  }
+  const slotImg = (k) => imgs[k] || (model && model.volImg && model.volImg[k]) || null;
+
   /* ═════════ 아실 사진 (붙여넣기·끌어놓기·파일) ═════════ */
   function fitImage(file) {
     return new Promise((res, rej) => {
@@ -420,7 +459,7 @@ const OnePage = (() => {
     if (!model) return;
     const box = root.querySelector('.op-b1'); if (!box) return;
     const keep = box.querySelector('h3').outerHTML;
-    box.innerHTML = keep + imgSlot('a', '매매 물량 (아실)') + imgSlot('b', '전세 물량 (아실)') + '<input type="file" id="opFile" accept="image/*" hidden>';
+    box.innerHTML = keep + imgSlot('a', '매매 물량') + imgSlot('b', '전세 물량') + '<input type="file" id="opFile" accept="image/*" hidden>';
   }
 
   /* ═════════ PPT 내려받기 ═════════ */
@@ -429,7 +468,55 @@ const OnePage = (() => {
     const btn = $('opPpt'); btn.disabled = true; btn.textContent = '만드는 중…';
     try {
       await needPptx();
-      const m = model, pptx = new PptxGenJS(); pptx.layout = 'LAYOUT_WIDE';
+      const pptx = new PptxGenJS(); pptx.layout = 'LAYOUT_WIDE';
+      const warns = makeSlide(pptx, model), fname = `원페이지_${(titleOf(model) || '지역').replace(/[\\/:*?"<>|\s]+/g, '')}_${ymStr(model.ym)}.pptx`;
+      await pptx.writeFile({ fileName: fname });
+      U.toast(`${fname} 을(를) 내려받았습니다.${slotImg('a') || slotImg('b') ? '' : ' (아실 사진 칸은 비어 있습니다 — PPT 에서 붙여넣으세요)'}${warns.length ? ' ⚠ ' + warns.join(' · ') : ''}`);
+    } catch (e) { console.error(e); U.toast('PPT 를 만들지 못했습니다: ' + (e.message || e)); }
+    finally { btn.disabled = false; btn.textContent = '📊 PPT 다운로드'; }
+  }
+  const titleOf = (m) => (m.reg ? `${sidoShort(m.reg[1])} ${m.reg[2] || ''}`.trim() : '');
+
+  /* ── 여러 지역을 한 PPT 로 (2026.12.24): 지역마다 한 장. 붙여 넣은 아실 사진은 지금 보는 지역에만 들어가고, 나머지는 거래량 그림이 들어감 ── */
+  let many = null;
+  function manyDlg() {
+    const tc = new Set(Tracking.all().map(t => t.code)), list = board.length ? board : regionsAll.map(r => ({ code: r[0], name: r[2], group: r[1], on: tc.has(r[0]) }));      // 앞마당 판이 비어 있으면 모든 지역 (시세트래킹에 단지가 있는 곳을 골라 둠)
+    const on = list.filter(b => b.on), sel = new Set([ui.code, ...on.map(b => b.code)]), gs = [...new Set(list.map(b => b.group))]; if (many) many.remove();
+    many = document.createElement('div'); many.className = 'modal'; many.id = 'opMany';
+    many.innerHTML = `<div class="modalbox" style="width:min(760px,100%);max-height:90vh;overflow:auto"><div class="bar"><strong>📚 여러 지역을 한 PPT 로</strong><span class="grow"></span><button data-x>닫기</button></div>
+      <p class="hint">고른 지역마다 원페이지 한 장씩, 파일 하나로 만들어요. 지금 고른 월·그래프 기간·보기 설정을 모든 지역에 똑같이 써요. 처음에는 ${board.length ? '앞마당에서 켜 둔' : '시세트래킹에 단지가 있는'} 지역이 골라져 있어요.</p>
+      <div class="filters"><button data-a="on">${board.length ? '앞마당 켠 곳만' : '단지가 있는 곳만'} (${on.length})</button><button data-a="none">모두 풀기</button><label class="inline"><input type="checkbox" id="opManyDr" checked> 글을 안 적은 지역은 자동 초안으로 채우기</label></div>
+      ${gs.map(g => `<details ${list.some(b => b.group === g && sel.has(b.code)) ? 'open' : ''}><summary>${esc(g)}</summary><div class="chips" style="margin:6px 0 10px">${list.filter(b => b.group === g).map(b => `<label class="inline"><input type="checkbox" value="${b.code}" ${sel.has(b.code) ? 'checked' : ''}> ${esc(b.name)}</label>`).join('')}</div></details>`).join('')}
+      <div class="bar" style="margin-top:10px"><span id="opManyN"></span><span class="grow"></span><button class="primary" id="opManyGo">PPT 만들기</button></div></div>`;
+    document.body.appendChild(many); many.hidden = false; const MAX = 40, picked = () => [...new Set([...many.querySelectorAll('input[value]:checked')].map(x => x.value))], cnt = () => { const n = picked().length; many.querySelector('#opManyN').textContent = `${n}곳 골랐어요${n > MAX ? ` — 한 번에 ${MAX}곳까지예요` : ''}`; many.querySelector('#opManyGo').disabled = !n || n > MAX; };
+    many.onchange = cnt; cnt();
+    many.onclick = async (e) => {
+      if (e.target === many || e.target.closest('[data-x]')) { if (!many.dataset.busy) { many.remove(); many = null; } return; }
+      const a = e.target.closest('[data-a]'); if (a) { const s = new Set(on.map(b => b.code)); many.querySelectorAll('input[value]').forEach(x => { x.checked = a.dataset.a === 'on' && s.has(x.value); }); return cnt(); }
+      if (e.target.closest('#opManyGo')) { const cs = picked(), dr = many.querySelector('#opManyDr').checked; many.dataset.busy = 1; many.querySelector('#opManyGo').disabled = true; try { await exportMany(cs, dr, (t) => { if (many) many.querySelector('#opManyN').textContent = t; }); } finally { if (many) { many.remove(); many = null; } } }
+    };
+  }
+  async function exportMany(codes, draft, say) {
+    const keep = { code: ui.code, a: imgs.a, b: imgs.b, model }, warns = [], bad = []; seq++;
+    try {
+      await needPptx(); const pptx = new PptxGenJS(); pptx.layout = 'LAYOUT_WIDE'; let n = 0;
+      for (const c of codes) {
+        const rg = regionMap.get(c), nm = (board.find(b => b.code === c) || {}).name || (rg && rg[2]) || c; say(`${++n} / ${codes.length} · ${nm} 만드는 중…`);
+        try {
+          ui.code = c; const mine = c === keep.code; imgs.a = mine ? keep.a : null; imgs.b = mine ? keep.b : null;
+          const m = await build(); model = m; if (draft) { const t = m.page.t || {}; m.page = { ...m.page, t: { sum: t.sum || m.draft.sum, risk: t.risk || m.draft.risk, mine: t.mine || m.draft.mine } }; }
+          makeSlide(pptx, m).forEach(w => warns.push(`${nm}: ${w}`));
+        } catch (e) { console.error(e); bad.push(nm); }
+      }
+      if (n === bad.length) throw new Error('만들어진 장이 없습니다');
+      const f = `원페이지_${codes.length}곳_${ymStr(+ui.ym)}.pptx`; say('파일로 저장하는 중…'); await pptx.writeFile({ fileName: f });
+      U.toast(`${f} 을(를) 내려받았어요. (${n - bad.length}장)${bad.length ? ` 못 만든 지역: ${bad.join(', ')}` : ''}${warns.length ? ` ⚠ ${warns.slice(0, 2).join(' · ')}${warns.length > 2 ? ` 외 ${warns.length - 2}` : ''}` : ''}`);
+    } catch (e) { console.error(e); U.toast('PPT 를 만들지 못했습니다: ' + (e.message || e)); }
+    finally { ui.code = keep.code; imgs.a = keep.a; imgs.b = keep.b; model = keep.model; refresh(); }
+  }
+
+  /** 원페이지 한 장 그리기 → 주의할 점 목록 */
+  function makeSlide(pptx, m) {
       const F = 'Malgun Gothic', BK = '000000', GR = '595959', SALE = 'D95926', RENT = '199E70', BLUE = '0000FF';
       const slide = pptx.addSlide(); slide.background = { color: 'FFFFFF' };
       const regName = m.reg ? (m.reg[2] || '') : '', sido = m.reg ? sidoShort(m.reg[1]) : '', title = `${sido} ${regName}`.trim();
@@ -446,7 +533,7 @@ const OnePage = (() => {
       // 머리글
       slide.addShape(pptx.ShapeType.rect, { x: 0.25, y: 0.14, w: 0.06, h: 0.42, fill: { color: BK }, line: { color: BK, width: 0 } });
       slide.addText('원페이지', { x: 0.4, y: 0.1, w: 3, h: 0.5, fontFace: F, fontSize: 22, bold: true, color: BK, valign: 'middle' });
-      slide.addText(`자료: 국토교통부 실거래가 · 직접 입력 호가 · 부동산지인 · 아실   ${U.stamp().replace(/(\d{4})(\d{2})(\d{2})/, '$1.$2.$3')} 작성`, { x: 6.2, y: 0.18, w: 6.9, h: 0.35, fontFace: F, fontSize: 9, color: GR, align: 'right', valign: 'middle' });
+      slide.addText(`자료: 국토교통부 실거래가 · 직접 입력 호가 · ${(Store.get('apt.supply.v1', {}) || {}).rows?.length || !MV ? '부동산지인' : '한국부동산원'} · 아실   ${U.stamp().replace(/(\d{4})(\d{2})(\d{2})/, '$1.$2.$3')} 작성`, { x: 6.2, y: 0.18, w: 6.9, h: 0.35, fontFace: F, fontSize: 9, color: GR, align: 'right', valign: 'middle' });
       slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0.7, w: 13.333, h: 0.5, fill: { color: BK }, line: { color: BK, width: 0 } });
       slide.addText(`${title} · ${ymKor(m.ym)}${ui.mode === 'deep' ? ' (심화)' : ''}`, { x: 0, y: 0.7, w: 13.333, h: 0.5, fontFace: F, fontSize: 22, bold: true, color: 'FFFFFF', align: 'center', valign: 'middle' });
 
@@ -486,10 +573,10 @@ const OnePage = (() => {
       const SY = AY + H2 + 0.1, SH = COLH - H2 - 0.1;
 
       // ② 아실 사진
-      box(BX, AY, BW, H2); head('매매/전세 물량', BX, AY, BW, '아실');
+      box(BX, AY, BW, H2); head('매매/전세 물량', BX, AY, BW, imgs.a || imgs.b ? '아실' : m.vol ? '한판정리 매물 수' : '아실');
       const slotH = (H2 - 0.52) / 2;
       [['a', '매매 물량'], ['b', '전세 물량']].forEach(([k, nm], i) => {
-        const y = AY + 0.4 + i * (slotH + 0.06), w = BW - 0.2, h = slotH, im = imgs[k];
+        const y = AY + 0.4 + i * (slotH + 0.06), w = BW - 0.2, h = slotH, im = slotImg(k);
         if (im) { const r = Math.min(w / im.w, h / im.h), iw = im.w * r, ih = im.h * r; slide.addImage({ data: im.data, x: BX + 0.1 + (w - iw) / 2, y: y + (h - ih) / 2, w: iw, h: ih }); }
         else { slide.addShape(pptx.ShapeType.rect, { x: BX + 0.1, y, w, h, fill: { color: 'F7F7F7' }, line: { color: 'A6A6A6', width: 0.75, dashType: 'dash' } });
           slide.addText(`${nm} (아실) 그래프를\n여기에 붙여넣기`, { x: BX + 0.1, y, w, h, fontFace: F, fontSize: 10, color: '7F7F7F', align: 'center', valign: 'middle' }); }
@@ -539,11 +626,7 @@ const OnePage = (() => {
       const runs = []; secs.forEach(([n, ls]) => { runs.push({ text: `[${n}]`, options: { bold: true, fontSize: fs, breakLine: true } }); ls.forEach(l => runs.push({ text: l, options: { fontSize: fs, bullet: { indent: 10 }, breakLine: true } })); });
       slide.addText(runs.length ? runs : [{ text: '[지역 정리]\n[리스크]\n[내 생각]', options: { fontSize: 10, color: '7F7F7F' }}], { x: CX + 0.08, y: TY + 0.05, w: CW - 0.16, h: TH - 0.1, fontFace: F, color: BK, valign: 'top', margin: 0.03, paraSpaceAfter: 0 });
 
-      const fname = `원페이지_${(title || '지역').replace(/[\\/:*?"<>|\s]+/g, '')}_${ymStr(m.ym)}.pptx`;
-      await pptx.writeFile({ fileName: fname });
-      U.toast(`${fname} 을(를) 내려받았습니다.${imgs.a || imgs.b ? '' : ' (아실 사진 칸은 비어 있습니다 — PPT 에서 붙여넣으세요)'}${warns.length ? ' ⚠ ' + warns.join(' · ') : ''}`);
-    } catch (e) { console.error(e); U.toast('PPT 를 만들지 못했습니다: ' + (e.message || e)); }
-    finally { btn.disabled = false; btn.textContent = '📊 PPT 다운로드'; }
+      return warns;
   }
 
   /* ═════════ 연결 ═════════ */
@@ -587,6 +670,7 @@ const OnePage = (() => {
     });
     root.addEventListener('click', (e) => {
       const t = e.target;
+      if (t.closest('#opPptMany')) return manyDlg();
       if (t.closest('#opPpt')) return exportPptx();
       const md = t.closest('#opMode button'); if (md) { setUi({ mode: md.dataset.m }); syncCtl(); return refresh(); }
       const go = t.closest('[data-go]'); if (go) return App.showTab(go.dataset.go);
@@ -628,5 +712,5 @@ const OnePage = (() => {
     refresh();
   }
   const reload = () => { pages = Store.get(KEY, {}) || {}; if (inited && !root.hidden) refresh(); };
-  return { open, reload, _model: () => model };
+  return { open, reload, _model: () => model, _many: exportMany };
 })();

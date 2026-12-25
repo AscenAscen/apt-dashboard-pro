@@ -123,7 +123,19 @@ const SmapStyles = (() => {
   const lum = (h) => { const [r, g, b] = rgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const mix = (h, k, t) => { const a = rgb(h), b = rgb(k); return hex(a.map((v, i) => v + (b[i] - v) * t)); };
   const fgOf = (h) => (lum(h) > 0.4 ? '#1a1205' : '#ffffff');                        // 바탕이 밝으면 검정 글자, 어두우면 흰 글자
-  const liteOf = (h) => (lum(h) < 0.25 ? mix(h, '#ffffff', 0.45) : h);                  // 어두운 라벨 위에서 읽히게
+  /** 어두운 라벨 위에서 읽히게: 색조는 두고 밝기만 올려 어두운 바탕(#1e293b)과의 대비가 4.8 이상이 되게 (예전엔 흰색을 섞어 10억대·11억↑ 이 칙칙하게 남았음) */
+  const LITE = new Map(), DK = lum('#1e293b') + 0.05;
+  const liteOf = (h) => {
+    if (LITE.has(h)) return LITE.get(h);
+    let out = h;
+    if ((lum(h) + 0.05) / DK < 4.8) {
+      const [r, g, b] = rgb(h).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l0 = (mx + mn) / 2;
+      const H = !d ? 0 : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4, S = d < 0.04 ? 0 : 0.95;
+      const at = (l) => { const c = (1 - Math.abs(2 * l - 1)) * S, x = c * (1 - Math.abs(H % 2 - 1)), m = l - c / 2, p = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(H) % 6]; return hex(p.map(v => (v + m) * 255)); };
+      for (let l = Math.max(l0, 0.45); l <= 0.96; l += 0.02) { out = at(l); if ((lum(out) + 0.05) / DK >= 4.8) break; }
+    }
+    LITE.set(h, out); return out;
+  };
   const pastel = (h) => ({ bg: mix(h, '#ffffff', 0.82), fg: lum(h) > 0.4 ? mix(h, '#000000', 0.6) : mix(h, '#000000', 0.25) });
   return { get LIST() { return list(); }, GROUPS, FAV0, PRESETS, render, bare, fgOf, liteOf, pastel, mix, lum };
 })();

@@ -37,7 +37,6 @@
   const nvUrl = (nv) => (nv ? `https://new.land.naver.com/complexes/${encodeURIComponent(nv)}` : '');
   const loadUi = () => { ui = Object.assign({ tab: 'trk', ym: 0, folder: '', empty: 0, grp: '84', lgr: '', ymode: 'pick', kstg: 's' }, Store.get(UK, null) || {}); };
   const saveUi = () => Store.set(UK, ui);
-  const warnUnit = (v) => { if (v != null && v > 0 && v < 1000) toast('억 단위로 적었는지 확인하세요. (예: 6억 3천 → 6.3)'); };
 
   /* ═════════ 공통: 입력칸 ═════════ */
   const inp = (f, val, ph, cls = '') => `<label class="rc-in ${cls}"><span>${ph}</span><input class="m-input num" data-f="${f}" inputmode="decimal" enterkeyhint="next" value="${esc(val)}" placeholder="${f === 'sn' || f === 'rn' || f === 'n' ? '개' : '억'}"></label>`;
@@ -57,6 +56,8 @@
     if (ui.ym && ms.includes(ui.ym)) return ui.ym;
     return ms[0] || 0;
   }
+  /** 네이버 이름을 처음 받아 온 뒤 한 번 다시 그림 (적는 중이면 그대로 둠) */
+  const redrawNm = () => { if (!/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '')) try { draw(); } catch (e) { console.error(e); } };
   function trkList(ym) {
     let list = Tracking.all().slice();
     if (ui.folder) list = list.filter(it => (it.folders || []).includes(ui.folder));
@@ -73,7 +74,7 @@
     const q = (it.quotes || {})[ym] || {}, pm = prevYmOf(it, ym), p = pm ? it.quotes[pm] : null, done = q.s != null;
     const py = CONFIG.toPyeong(it.g);
     return `<div class="m-card rc-card${done ? ' done' : ''}" data-i="${i}">
-      <div class="rc-hd"><button class="rc-nm" data-cx>${esc(it.name)} <small>${it.g}㎡ · ${py}평</small></button>${done ? '<span class="rc-ok">✓</span>' : ''}</div>
+      <div class="rc-hd"><button class="rc-nm" data-cx>${esc(Nm.text(it.id, it.name))} <small>${it.g}㎡ · ${py}평</small></button>${done ? '<span class="rc-ok">✓</span>' : ''}</div>
       <div class="m-sub">${esc([it.sgg, it.dong].filter(Boolean).join(' '))}${it.buildYear ? ` · ${it.buildYear}년` : ''}${it.households ? ` · ${(+it.households || it.households).toLocaleString()}세대` : ''}</div>
       <div class="rc-prev">${p ? `${ymLL(pm)} 기록 · 매매 <b>${eok(p.s)}</b> / 전세 <b>${eok(p.r)}</b>${p.sn != null || p.rn != null ? ` <small>(매물 ${p.sn ?? '-'}/${p.rn ?? '-'})</small>` : ''}` : '지난 기록 없음'}
         ${p && !done ? '<button class="rc-same" data-same>지난 값 그대로</button>' : ''}</div>
@@ -84,6 +85,7 @@
   }
   function drawTrk(box) {
     const items = Tracking.all(), ms = trkMonths(), tm = thisYm();
+    Nm.want(items.map(it => it.id), redrawNm);
     if (!items.length) {
       box.innerHTML = `<div class="m-card m-soon"><b>시세트래킹에 담긴 단지가 없어요</b><p class="m-note">단지 검색(홈 위쪽 🔍)이나 지도에서 단지를 열고 [트래킹 담기]를 누르면 여기에 나와요.</p></div>`;
       return;
@@ -128,7 +130,7 @@
       const num = f === 'sn' || f === 'rn', v = num ? toN(t.value) : toMan(t.value);
       const q0 = (it.quotes || {})[ym] || {};
       if (Number.isNaN(v)) { toast(num ? '매물 수는 숫자로 적어 주세요.' : '숫자만 억 단위로 적어 주세요. (예: 9.3)'); t.value = num ? (q0[f] ?? '') : eokIn(q0[f]); return; }
-      if (!num) warnUnit(v);
+      if (!num && v !== q0[f] && !Ask.ok(v, { id: it.id, f, name: `${Nm.text(it.id, it.name)} ${it.g}㎡`, prev: Ask.prev(it, ym, f), real: f === 's' ? it.lastSale : null })) { t.value = eokIn(q0[f]); return; }
       Tracking.setQuote(it.id, ym, { [f]: v });
       card.querySelector('[data-calc]').innerHTML = calcHtml(it, ym);
       const done = ((it.quotes || {})[ym] || {}).s != null;
@@ -212,6 +214,7 @@
       box.innerHTML = `<div class="m-card m-soon"><b>1등뽑기 단지가 없어요</b><p class="m-note">단지 추가와 평형 그룹 설정은 PC [1등뽑기] 탭에서 해 주세요. 추가한 단지는 동기화되면 여기에 나와요.</p><button class="m-btn" data-pc="yard">${I.pc} PC 화면에서 열기</button></div>`;
       return;
     }
+    Nm.want(Object.keys(D.cx), redrawNm);
     if (!D.groups.some(g => g.k === ui.grp)) ui.grp = D.groups[D.groups.length - 1].k;
     const st = Math.round(D.step * 10000), lo = (s) => Math.floor(s / st) * st;
     const rows = ydRows(D, ui.grp), pk = (D.picks[ym] || {})[ui.grp] || {};
@@ -224,7 +227,7 @@
       const first = pk[lo(r.s)] && pk[lo(r.s)].id === r.id, chg = r.s != null && r.p && r.p.s != null ? r.s - r.p.s : null;
       return `<div class="yd-r${first ? ' first' : ''}${r.pick ? ' pk' : ''}" data-id="${esc(r.id)}">
         <button class="yd-tk${r.pick ? ' on' : ''}" data-pk aria-label="${r.pick ? '픽 끄기' : '픽 켜기'}">${r.pick ? '✔' : '○'}</button>
-        <button class="yd-main" data-edit><b>${esc(r.c.name)}</b> <small>${r.g}㎡</small><span class="m-sub">${esc(r.c.dong || r.c.sgg || '')}${r.v ? ` · ${r.v.date.slice(5).replace('-', '.')}` : ''}</span></button>
+        <button class="yd-main" data-edit><b>${esc(Nm.text(r.id, r.c.name))}</b> <small>${r.g}㎡</small><span class="m-sub">${esc(r.c.dong || r.c.sgg || '')}${r.v ? ` · ${r.v.date.slice(5).replace('-', '.')}` : ''}</span></button>
         <span class="yd-pr"><b>${eok(r.s)}</b><small>${r.r != null ? `전 ${eok(r.r)}` : ''}${chg ? ` <i class="${dcls(chg)}">${diff(chg)}</i>` : ''}</small></span>
         ${r.s != null ? `<button class="yd-1${first ? ' on' : ''}" data-first aria-label="이 가격대 1등으로">🥇</button>` : ''}</div>`;
     };
@@ -264,7 +267,7 @@
   function ydEdit(r) {
     const sv = Store.get(YSK, {}) || {}, d = today(), list = svAsc(sv), cur = list.slice().reverse().find(x => x.date === d);
     const q = cur && cur.q && cur.q[r.id] || {};
-    const body = M.sheet(`<div class="cx-head"><div class="m-grow"><div class="cx-name">${esc(r.c.name)} <small style="font-weight:400">${r.g}㎡ · ${CONFIG.toPyeong(r.g)}평</small></div>
+    const body = M.sheet(`<div class="cx-head"><div class="m-grow"><div class="cx-name">${esc(Nm.text(r.id, r.c.name))} <small style="font-weight:400">${r.g}㎡ · ${CONFIG.toPyeong(r.g)}평</small></div>
         <div class="m-sub">오늘(${d.slice(5).replace('-', '.')}) 조사로 적어요${r.v && r.v.date !== d ? ` · 최근 ${r.v.date.slice(5).replace('-', '.')} 매매 ${eok(r.v.s)} / 전세 ${eok(r.v.r)}` : ''}</div></div>
         <button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
       <div class="rc-grid three" style="margin-top:14px">${inp('s', eokIn(q.s), '매매')}${inp('r', eokIn(q.r), '전세')}${inp('n', q.n ?? '', '매물 수', 'n')}</div>
@@ -277,7 +280,7 @@
       const val = {}; let bad = false;
       body.querySelectorAll('input[data-f]').forEach(i => { const f = i.dataset.f, v = f === 'n' ? toN(i.value) : toMan(i.value); if (Number.isNaN(v)) bad = true; val[f] = v; });
       if (bad) return toast('숫자만 적어 주세요. 가격은 억 단위 (예: 9.3)');
-      warnUnit(val.s); warnUnit(val.r);
+      for (const f of ['s', 'r']) if (val[f] !== q[f] && !Ask.ok(val[f], { id: r.id, f, name: `${Nm.text(r.id, r.c.name)} ${r.g}㎡`, prev: r.v && r.v.date !== d && r.v[f] > 0 ? { v: r.v[f], text: `${r.v.date} 조사` } : null })) return;
       const S = Store.get(YSK, {}) || {};
       let sid = Object.keys(S).filter(k => S[k].date === d).sort((a, b) => (S[b].t || 0) - (S[a].t || 0))[0];
       if (!sid) { if (val.s == null && val.r == null && val.n == null) return M.close(); sid = 's' + Date.now().toString(36); S[sid] = { date: d, memo: '', auto: true, t: Date.now(), q: {} }; }
@@ -307,6 +310,7 @@
       box.innerHTML = `<div class="m-card m-soon"><b>랜드마크 단지가 없어요</b><p class="m-note">랜드마크 고르기와 등급 매기기는 PC [랜드마크] 탭에서 해 주세요.</p><button class="m-btn" data-pc="land">${I.pc} PC 화면에서 열기</button></div>`;
       return;
     }
+    Nm.want(ids, redrawNm);
     const list = ids.map(id => ({ id, ...Kit.parseId(id), ...map[id] })).filter(l => !ui.lgr || l.grade === ui.lgr)
       .sort((a, b) => rank(a.grade) - rank(b.grade) || (a.sgg || '').localeCompare(b.sgg || '', 'ko') || a.name.localeCompare(b.name, 'ko'));
     const gb = (k) => G.find(g => g.k === k) || { k, name: k || '등급 없음', color: '#888' };
@@ -319,7 +323,7 @@
         const g = gb(l.grade), q = (l.quotes || {})[ym] || {}, last = Kit.quote(l), head = l.grade !== lastG ? (lastG = l.grade, `<div class="ld-gh" style="--gc:${esc(g.color)}">${esc(g.name)}</div>`) : '';
         const prev = last && last.ym !== ym ? last : last && last.p ? { ...last.p, ym: last.p.ym } : null;
         return `${head}<div class="m-card rc-card ld${q.s != null ? ' done' : ''}" data-i="${i}" style="--gc:${esc(g.color)}">
-          <div class="rc-hd"><button class="rc-nm" data-cx><i class="ld-dot"></i>${esc(l.name)} <small>${l.g}㎡ · ${CONFIG.toPyeong(l.g)}평</small></button></div>
+          <div class="rc-hd"><button class="rc-nm" data-cx><i class="ld-dot"></i>${esc(Nm.text(l.id, l.name))} <small>${l.g}㎡ · ${CONFIG.toPyeong(l.g)}평</small></button></div>
           <div class="m-sub">${esc([l.sgg, l.dong].filter(Boolean).join(' '))}${prev ? ` · ${ymLL(prev.ym)} 매매 ${eok(prev.s)} / 전세 ${eok(prev.r)}` : ''}</div>
           <div class="rc-grid two">${inp('s', eokIn(q.s), '매매')}${inp('r', eokIn(q.r), '전세')}</div></div>`;
       }).join('') || '<p class="m-empty">이 등급의 랜드마크가 없어요.</p>'}</div>`;
@@ -336,7 +340,9 @@
       const t = e.target, f = t.dataset.f, card = t.closest('.rc-card'); if (!f || !card) return;
       const l = list[+card.dataset.i], v = toMan(t.value);
       if (Number.isNaN(v)) { toast('숫자만 억 단위로 적어 주세요. (예: 15.5)'); t.value = eokIn(((l.quotes || {})[ym] || {})[f]); return; }
-      warnUnit(v); landSet(l.id, ym, { [f]: v });
+      const o0 = ((l.quotes || {})[ym] || {})[f];
+      if (v !== o0 && !Ask.ok(v, { id: l.id, f, name: Nm.text(l.id, l.name), prev: Ask.prev(l, ym, f) })) { t.value = eokIn(o0); return; }
+      landSet(l.id, ym, { [f]: v });
       const now = ((Store.get(LK, {})[l.id] || {}).quotes || {})[ym] || {};
       card.classList.toggle('done', now.s != null);
     };

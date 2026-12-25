@@ -50,7 +50,7 @@ const Yard = (() => {
   const saveRk = () => put(RKEY, rank);
   const saveOpts = () => put(OKEY, opts);
   const saveUi = () => Store.set(UKEY, ui);
-  const locked = () => { if (typeof Vault !== 'undefined' && Vault.isLocked()) { U.toast('잠금 상태입니다. 오른쪽 위 [잠금]을 풀면 고칠 수 있습니다.'); return true; } return false; };
+  const locked = () => { if (typeof Vault !== 'undefined' && Vault.isLocked()) { U.toast('잠금 상태입니다. 오른쪽 위 ⚙ 의 [잠금]을 풀면 고칠 수 있습니다.'); return true; } return false; };
 
   /* ═════════ 작은 도구 ═════════ */
   function thisYm() { const t = new Date(); return t.getFullYear() * 100 + t.getMonth() + 1; }
@@ -104,21 +104,22 @@ const Yard = (() => {
       <div class="bar"><strong>🥇 1등뽑기</strong><span class="hint" style="margin:0" id="ydStatus"></span><span class="grow"></span>
         <span class="yd-remind" id="ydRemind" hidden></span>
         <span class="yd-saved" id="ydSaved" title="호가·픽·1등·메모는 입력하는 순간 이 브라우저에 자동 저장됩니다">✓ 자동 저장 중</span>
+        <button id="ydOp" title="한판정리에 모아 둔 호가를 조사 기록의 빈칸에만 넣습니다 (미리보기 후)">🔄 한판정리 호가 가져오기</button>
         <button id="ydSave" title="지금 상태를 이 브라우저에 저장 (입력할 때마다 자동으로도 저장됩니다)">💾 저장</button>
-        <button id="ydExport" title="1등뽑기 단지·호가 기록·픽·1등 기록·설정을 파일 하나로 내려받기">📤 1등뽑기 파일 저장</button>
-        <button id="ydImport" title="다른 기기에서 저장한 1등뽑기 파일 불러오기">📥 1등뽑기 파일 불러오기</button><input type="file" id="ydImportFile" accept=".json,application/json" hidden>
-        <button id="ydOpts">⚙ 평형·가격대 설정</button></div>
+        <button id="ydExport" title="1등뽑기 단지·호가 기록·픽·1등 기록·설정을 파일 하나로 내려받기">📤 파일 저장</button>
+        <button id="ydImport" title="다른 기기에서 저장한 1등뽑기 파일 불러오기">📥 파일 열기</button><input type="file" id="ydImportFile" accept=".json,application/json" hidden>
+        <button id="ydOpts" title="평형 묶음과 가격대 폭 바꾸기">⚙ 평형·가격대</button></div>
       <div class="filters">
-        <label class="findlab">🔎 전국 단지 검색 <input type="search" id="ydFind" placeholder="단지 이름 (예: 평촌 꿈마을)" autocomplete="off" style="min-width:260px"></label>
+        <label class="findlab">🔎 전국 단지 검색 <input type="search" id="ydFind" placeholder="단지 이름 (예: 평촌 꿈마을)" autocomplete="off" style="min-width:190px"></label>
         <button id="ydManual" title="검색에 없는 단지(신축·분양권·소규모)를 직접 적어서 추가">✏ 직접 추가</button>
         <span class="yd-sep"></span>
         <label>시/도 <select id="ydRSido"></select></label>
         <label>시/군/구 <select id="ydRSgg"></select></label>
         <label>읍/면/동 <select id="ydRDong"><option value="">전체</option></select></label>
-        <label>세대수 <span class="row"><input id="ydRHh" class="num" inputmode="numeric" value="300" style="width:70px"> 세대 이상</span></label>
-        <label class="row" style="flex-direction:row;align-items:center;padding-bottom:7px"><input type="checkbox" id="ydRUnk"> 세대수 모르는 단지도</label>
+        <label>세대수 <span class="row"><input id="ydRHh" class="num" inputmode="numeric" value="300" style="width:60px"> 이상</span></label>
+        <label class="row" style="flex-direction:row;align-items:center;padding-bottom:7px" title="세대수를 모르는 단지도 함께 추가"><input type="checkbox" id="ydRUnk"> 모르는 곳도</label>
         <div><span class="hint" style="margin:0">추가할 평형</span><div class="row yd-rgrp" id="ydRGrp"></div></div>
-        <button id="ydRAdd">📍 지역 단지 한꺼번에 추가</button>
+        <button id="ydRAdd" title="고른 지역의 단지를 한꺼번에 추가">📍 지역 통째로 추가</button>
       </div>
       <div class="yd-found" id="ydFound" hidden></div>
     </section>
@@ -147,6 +148,7 @@ const Yard = (() => {
     if (empty) $('ydEmpty').innerHTML = '아직 1등뽑기 단지가 없습니다.<br>위에서 단지를 검색해 고르거나, 지역을 골라 <b>[📍 지역 단지 한꺼번에 추가]</b>를 누르세요.';
     ['pick', 'survey', 'record', 'rank'].forEach(s => { $('yd' + s[0].toUpperCase() + s.slice(1)).hidden = empty || ui.sub !== s; });
     hideMenu();
+    if (!empty) Nm.want(Object.keys(cx), () => { if (!root.contains(document.activeElement) || !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) show(); });      // 네이버 이름 (처음 한 번)
     if (!empty) { if (ui.sub === 'pick') renderPick(); else if (ui.sub === 'survey') renderSurvey(); else if (ui.sub === 'rank') renderRank(); else renderRecord(); }
     status();
     remind();
@@ -371,6 +373,22 @@ const Yard = (() => {
   }
 
   /* ═════════ 호가 입력 → 오늘 조사 회차에 자동 기록 ═════════ */
+  /** 🔄 한판정리 호가 가져오기: 한판정리에서 모은 날짜의 조사 회차에 넣음. 같은 달에 이미 적은 값이 있으면 그 칸은 그대로 */
+  function opFill() {
+    if (locked()) return;
+    const K = { s: 's', r: 'r', sn: 'n' }, mOf = (d) => +String(d || '').slice(0, 7).replace('-', ''), done = new Map();
+    for (const x of Object.values(sv)) for (const id of Object.keys(x.q || {})) for (const f of ['s', 'r', 'n']) if (x.q[id][f] != null) done.set(`${mOf(x.date)}|${id}|${f}`, x.q[id][f]);
+    OpFill.open({ title: '1등뽑기', fields: ['s', 'r', 'sn'], targets: allRows().map(r => ({ id: r.id, nv: cx[r.cid]?.nv, name: r.name, sub: `${r.sgg} ${r.dong}` })), has: (t, ym, f) => done.get(`${ym}|${t.id}|${K[f]}`) ?? null,
+      apply: (L) => {
+        const sid = {};
+        L.forEach(r => {
+          const d = /^\d{4}-\d{2}-\d{2}/.test(r.at) && mOf(r.at) === r.ym ? r.at.slice(0, 10) : `${String(r.ym).slice(0, 4)}-${String(r.ym).slice(4, 6)}-01`;
+          if (!sid[d]) { sid[d] = surveysDesc().find(x => x.date === d)?.id; if (!sid[d]) { sid[d] = 's' + Date.now().toString(36) + Object.keys(sid).length; sv[sid[d]] = { date: d, memo: '한판정리에서 가져옴', t: Date.now(), q: {} }; } }
+          const S = sv[sid[d]], q = (S.q = S.q || {})[r.t.id] = { ...(S.q[r.t.id] || {}) }; for (const f of Object.keys(r.ch)) if (q[K[f]] == null) q[K[f]] = r.ch[f];
+        });
+        saveSv(); show();
+      } });
+  }
   function todaySid(create) {
     const d = today(), s = surveysDesc().find(x => x.date === d);
     if (s || !create) return s?.id || '';
@@ -444,7 +462,7 @@ const Yard = (() => {
         `<td class="c"><button class="yd-tick ${isPk ? 'on' : ''}" data-pk title="${isPk ? '픽 끄기' : '후보로 픽'}">${isPk ? '✔' : '○'}</button></td>` +
         `<td class="c">${r.lo == null ? '' : `<button class="yd-medal ${r.isFirst ? 'on' : ''}" data-first title="${r.isFirst ? '1등 지정 풀기' : '이 가격대 1등으로 지정'}">${r.isFirst ? '🥇' : '○'}</button>`}</td>` +
         `<td class="l yd-sgg">${esc(r.sgg || '')}</td><td class="l yd-dong">${esc(r.dong || '-')}</td>` +
-        `<td class="l yd-nm"><button class="yd-x" data-rm title="목록에서 지우기">✕</button>${isPk ? '<b class="yd-ck">✔</b>' : ''}<a href="#" data-hist>${esc(r.name)}</a>${r.manual ? ' <span class="tag yd-manual" title="검색에 없어 직접 추가한 단지">직접</span>' : ''}${moved}</td>` +
+        `<td class="l yd-nm"><button class="yd-x" data-rm title="목록에서 지우기">✕</button>${isPk ? '<b class="yd-ck">✔</b>' : ''}<a href="#" data-hist${Nm.sub(r.id, r.name) ? ` title="실거래 이름 ${esc(Nm.sub(r.id, r.name))}"` : ''}>${esc(Nm.text(r.id, r.name))}</a>${r.manual ? ' <span class="tag yd-manual" title="검색에 없어 직접 추가한 단지">직접</span>' : ''}${moved}</td>` +
         `<td>${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small></td>` +
         `<td class="yd-in"><input class="num" inputmode="decimal" data-f="s" value="${eokIn(r.s)}" placeholder="억">${old}</td><td class="yd-in"><input class="num" inputmode="decimal" data-f="r" value="${eokIn(r.rr)}" placeholder="억"></td>` +
         `<td data-gap>${eok(r.gap)}</td>` +
@@ -716,7 +734,7 @@ const Yard = (() => {
     const vis = ui.onlyEmpty ? rowState.filter(x => x.q.s == null && x.q.r == null) : rowState;
     $('ydETable').innerHTML = `<thead><tr><th class="c"><input type="checkbox" id="ydEChkAll"></th><th class="l">단지</th><th>평형</th><th>매매(억)</th><th>전세(억)</th><th>매물</th><th>지난 조사 매매 / 전세</th><th>변동</th></tr></thead><tbody>` +
       (vis.length ? vis.map(({ r, q, pv }) => `<tr data-id="${esc(r.id)}" class="${picked(r.id) ? 'yd-pk' : 'yd-grey'}"><td class="c"><input type="checkbox" data-chk ${echecked.has(r.id) ? 'checked' : ''}></td>` +
-        `<td class="l">${picked(r.id) ? '<b class="yd-ck">✔</b>' : ''}<a href="#" data-hist>${esc(r.name)}</a> <small>${esc(r.sgg)} ${esc(r.dong)}</small></td><td>${r.g}㎡<small>${esc(r.grp)}</small></td>` +
+        `<td class="l">${picked(r.id) ? '<b class="yd-ck">✔</b>' : ''}<a href="#" data-hist>${esc(Nm.text(r.id, r.name))}</a> <small>${Nm.sub(r.id, r.name) ? `(${esc(Nm.sub(r.id, r.name))}) ` : ''}${esc(r.sgg)} ${esc(r.dong)}</small></td><td>${r.g}㎡<small>${esc(r.grp)}</small></td>` +
         `<td><input class="num" inputmode="decimal" data-f="s" value="${eokIn(q.s)}" placeholder="억"></td><td><input class="num" inputmode="decimal" data-f="r" value="${eokIn(q.r)}" placeholder="억"></td><td><input class="num" inputmode="numeric" data-f="n" value="${q.n ?? ''}" placeholder="개" style="width:50px"></td>` +
         `<td>${pv ? `${eok(pv.s)} / ${eok(pv.r)}<small>${esc(dShort(pv.date))}</small>` : '<small>없음</small>'}</td><td data-chg class="${U.cls(chgOf(q, pv))}">${chgText(q, pv)}</td></tr>`).join('')
         : `<tr><td colspan="8" class="empty" style="padding:20px">${ui.onlyEmpty ? '모든 평형을 적었습니다. 👍' : '보여 줄 평형이 없습니다.'}</td></tr>`) + '</tbody>';
@@ -759,7 +777,7 @@ const Yard = (() => {
     cmpRows.sort(so);
     const cell = (v, s) => (v?.s != null ? `${eok(v.s)}${v.sid !== s ? `<small>${esc(dShort(v.date))}</small>` : ''}` : '-');
     $('ydCTable').innerHTML = `<thead><tr><th class="l">단지</th><th>평형</th><th>${esc(B.date)}</th><th>${esc(A.date)}</th><th>변동</th><th>변동률</th><th class="l">가격대</th></tr></thead><tbody>` +
-      (cmpRows.length ? cmpRows.map(x => `<tr data-id="${esc(x.r.id)}"><td class="l"><a href="#" data-hist>${esc(x.r.name)}</a> <small>${esc(x.r.sgg)} ${esc(x.r.dong)}</small></td><td>${x.r.g}㎡</td><td>${cell(x.b, ui.cb)}</td><td>${cell(x.a, ui.ca)}</td>` +
+      (cmpRows.length ? cmpRows.map(x => `<tr data-id="${esc(x.r.id)}"><td class="l"><a href="#" data-hist>${esc(Nm.text(x.r.id, x.r.name))}</a> <small>${esc(x.r.sgg)} ${esc(x.r.dong)}</small></td><td>${x.r.g}㎡</td><td>${cell(x.b, ui.cb)}</td><td>${cell(x.a, ui.ca)}</td>` +
         `<td class="${U.cls(x.d)}">${x.d == null ? '-' : x.d === 0 ? '0' : (x.d > 0 ? '▲' : '▼') + eok(Math.abs(x.d))}</td><td class="${U.cls(x.pct)}">${U.pct(x.pct)}</td>` +
         `<td class="l">${x.la == null || x.lb == null ? '' : x.la === x.lb ? bandLabel(x.la, x.la + st) : `${bandLabel(x.lb, x.lb + st)}→${bandLabel(x.la, x.la + st)} ${x.la > x.lb ? '⤴' : '⤵'}`}</td></tr>`).join('')
         : '<tr><td colspan="7" class="empty" style="padding:20px">두 조사에 적은 값이 없습니다.</td></tr>') + '</tbody>';
@@ -802,7 +820,8 @@ const Yard = (() => {
       if (locked()) { e.target.value = f === 'n' ? (cur.q?.[id]?.n ?? '') : eokIn(cur.q?.[id]?.[f]); return; }
       let v;
       if (f === 'n') { const t = e.target.value.trim(); v = t === '' ? null : parseInt(t, 10); if (t !== '' && (isNaN(v) || v < 0)) { U.toast('매물 수는 숫자로 적어 주세요.'); e.target.value = ''; return; } }
-      else { v = toMan(e.target.value); if (Number.isNaN(v)) { U.toast('숫자만 억 단위로 적어 주세요. (예: 6.3)'); e.target.value = ''; return; } if (v != null && v > 0 && v < 1000) U.toast('억 단위로 적었는지 확인하세요. (예: 6억 3천 → 6.3)'); }
+      else { v = toMan(e.target.value); if (Number.isNaN(v)) { U.toast('숫자만 억 단위로 적어 주세요. (예: 6.3)'); e.target.value = ''; return; } const pv0 = valueAt(id, ui.esid, true), rl0 = Real.any(id) || {}, x0 = cur.q?.[id]?.[f];
+        if (v !== x0 && !Ask.ok(v, { id, f, name: `${Nm.text(id, cx[id.split('#')[0]]?.name)} ${id.split('#')[1]}㎡`, prev: pv0 && pv0[f] > 0 ? { v: pv0[f], text: `${pv0.date || '앞'} 조사` } : null, real: (f === 's' ? rl0.sale : rl0.rent)?.price })) { e.target.value = eokIn(x0); return; } }
       cur.q = cur.q || {};
       const q = cur.q[id] || {};
       if (v == null) delete q[f]; else q[f] = v;
@@ -896,7 +915,8 @@ const Yard = (() => {
               const p = picks[m]?.[ui.rgrp]?.[lo], prevM = ms[i - 1], pp = prevM ? picks[prevM]?.[ui.rgrp]?.[lo] : null;
               const changed = p && i > 0 && (!pp || pp.id !== p.id);
               return `<td class="c ${p ? 'yd-rc' : ''}" ${p ? `data-id="${esc(p.id)}"` : ''}>${p ? `<a href="#">${esc(nameOf(p))}</a><small>${p.id.split('#')[1]}㎡</small>${changed ? ' <span class="yd-chg" title="지난달과 1등이 바뀜">●</span>' : ''}` : '<span class="hint" style="margin:0">-</span>'}</td>`;
-            }).join('') + '</tr>').join('') + '</tbody></table></div><p class="hint">● = 지난달과 1등이 바뀐 칸 · 단지명을 누르면 가격 이력이 열립니다. 가격대는 1등을 지정할 때의 폭으로 기록됩니다.</p>');
+            }).join('') + '</tr>').join('') + '</tbody></table></div><p class="hint">● = 지난달과 1등이 바뀐 칸 · 단지명을 누르면 가격 이력이 열립니다. 가격대는 1등을 지정할 때의 폭으로 기록됩니다.</p>') + '<div id="ydRev"></div>';
+    review();
     $('ydRGrp').onclick = (e) => { const g = e.target.closest('button')?.dataset.g; if (g) { ui.rgrp = g; saveUi(); renderRecord(); } };
     if ($('ydRFrom')) { $('ydRFrom').onchange = (e) => { ui.rfrom = +e.target.value; saveUi(); renderRecord(); }; $('ydRTo').onchange = (e) => { ui.rto = +e.target.value; saveUi(); renderRecord(); }; }
     $('ydRXl').onclick = () => {
@@ -908,6 +928,39 @@ const Yard = (() => {
       U.download(`1등뽑기_1등기록_${U.stamp()}`, [{ name: '달별 1등', rows }]);
     };
     const t = $('ydRTable'); if (t) t.onclick = (e) => { const td = e.target.closest('td[data-id]'); if (td) { e.preventDefault(); openHist(td.dataset.id); } };
+  }
+
+  /* ═════════ 뽑은 뒤 복기 (2026.12.24) ═════════
+     1등으로 뽑은 달의 호가 → 지금 호가가 얼마나 달라졌는지, 같은 평형·가격대에 있던 다른 후보들의 가운데값과 견줌.
+     실거래 변화는 뽑은 달 앞뒤 석 달 평균 → 최근 석 달 평균 (1~3층·직거래 빼고). 호가를 한 번만 적은 단지는 실거래로만 봄 */
+  let revSeq = 0;
+  async function review() {
+    const el = $('ydRev'), my = ++revSeq, now = new Date(), nowYm = now.getFullYear() * 100 + now.getMonth() + 1; if (!el) return;
+    const asc = surveysAsc(), mid = (a) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y), n = b.length >> 1; return b.length % 2 ? b[n] : (b[n - 1] + b[n]) / 2; };
+    /** 그 달까지 적은 가장 가까운 매매 호가 (석 달 안) */
+    const at = (id, ym) => { const lim = Data.ymAdd(ym, -2); for (let i = asc.length - 1; i >= 0; i--) { const m = ymOf(asc[i].date), q = asc[i].q?.[id]; if (m > ym) continue; if (m < lim) break; if (q && q.s > 0) return q.s; } return null; };
+    const latest = (id, after) => { for (let i = asc.length - 1; i >= 0; i--) { if (ymOf(asc[i].date) <= after) break; const q = asc[i].q?.[id]; if (q && q.s > 0) return { v: q.s, d: asc[i].date }; } return null; };
+    const rows = [], all = allRows(), byG = new Map(); all.forEach(r => (byG.get(r.grp) || byG.set(r.grp, []).get(r.grp)).push(r));
+    const seen = new Set();
+    for (const m of Object.keys(picks).map(Number).sort((a, b) => a - b)) { if (m >= nowYm) continue; for (const [gk, g] of Object.entries(picks[m] || {})) for (const [lo, p] of Object.entries(g)) {
+      const k = `${gk}|${lo}|${p.id}`; if (seen.has(k)) continue; seen.add(k);                      // 같은 단지를 여러 달 뽑았으면 처음 뽑은 달만
+      const s0 = at(p.id, m), s1 = s0 ? latest(p.id, m) : null, oth = [];
+      for (const r of byG.get(gk) || []) { if (r.id === p.id) continue; const a = at(r.id, m); if (!a || a < +lo || a >= p.hi) continue; const b = latest(r.id, m); if (b) oth.push((b.v / a - 1) * 100); }
+      rows.push({ m, gk, lo: +lo, hi: p.hi, id: p.id, name: cx[p.id.split('#')[0]]?.name || p.name || '', s0, s1: s1 && s1.v, pct: s0 && s1 ? (s1.v / s0 - 1) * 100 : null, oth: oth.length >= 3 ? mid(oth) : null, on: oth.length, real: undefined });
+    } }
+    if (!rows.length) { el.innerHTML = ''; return; }
+    rows.sort((a, b) => b.m - a.m || a.gk.localeCompare(b.gk) || a.lo - b.lo);
+    const draw = () => {
+      const c = rows.filter(r => r.pct != null && r.oth != null), win = c.filter(r => r.pct > r.oth).length, avg = (f) => c.reduce((s, r) => s + f(r), 0) / c.length, P = (v, d = 1) => (v == null ? '-' : `<span class="${U.cls(+v.toFixed(d))}">${U.pct(v, d)}</span>`);
+      el.innerHTML = `<div class="bar" style="margin-top:18px"><strong>뽑은 뒤 복기</strong><span class="hint" style="margin:0 0 0 8px">— 뽑은 1등이 그 뒤 얼마나 움직였는지, 같은 가격대의 다른 후보와 견줘요</span></div>
+        <p class="hint">${c.length ? `견줄 수 있는 1등 <b>${c.length}곳</b> 가운데 <b>${win}곳</b>이 다른 후보의 가운데값보다 더 올랐어요. 1등 평균 ${P(avg(r => r.pct))} · 다른 후보 ${P(avg(r => r.oth))}` : '아직 견줄 만큼 호가가 쌓이지 않았어요. 뽑은 뒤 조사 기록을 한 번 더 적으면(다른 후보 3곳 이상) 비교가 나와요.'}</p>
+        <div class="tablewrap short"><table id="ydRevT"><thead><tr><th>뽑은 달</th><th class="l">1등 단지</th><th>평형</th><th>가격대</th><th>뽑을 때 호가</th><th>지금 호가</th><th>1등 변화</th><th>다른 후보<small>가운데값</small></th><th>견줘 보면</th><th>실거래 변화<small>석 달 평균</small></th></tr></thead><tbody>${rows.slice(0, 200).map(r => `<tr data-id="${esc(r.id)}"><td>${ymShort(r.m)}</td><td class="l"><a href="#">${esc(Nm.text(r.id, r.name))}</a></td><td>${r.id.split('#')[1]}㎡</td><td>${bandLabel(r.lo, r.hi)}</td><td>${r.s0 ? eok(r.s0) : '-'}</td><td>${r.s1 ? eok(r.s1) : '<small>새 호가 없음</small>'}</td><td><b>${P(r.pct)}</b></td><td>${P(r.oth)}${r.oth != null ? `<small>${r.on}곳</small>` : ''}</td><td>${r.pct == null || r.oth == null ? '-' : r.pct > r.oth + .3 ? '<b class="up">더 올랐어요</b>' : r.pct < r.oth - .3 ? '<b class="down">덜 올랐어요</b>' : '비슷해요'}</td><td>${r.real === undefined ? '…' : P(r.real)}</td></tr>`).join('')}</tbody></table></div>`;
+      const t = $('ydRevT'); if (t) t.onclick = (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) { e.preventDefault(); openHist(tr.dataset.id); } };
+    };
+    draw(); Nm.want(rows.slice(0, 200).map(r => r.id), () => { if (my === revSeq) draw(); });
+    const m3 = (tr, ym) => { const a = Data.ymAdd(ym, -1), b = Data.ymAdd(ym, 1); let s = 0, n = 0; tr.forEach(t => { const m = Math.floor(t.d / 100); if (m >= a && m <= b && !t.direct && !Basis.isLow(t)) { s += t.price; n++; } }); return n ? s / n : null; };
+    for (const r of rows.slice(0, 200)) { const p = Kit.parseId(r.id), y = now.getFullYear(); const t = await Data.complexTrades(p.code, p.key, +p.g, Math.floor(r.m / 100) - 1, y).catch(() => null); if (my !== revSeq) return; const a = t && m3(t.sale, r.m), b = t && m3(t.sale, Data.ymAdd(nowYm, -1)); r.real = a && b ? (b / a - 1) * 100 : null; }
+    if (my === revSeq && $('ydRev')) draw();
   }
 
   /* ═════════ ④ 5분위 (2026.12 · 한판 앱 5분위 시세표) ═════════
@@ -1045,7 +1098,7 @@ const Yard = (() => {
         <button class="yd5-x" data-x title="이 줄에서 빼기">✕</button><span class="yd5-grip" title="끌어서 순서 바꾸기">⋮⋮</span></li>`; };
     const chip = (c, lo) => { const r = rowOf.get(c.id); if (!r) return '';
       const v = metric(c.id), star = stg === 'f' && sMark.has(c.id);
-      return `<button class="yd5-chip" draggable="true" data-id="${esc(c.id)}" data-lo="${lo}" title="눌러서 다음 순위로 넣기 · 끌어서 원하는 자리에">${star ? '★ ' : ''}${esc(r.name)} <small>${g0(c.id)}</small> <b>${stg === 'f' ? `투${c.ir}` : eok(v)}</b></button>`; };
+      return `<button class="yd5-chip" draggable="true" data-id="${esc(c.id)}" data-lo="${lo}" title="눌러서 다음 순위로 넣기 · 끌어서 원하는 자리에">${star ? '★ ' : ''}${esc(Nm.text(r.id, r.name))} <small>${g0(c.id)}</small> <b>${stg === 'f' ? `투${c.ir}` : eok(v)}</b></button>`; };
     let body = '';
     let nShown = 0;
     los.forEach(lo => {
@@ -1412,6 +1465,7 @@ const Yard = (() => {
     Finder.attach($('ydFind'), (x) => { foundBox(x); });
     markDrop();
     $('ydSave').onclick = saveAll;
+    $('ydOp').onclick = opFill;
     $('ydExport').onclick = exportFile;
     $('ydImport').onclick = () => { if (!locked()) $('ydImportFile').click(); };
     $('ydImportFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); };

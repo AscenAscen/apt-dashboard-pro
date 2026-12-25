@@ -102,6 +102,8 @@ const Tracking = (() => {
     if (curFolder === cur) { curFolder = ''; Store.set('apt.curFolder', ''); }
     save(); fillSelects(); render();
   }
+  /** 빈 폴더를 조용히 없앰 (예시 폴더 정리용) */
+  function dropFolder(f) { if (f === BASE || items.some(it => it.folders.includes(f))) return; folders = folders.filter(x => x !== f); if (curFolder === f) { curFolder = ''; Store.set('apt.curFolder', ''); } save(); fillSelects(); if (document.getElementById('trkTable')) render(); }
   function moveFolder(f, d) {
     const i = folders.indexOf(f), j = i + d; if (i < 0 || j < 0 || j >= folders.length) return;
     [folders[i], folders[j]] = [folders[j], folders[i]]; save(); fillSelects();
@@ -243,7 +245,14 @@ const Tracking = (() => {
       if (!addMonth(ym)) return U.toast(`${ymLabel(ym)} 칸은 이미 있습니다.`);
       render(); U.toast(`${ymLabel(ym)} 시세 칸을 추가했습니다. 매매·전세 가격을 적어 주세요.`);
     };
-    ['trkRegion', 'trkBand', 'trkShow', 'trkSort', 'trkHH', 'trkPy', 'trkSt', 'trkRm', 'trkBa'].forEach(id => { if ($(id)) $(id).onchange = () => { checked.clear(); render(); }; });
+    $('btnTrkOp').onclick = () => {
+      OpFill.open({ title: '시세트래킹', fields: ['s', 'sn', 'r', 'rn'], targets: items.map(it => ({ id: it.id, nv: it.nv, name: it.name, sub: `${it.sgg} ${it.dong}`, it })), has: (t, ym, f) => OpFill.has(t.it, ym, f),
+        apply: (L) => { L.forEach(r => { if (!months.includes(r.ym)) months.push(r.ym); OpFill.putRec(r.t.it, r); }); months.sort((a, b) => b - a); save(); fillSelects(); render(); } });
+    };
+    const nCond = () => ['trkHH', 'trkPy', 'trkSt', 'trkRm', 'trkBa'].filter(k => $(k) && $(k).value).length;
+    Fold.wire('trkAdd', $('btnTrkFoldAdd'), $('trkAddRow'), () => '➕ 단지 추가', () => !items.length);          // 담은 단지가 없을 때만 처음부터 펴 둠
+    Fold.wire('trkInfo', $('btnTrkFoldInfo'), $('trkInfoRow'), () => '단지 조건' + (nCond() ? ` ${nCond()}` : ''), false);
+    ['trkRegion', 'trkBand', 'trkShow', 'trkSort', 'trkHH', 'trkPy', 'trkSt', 'trkRm', 'trkBa'].forEach(id => { if ($(id)) $(id).onchange = () => { checked.clear(); render(); Fold.sync('trkInfo'); }; });
     $('trkFolders').onchange = (e) => { if (e.target.matches('select.fmore') && e.target.value) pickFolder(e.target.value); };
     $('trkFolders').onclick = (e) => {
       const pin = e.target.closest('[data-pin]');
@@ -363,7 +372,7 @@ const Tracking = (() => {
     const out = {
       band: { label: '가격대', get: (it) => CC(it).band, num: (it) => CC(it).base },
       si: T('시', (it) => U.siGu(it.sido, it.sgg)[0]), gu: T('구', (it) => U.siGu(it.sido, it.sgg)[1]), dong: T('동', (it) => it.dong), zone: T('생활권', (it) => it.zone),
-      name: T('단지명', (it) => it.name), year: N('연식', (it) => it.buildYear || null, 'n'), age: N('연차', (it) => (it.buildYear ? CONFIG.toAge(it.buildYear) : null), 'n'),
+      name: T('단지명', (it) => Nm.text(it.id, it.name)), year: N('연식', (it) => it.buildYear || null, 'n'), age: N('연차', (it) => (it.buildYear ? CONFIG.toAge(it.buildYear) : null), 'n'),
       hh: N('세대수', (it) => parseInt(it.households, 10) || null, 'n'), area: { label: '평형', get: (it) => `${it.g}㎡ (${pyeong(it)})`, num: (it) => it.g },
       struct: T('구조', (it) => it.structure), rooms: N('방', (it) => parseInt(it.rooms, 10) || null, 'n'), baths: N('화', (it) => parseInt(it.baths, 10) || null, 'n'),
       peak: N('전고점', (it) => CC(it).peak), drop: N('전고 대비 하락률', (it) => CC(it).drop, 'pct'), trough: N('전저점', (it) => CC(it).trough), rise: N('전저 대비 상승률', (it) => CC(it).rise, 'pct'),
@@ -414,15 +423,15 @@ const Tracking = (() => {
         Data.eachTrade(data.sale, k => keys.has(k), (key, t) => {
           const b = bucket.get(`${code}|${key}#${t.g}`);
           if (!b || t.direct) return;                        // 직거래 제외
-          if (!b.sale || t.d >= b.sale.d) b.sale = t;
+          if (Basis.sale(b.sale, t)) b.sale = t;
           if (t.d >= CONFIG.PEAK_FROM) (b.ts || (b.ts = [])).push(t);     // 전고점·전저점은 다 모은 뒤 Data.peakTrough 로
         });
         Data.eachTrade(data.rent, k => keys.has(k), (key, t) => {
           const b = bucket.get(`${code}|${key}#${t.g}`);
-          if (b && (!b.rent || t.d >= b.rent.d)) b.rent = t;
+          if (b && Basis.rent(b.rent, t)) b.rent = t;
         });
         for (const it of mine) {
-          const b = bucket.get(it.id); Object.assign(b, Data.peakTrough(b.ts || [])); delete b.ts; real.set(it.id, b);
+          const b = bucket.get(it.id); Object.assign(b, Data.peakTrough(b.ts || [], Basis.noLow())); delete b.ts; real.set(it.id, b);
           if (b.sale && !it.lastSale) it.lastSale = b.sale.price;
           if (b.sale && !it.seenSale) it.seenSale = b.sale.d;      // 처음 본 거래는 "새 거래"로 치지 않음
           if (b.rent && !it.seenRent) it.seenRent = b.rent.d;
@@ -498,6 +507,7 @@ const Tracking = (() => {
       const f = t.dataset.q, m = +t.dataset.m;
       const q = it.quotes[m] = it.quotes[m] || {};
       const v = (f === 's' || f === 'r') ? toMan(t.value) : (t.value.trim() === '' || isNaN(parseInt(t.value, 10)) ? null : parseInt(t.value, 10));
+      if ((f === 's' || f === 'r') && v !== q[f] && !Ask.ok(v, { id: it.id, f, name: `${Nm.text(it.id, it.name)} ${it.g}㎡`, prev: Ask.prev(it, m, f), real: (f === 's' ? real.get(it.id)?.sale : real.get(it.id)?.rent)?.price })) { t.value = eok(q[f]); if (!Object.keys(q).length) delete it.quotes[m]; return compute(it); }
       if (v == null) { delete q[f]; t.value = ''; } else { q[f] = v; (it.qt = it.qt || {})[m] = today(); }
       if (it.qa && it.qa[m]) { delete it.qa[m][f]; if (!Object.keys(it.qa[m]).length) delete it.qa[m]; t.classList.remove('nauto'); }   // 직접 고친 칸 = 직접 입력값 (네이버 자동값보다 우선)
       if (f === 's' && it.qs) delete it.qs[m];
@@ -534,13 +544,14 @@ const Tracking = (() => {
     const nAt = Store.get('apt.trkNaverAt', '');
     $('trkProgress').innerHTML = m0 && scope.length ? `${ymLabel(m0)} 입력 <b>${done}</b> / ${scope.length}개` + (list.length !== scope.length ? ` · 표시 ${list.length}개` : '') + (nAt ? ` · <span title="네이버 자동 수집 값을 마지막으로 올린 때">네이버 시세 업데이트 ${U.esc(nAt)}</span>` : '') : '';
     notices(scope);
+    Nm.want(items.map(it => it.id), () => { if (!document.activeElement || !document.activeElement.closest('#trkTable, #trkCards')) render(); });      // 네이버 이름 (처음 한 번)
     if (card) return renderCards(list);
 
     const fx = (label, cls = '') => `<th rowspan="2" class="${cls}">${label}</th>`;
     const b = (k) => TF().btn(k);
     const head = `<thead><tr>${fx('<input type="checkbox" id="trkAll" title="보이는(걸러진) 단지 전체 선택">', 'c')}${fx('가격대' + b('band'))}${fx('시' + b('si'), 'l')}${fx('구' + b('gu'), 'l')}${fx('동' + b('dong'), 'l')}${fx('생활권' + b('zone'), 'l info')}${fx('단지명' + b('name'), 'l name')}` +
       `${fx('연식' + b('year'))}${fx('연차' + b('age'))}${fx('세대수' + b('hh'), 'info')}${fx('평형' + b('area'))}${fx('구조' + b('struct'), 'info')}${fx('방' + b('rooms'), 'info')}${fx('화' + b('baths'), 'info')}${fx('링크', 'info')}` +
-      `${fx('전고점' + b('peak'))}${fx('전고 대비 하락률' + b('drop'))}${fx('전저점' + b('trough'))}${fx('전저 대비 상승률' + b('rise'))}${fx('호가-실거래' + b('ask'))}` +
+      `${fx('전고점' + b('peak'))}${fx('전고 대비<br>하락률' + b('drop'))}${fx('전저점' + b('trough'))}${fx('전저 대비<br>상승률' + b('rise'))}${fx('호가-실거래' + b('ask'))}` +
       months.map((m, k) => `<th colspan="10" class="grp c">${ymLabel(m)}${k === 0 ? ' · 최신' : ''} <button class="mini" data-delmonth="${m}" title="이 달 기록 삭제">×</button></th>`).join('') +
       fx('메모' + b('memo'), 'l') + fx('지도', 'c') + '</tr><tr>' +
       months.map((m) => GROUP.map((n, i) => `<th class="${[0, 1, 3, 4].includes(i) ? 'in' : ''}${i === 0 ? ' gl' : ''}">${n}${i === 0 || i === 3 ? '(억)' : ''}${b(`m${m}_${MF[i]}`)}</th>`).join('')).join('') + '</tr></thead>';
@@ -553,12 +564,12 @@ const Tracking = (() => {
       const c = compute(it), cells = calcCells(c);
       const [si, gu] = U.siGu(it.sido, it.sgg);
       const cell = (k, extra = '') => `<td data-c="${k}" class="${cells[k][1]} ${extra}">${cells[k][0]}</td>`;
-      const mk = it.peakO == null ? U.ptMark(c.auto) : '';
+      const mk = it.peakO == null ? U.ptMark(c.auto, 'i') : '';
       const over = (f, v, auto) => `<td><input class="num${it[f] != null ? ' edited' : ''}" data-o="${f}" inputmode="decimal" value="${eok(v)}" placeholder="자동" title="${auto ? `실거래 월평균 ${U.price(auto.price)} (${U.ptdn(auto)}) · 눌러서 수정, 지우면 자동값` : '자동값 없음(기간 내 거래 없음) · 직접 입력'}">${mk && f === 'peakO' ? `<small>${mk}</small>` : ''}</td>`;
       const qin = (m, f, ph, isPrice, first) => { const v = (it.quotes[m] || {})[f]; return `<td class="${first ? 'gl' : ''}"><input class="num${naMark(it, m, f)}" data-m="${m}" data-q="${f}" inputmode="decimal" value="${isPrice ? eok(v) : (v ?? '')}" placeholder="${ph}"${naTitle(it, m, f)}>${skMark(it, m, f)}</td>`; };
       return `<tr data-i="${i}" class="${isNew(it) ? 'newtrade' : ''}"><td class="c"><input type="checkbox" data-chk="${i}" ${checked.has(it.id) ? 'checked' : ''}></td>` +
         `${cell('band')}<td class="l">${U.esc(si)}</td><td class="l">${U.esc(gu)}</td><td class="l">${U.esc(it.dong)}</td><td class="l info">${inp(it, 'zone', '', '생활권')}</td>` +
-        `<td class="l name" title="${U.esc(it.folders.join(', '))}"><a href="#" class="cxlink" data-cx="${U.esc(it.id)}" title="단지 한 장 요약">${U.esc(it.name)}</a>${isNew(it) ? ' <span class="tag">새 거래</span>' : ''}</td>` +
+        `<td class="l name" title="${U.esc(it.folders.join(', '))}"><a href="#" class="cxlink" data-cx="${U.esc(it.id)}" title="단지 한 장 요약">${U.esc(Nm.text(it.id, it.name))}</a>${Rules.badge(it.code)}${isNew(it) ? ' <span class="tag">새 거래</span>' : ''}${Nm.small(it.id, it.name)}</td>` +
         `<td>${it.buildYear || '-'}</td><td>${it.buildYear ? CONFIG.toAge(it.buildYear) : '-'}</td><td class="info">${fixed(it, 'households')}</td><td>${it.g}㎡<small>${U.esc(pyeong(it))}</small></td><td class="info">${fixed(it, 'structure')}</td><td class="info">${fixed(it, 'rooms')}</td><td class="info">${fixed(it, 'baths')}</td>` +
         `<td class="info">${inp(it, 'link', 'wide', '직접 입력')} <a class="btn mini" href="${U.esc(link(it))}" target="_blank" rel="noopener">열기</a></td>` +
         `${over('peakO', c.peak, c.peakAuto)}${cell('drop')}${over('troughO', c.trough, c.troughAuto)}${cell('rise')}${cell('ask')}` +
@@ -606,7 +617,7 @@ const Tracking = (() => {
       const c = compute(it), q = it.quotes[m0] || {}, p = it.quotes[p0] || {}, g = c.groups[0];
       const qin = (f, ph, isPrice) => `<input class="num${naMark(it, m0, f)}" data-m="${m0}" data-q="${f}" inputmode="decimal" value="${isPrice ? eok(q[f]) : (q[f] ?? '')}" placeholder="${ph}"${naTitle(it, m0, f)}>${skMark(it, m0, f)}`;
       return `<div class="tcard${isNew(it) ? ' newtrade' : ''}" data-i="${i}">
-        <div class="thead"><label><input type="checkbox" data-chk="${i}" ${checked.has(it.id) ? 'checked' : ''}> <b>${U.esc(it.name)}</b> ${it.g}㎡ <small>${U.esc(pyeong(it))}</small></label> <a href="#" class="cxlink mini" data-cx="${U.esc(it.id)}" title="단지 한 장 요약">요약</a>
+        <div class="thead"><label><input type="checkbox" data-chk="${i}" ${checked.has(it.id) ? 'checked' : ''}> <b>${U.esc(Nm.text(it.id, it.name))}</b>${Rules.badge(it.code)} ${it.g}㎡ <small>${U.esc(pyeong(it))}</small></label> <a href="#" class="cxlink mini" data-cx="${U.esc(it.id)}" title="단지 한 장 요약">요약</a>
 </div>
         <div class="tsub">${U.esc(it.sgg)} ${U.esc(it.dong)}${it.buildYear ? ` · ${it.buildYear}년` : ''}${p0 ? ` · 지난 기록 매매 ${p.s != null ? eok(p.s) + '억' : '-'} / 전세 ${p.r != null ? eok(p.r) + '억' : '-'}` : ''}</div>
         <div class="tgrid"><label>매매(억) ${qin('s', '예: 14.3', true)}</label><label>매물 수 ${qin('sn', '개')}</label><label>전세(억) ${qin('r', '예: 7.5', true)}</label><label>매물 수 ${qin('rn', '개')}</label></div>
@@ -714,7 +725,7 @@ const Tracking = (() => {
         const tr = await Data.complexTrades(it.code, it.key, it.g, nowY - 20, nowY);
         const [si, gu] = U.siGu(it.sido, it.sgg);
         for (const [kind, arr] of [['매매', tr.sale], ['전세', tr.rent]]) {
-          for (let i = arr.length - 1; i >= 0; i--) { const t = arr[i]; rows.push([kind, si, gu, it.dong, it.name, t.area, pyeong(it), U.date(t.d), t.price, t.floor, t.direct ? '직거래' : '']); }
+          for (let i = arr.length - 1; i >= 0; i--) { const t = arr[i]; rows.push([kind, si, gu, it.dong, it.name, t.area, pyeong(it), U.date(t.d), t.price, t.floor, t.direct ? '직거래' : Basis.rkText(t)]); }
         }
       }
       if (rows.length === 1) return U.toast('수집된 실거래 내역이 없습니다.');
@@ -826,5 +837,5 @@ const Tracking = (() => {
     items.forEach(it => { const rl = real.get(it.id); if (rl?.sale) it.seenSale = rl.sale.d; if (rl?.rent) it.seenRent = rl.rent.d; });
     save(); if ($('trkShow') && $('trkShow').value === 'new') $('trkShow').value = ''; render();
   }
-  return { fillNv, excel, NAVER_COLS, freshInfo, ensureReal, recheck, markSeen, ext, init, add, fillHH, setField, setQuote, render, removeFrom, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
+  return { fillNv, excel, NAVER_COLS, freshInfo, ensureReal, recheck, markSeen, ext, init, add, fillHH, setField, setQuote, render, removeFrom, dropFolder, focus, renameFolder, deleteFolder, moveFolder, pinFolder, pickFolder, folderList: () => folders, folderCount: (f) => items.filter(it => it.folders.includes(f)).length, curFolder: () => curFolder, checkedIds: () => [...checked], all, open, pyeong, quotesOf, rec, has, save, getMonths, addMonth, ymLabel, allRecords, exportAll, importAll, sameDay: today, FIXED, GROUP, STATUSES };
 })();

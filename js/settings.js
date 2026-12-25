@@ -44,6 +44,7 @@ const Settings = (() => {
   }
   function ensureMore() {
     if (moreEl) { nav().appendChild(moreEl); return; }
+    wireTopSet();
     moreEl = document.createElement('a');                 // button 이 아닌 이유: 다른 코드가 '#tabs button' 을 탭 단추로만 세기 때문
     moreEl.id = 'tabMore'; moreEl.className = 'tabmore'; moreEl.setAttribute('role', 'button'); moreEl.tabIndex = 0;
     moreEl.onclick = (e) => { e.preventDefault(); togglePop(); };
@@ -62,6 +63,14 @@ const Settings = (() => {
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
     window.addEventListener('resize', closePop);
   }
+  /** ⚙ (잠금·배경색·데이터 기준) 펴고 접기 */
+  function wireTopSet() {
+    const b = $('btnTopSet'), top = b && b.closest('.top'); if (!b) return;
+    const set = (on) => { top.classList.toggle('open', on); b.classList.toggle('on', on); b.setAttribute('aria-expanded', on); };
+    b.onclick = () => set(!top.classList.contains('open'));
+    document.addEventListener('click', (e) => { if (top.classList.contains('open') && !top.contains(e.target)) set(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') set(false); });
+  }
   /** 지금 보는 탭이 [더보기] 안에 있으면 단추에 그 이름을 보여 주고 강조 */
   function sync(name) {
     if (name) cur = name;
@@ -69,7 +78,7 @@ const Settings = (() => {
     const inMore = hidden.has(cur);
     moreEl.hidden = false;                                                   // 그룹별 전체 메뉴라 늘 보임
     moreEl.classList.toggle('on', inMore);
-    moreEl.innerHTML = `${inMore ? U.esc(names().get(cur) || cur) : '더보기'} <small>▾</small>`;
+    moreEl.innerHTML = `<span>${inMore ? U.esc(names().get(cur) || cur) : '더보기'}</span> <small>▾</small>`;      // 폭은 늘 같음 (css) → 탭을 바꿔도 메뉴 자리가 안 움직임
   }
 
   /* ── 탭 보이기·순서 ── */

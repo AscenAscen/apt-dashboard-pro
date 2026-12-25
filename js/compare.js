@@ -146,6 +146,7 @@ const Compare = (() => {
           sale, rent, saleP: sale.filter(inP), rentP: rent.filter(inP),
           main: (kind === 'sale' ? sale : rent).filter(inP), st: Data.stats(sale.filter(t => !t.direct), rent, false) });
       }
+      await Promise.all([Nm.ready(res.map(r => r.id)), Rules.load()]);
       res.forEach(r => { r.mon = monthly(r.main); r.monAll = monthly(kind === 'sale' ? r.sale : r.rent); });
       last = res;
       $('cmpEmpty').hidden = true; $('cmpBody').hidden = false;
@@ -153,7 +154,8 @@ const Compare = (() => {
         const k = el.dataset.opt;
         el.hidden = k === 'loc' ? !(opt.traffic || opt.school || opt.env || opt.hoje) : !opt[k];
       });
-      draw(res, kind);
+      draw(res, kind); drawGap(res);
+      CmpShare.put('compare', res);
       if (opt.quote) quoteTable(res);
       if (opt.ret) returnTable(res, kind, a);
       if (opt.basic) basicTable(res, kind, a, b);
@@ -182,7 +184,7 @@ const Compare = (() => {
     const sets = [], marks = [];
     let maxN = 1;
     res.forEach(r => {
-      const c = col(COLORS[r.i]), label = `${NAMES[r.i]} ${r.name} ${r.g}㎡`;
+      const c = col(COLORS[r.i]), label = `${NAMES[r.i]} ${Nm.n(r)} ${r.g}㎡`;
       if (mode !== 'point') sets.push({ label: label + ' (월평균)', data: r.mon, borderColor: c, backgroundColor: c, showLine: true, borderWidth: 2.5, pointRadius: 2, tension: 0.15, yAxisID: 'y', order: 1, endLabel: NAMES[r.i] });
       if (mode !== 'month') sets.push({ label: label + ' (실거래)', data: r.main.map(t => ({ x: toX(t.d), y: t.price / 10000, t })), backgroundColor: c + (mode === 'both' ? '66' : ''), borderColor: 'transparent', pointRadius: 2.5, pointStyle: r.i ? 'rect' : 'circle', yAxisID: 'y', order: 2 });
       if (opt.vol && r.mon.length) {
@@ -234,12 +236,40 @@ const Compare = (() => {
     $('cmpCards').innerHTML = res.map(r => {
       const lastP = r.mon[r.mon.length - 1], first = r.mon[0];
       const chg = lastP && first && r.mon.length > 1 ? (lastP.y / first.y - 1) * 100 : null;
-      return `<div class="card"><div class="k">${NAMES[r.i]} · ${U.esc(r.name)} ${r.g}㎡ · ${kname}</div><div class="v ${CLS[r.i]}">${lastP ? U.price(Math.round(lastP.y * 10000)) : '-'}</div><div class="s">기간 중 <span class="${U.cls(chg)}">${U.pct(chg)}</span> · ${r.main.length}건</div></div>`;
+      return `<div class="card"><div class="k">${NAMES[r.i]} · ${U.esc(Nm.n(r))}${Rules.badge(r.code)} ${r.g}㎡ · ${kname}</div><div class="v ${CLS[r.i]}">${lastP ? U.price(Math.round(lastP.y * 10000)) : '-'}</div><div class="s">기간 중 <span class="${U.cls(chg)}">${U.pct(chg)}</span> · ${r.main.length}건</div></div>`;
     }).join('') + (res.length === 2 && res[0].mon.length && res[1].mon.length
       ? (() => { const x = res[0].mon[res[0].mon.length - 1].y, y = res[1].mon[res[1].mon.length - 1].y; return `<div class="card"><div class="k">최근 월평균 차이 (A - B)</div><div class="v">${U.diff(Math.round((x - y) * 10000))}</div><div class="s">A 가 B 의 ${(x / y * 100).toFixed(0)}%</div></div>`; })() : '');
   }
 
-  const th = (res) => '<thead><tr><th class="l">항목</th>' + res.map(r => `<th class="${CLS[r.i]}">${NAMES[r.i]} · ${U.esc(r.name)} ${r.g}㎡</th>`).join('') + '</tr></thead>';
+  /* ── 가격 차이 그래프 (2026.12.24): 기준 단지와 나머지의 차이(억)나 비율(%)을 달마다. 점선 = 이 기간의 가운데값("평소") ── */
+  let gChart = null; const gSt = { base: 0, mode: 'diff' };
+  const mi = (ym) => Math.floor(ym / 100) * 12 + ym % 100 - 1, midOf = (a) => { const b = [...a].sort((x, y) => x - y), n = b.length >> 1; return b.length % 2 ? b[n] : (b[n - 1] + b[n]) / 2; };
+  /** 앞뒤 석 달을 합친 월평균 (거래가 뜸한 달에도 선이 이어지게) */
+  function smooth(mon) { const m = new Map(mon.map(p => [mi(p.ym), p])), out = new Map(); if (!mon.length) return out; for (let k = mi(mon[0].ym); k <= mi(mon[mon.length - 1].ym); k++) { let s = 0, n = 0; for (let j = k - 1; j <= k + 1; j++) { const p = m.get(j); if (p) { s += p.y * p.n; n += p.n; } } if (n) out.set(k, s / n); } return out; }
+  function drawGap(res) {
+    let box = $('cmpGapBox'); const host = $('cmpChart').closest('.chartbox') || $('cmpChart').parentElement;
+    if (!box) { box = document.createElement('div'); box.id = 'cmpGapBox'; host.after(box); box.addEventListener('click', (e) => { const m = e.target.closest('[data-gm]'), b = e.target.closest('[data-gb]'); if (m) gSt.mode = m.dataset.gm; else if (b) gSt.base = +b.dataset.gb; else return; if (last) drawGap(last); }); }
+    if (gChart) { gChart.destroy(); gChart = null; }
+    const ok = res.filter(r => r.mon.length >= 2); box.hidden = ok.length < 2; if (box.hidden) return;
+    if (!ok.some(r => r.i === gSt.base)) gSt.base = ok[0].i;
+    const base = ok.find(r => r.i === gSt.base), B = smooth(base.mon), pctMode = gSt.mode === 'pct', css = getComputedStyle(document.documentElement), col = (n) => css.getPropertyValue(n).trim(), nm = (r) => Nm.text(r.id, r.name), sets = [], says = [];
+    for (const r of ok) { if (r === base) continue; const S = smooth(r.mon), pts = [];
+      for (const [k, v] of S) if (B.has(k)) pts.push({ x: new Date(Math.floor(k / 12), k % 12, 15).getTime(), y: pctMode ? v / B.get(k) * 100 : v - B.get(k), k });
+      pts.sort((a, b) => a.k - b.k); if (pts.length < 3) { says.push(`${NAMES[r.i]} ${U.esc(nm(r))}: 같은 때 거래가 적어 견주기 어려워요.`); continue; }
+      const m = midOf(pts.map(p => p.y)), now = pts[pts.length - 1].y, c = col(COLORS[r.i]);
+      sets.push({ label: `${NAMES[r.i]} ${nm(r)}`, data: pts, borderColor: c, backgroundColor: c, showLine: true, borderWidth: 2.5, pointRadius: 0, pointHitRadius: 8, tension: .2, endLabel: NAMES[r.i] },
+        { label: `${NAMES[r.i]} 평소`, data: [{ x: pts[0].x, y: m }, { x: pts[pts.length - 1].x, y: m }], borderColor: c + '88', backgroundColor: 'transparent', showLine: true, borderWidth: 1.5, borderDash: [6, 5], pointRadius: 0, ckNoEnd: true, usual: 1 });
+      const eokT = (v) => `${Math.abs(v).toFixed(2).replace(/\.?0+$/, '')}억 ${v >= 0 ? '비쌌' : '쌌'}`, eokN = (v) => `${Math.abs(v).toFixed(2).replace(/\.?0+$/, '')}억 ${v >= 0 ? '비싸요' : '싸요'}`;
+      says.push(`<b>${NAMES[r.i]} ${U.esc(nm(r))}</b>: ${pctMode ? `평소 ${NAMES[base.i]}의 ${m.toFixed(0)}% → 지금 <b>${now.toFixed(0)}%</b>` : `${NAMES[base.i]}보다 평소 ${eokT(m)}는데 지금은 <b>${eokN(now)}</b>`} <span class="${U.cls(+(now - m).toFixed(pctMode ? 0 : 2))}">(평소보다 ${pctMode ? `${now - m > 0 ? '+' : ''}${(now - m).toFixed(0)}%p` : `${now - m > 0 ? '+' : '−'}${Math.abs(now - m).toFixed(2).replace(/\.?0+$/, '')}억`})</span>`); }
+    box.innerHTML = `<div class="bar" style="margin-top:14px"><strong>가격 차이</strong><span class="hint" style="margin:0 0 0 8px">기준</span>${ok.map(r => `<button type="button" class="mini${r === base ? ' on' : ''}" data-gb="${r.i}">${NAMES[r.i]} ${U.esc(nm(r))}</button>`).join('')}<span class="grow"></span><span class="seg"><button type="button" data-gm="diff" class="${pctMode ? '' : 'on'}">차이 (억)</button><button type="button" data-gm="pct" class="${pctMode ? 'on' : ''}">비율 (%)</button></span></div>
+      <p class="hint">${says.join('<br>')}</p><div class="chartbox" style="height:220px"><canvas id="cmpGap"></canvas></div><p class="hint">점선은 고른 기간의 가운데값(평소)이에요. 앞뒤 석 달 실거래 평균으로 그렸고, 층·향은 맞추지 않았어요.</p>`;
+    if (!sets.length) return;
+    gChart = new Chart($('cmpGap'), { type: 'scatter', data: { datasets: sets }, options: { maintainAspectRatio: false, animation: false,
+      scales: { x: { type: 'linear', ticks: { color: col('--sub'), maxTicksLimit: 12, callback: (v) => { const d = new Date(v); return `${String(d.getFullYear()).slice(2)}.${String(d.getMonth() + 1).padStart(2, '0')}`; } }, grid: { color: col('--line') } }, y: { ticks: { color: col('--sub'), callback: (v) => +v.toFixed(2) + (pctMode ? '%' : '억') }, grid: { color: (c) => (c.tick && c.tick.value === (pctMode ? 100 : 0) ? col('--sub') : col('--line')) } } },
+      plugins: { legend: { display: false }, ckEnd: { unit: pctMode ? '%' : '억', dec: pctMode ? 0 : 2 }, tooltip: { filter: (t) => !t.dataset.usual, callbacks: { label: (c) => `${c.dataset.label} ${pctMode ? c.raw.y.toFixed(0) + '%' : U.diff(Math.round(c.raw.y * 10000))} · ${Math.floor(c.raw.k / 12)}.${String(c.raw.k % 12 + 1).padStart(2, '0')}` } } } } });
+  }
+
+  const th = (res) => '<thead><tr><th class="l">항목</th>' + res.map(r => `<th class="${CLS[r.i]}">${NAMES[r.i]} · ${U.esc(Nm.n(r))} ${r.g}㎡</th>`).join('') + '</tr></thead>';
   const rowsHtml = (res, defs) => '<tbody>' + defs.map(([name, fn]) => `<tr><td class="l">${name}</td>${res.map(r => `<td>${fn(r)}</td>`).join('')}</tr>`).join('') + '</tbody>';
 
   /* ── 호가 흐름과 투자금 (시세트래킹·전수조사에 적은 값) ── */
@@ -326,7 +356,7 @@ const Compare = (() => {
     const list = [...yms].sort((a, b) => b - a);
     const cell = (arr, ym, cls) => arr.filter(t => Math.floor(t.d / 100) === ym).sort((x, y) => y.d - x.d)
       .map(t => `<div>${t.d % 100}일 <b class="${cls}">${(t.price / 10000).toFixed(2)}억</b><small>${t.floor}층${t.direct ? ' · 직' : ''}</small></div>`).join('') || '<small>·</small>';
-    $('cmpMonthly').innerHTML = '<thead><tr><th>연월</th>' + res.map(r => `<th class="sale">${NAMES[r.i]} ${U.esc(r.name)} 매매</th>`).join('') + res.map(r => `<th class="rent">${NAMES[r.i]} ${U.esc(r.name)} 전세</th>`).join('') + '</tr></thead><tbody>' +
+    $('cmpMonthly').innerHTML = '<thead><tr><th>연월</th>' + res.map(r => `<th class="sale">${NAMES[r.i]} ${U.esc(Nm.n(r))} 매매</th>`).join('') + res.map(r => `<th class="rent">${NAMES[r.i]} ${U.esc(Nm.n(r))} 전세</th>`).join('') + '</tr></thead><tbody>' +
       (list.length ? list.map(ym => `<tr><td class="ym">${String(ym).slice(2, 4)}.${String(ym).slice(4)}</td>` + res.map(r => `<td>${cell(r.saleP, ym, 'sale')}</td>`).join('') + res.map(r => `<td>${cell(r.rentP, ym, 'rent')}</td>`).join('') + '</tr>').join('')
         : `<tr><td colspan="${res.length * 2 + 1}" style="color:var(--sub);padding:20px">기간 안에 거래가 없습니다.</td></tr>`) + '</tbody>';
   }
@@ -364,7 +394,7 @@ const Compare = (() => {
     shapes.forEach(x => x.remove()); shapes = [];
     hubs.forEach(h => shapes.push(KMap.dot(kmap, h, h.name, h.color || '#1c1c1e')));
     ok.forEach(r => {
-      shapes.push(KMap.dot(kmap, r.pos, `${NAMES[r.i]} ${r.name}`, '#ff3b30'));
+      shapes.push(KMap.dot(kmap, r.pos, `${NAMES[r.i]} ${Nm.n(r)}`, '#ff3b30'));
       r.km = {};
       hubs.forEach(h => { const l = KMap.line(kmap, r.pos, h, h.color || '#ff3b30', ok.length > 1 ? `${NAMES[r.i]} ${KMap.km(r.pos, h).toFixed(1)}km` : ''); r.km[h.name] = l.km; shapes.push(l); });
     });
@@ -373,7 +403,7 @@ const Compare = (() => {
     kmap.relayout();
     KMap.fit(kmap, [...hubs, ...ok.map(r => r.pos)]);
     // 표: 단지(가로) × 역(세로) 직선거리 + 카카오맵 길찾기(새 창)
-    $('cmpStTable').innerHTML = hubs.length ? '<thead><tr><th class="l">역 (직선거리)</th>' + ok.map(r => `<th>${NAMES[r.i]} · ${U.esc(r.name)}${r.pos.exact ? '' : '<small>동 중심 기준</small>'}</th>`).join('') + '</tr></thead><tbody>' +
+    $('cmpStTable').innerHTML = hubs.length ? '<thead><tr><th class="l">역 (직선거리)</th>' + ok.map(r => `<th>${NAMES[r.i]} · ${U.esc(Nm.n(r))}${r.pos.exact ? '' : '<small>동 중심 기준</small>'}</th>`).join('') + '</tr></thead><tbody>' +
       hubs.map(h => { const min = Math.min(...ok.map(r => r.km[h.name])); return `<tr><td class="l"><span style="color:${h.color}">●</span> ${U.esc(h.name)}</td>` +
         ok.map(r => `<td>${ok.length > 1 && r.km[h.name] === min ? '<b>' : ''}${r.km[h.name].toFixed(1)}km${ok.length > 1 && r.km[h.name] === min ? '</b>' : ''} <a class="btn mini" target="_blank" rel="noopener" href="${route(r, h)}" title="카카오맵 길찾기 화면이 새 창으로 열립니다 (대중교통·자동차 소요시간 확인)">길찾기</a></td>`).join('') + '</tr>'; }).join('') + '</tbody>' : '';
     cards.innerHTML = (hubs.length ? '' : '<p class="hint">위에서 역을 체크하면 직선거리와 길찾기 버튼이 나옵니다.</p>') +
@@ -400,7 +430,10 @@ const Compare = (() => {
     if (st.stations) { Store.set(SKEY, st.stations); await fillStations(); }
     await run();
   }
+  /** 고른 단지들 (비교 세 화면 함께 쓰기 — js/common.js CmpShare) */
+  const items = () => slots.filter(s => s.q('.cApt').value).map(s => ({ code: s.q('.cSgg').value, key: s.q('.cApt').value, g: +s.q('.cArea').value || null }));
+  async function fill(list) { for (let i = 0; i < 60 && !slots.length; i++) await new Promise(r => setTimeout(r, 100)); if (!slots.length) return; await setState({ slots: list.slice(0, 4).map(c => ({ code: c.code, key: c.key, g: c.g })) }); }
   function noteOf() { return slots.map(s => s.q('.cApt').selectedOptions[0]?.text).filter(t => t && !/선택하세요|검색 결과|자료 없음/.test(t)).join(' · ').slice(0, 80); }
 
-  return { init, getState, setState, noteOf };
+  return { init, getState, setState, noteOf, items, fill, ready: () => slots.length > 0 };
 })();

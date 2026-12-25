@@ -106,7 +106,7 @@ const PriceMap = (() => {
       lastRows.map(r => `<tr><td><input type="checkbox" data-mh="${U.esc(r.id)}" ${!hid.has(r.id) ? 'checked' : ''} ${r.pos ? '' : 'disabled'} title="끄면 지도에서 빠집니다"></td>` +
         `<td><input type="checkbox" data-pl="${U.esc(r.id)}" ${!labelHidden(r.id) ? 'checked' : ''} ${r.pos ? '' : 'disabled'} title="끄면 이 단지의 라벨만 숨깁니다"></td>` +
         `<td><button class="mini" data-lm="${U.esc(r.id)}" title="랜드마크로 지정하거나 해제">${lm.has(r.id) ? '★' : '☆'}</button></td>` +
-        `<td class="l">${U.esc(r.name)}${r.pos ? '' : ' <small>(위치 없음)</small>'}</td><td>${r.g}㎡</td></tr>`).join('') + '</tbody>';
+        `<td class="l">${U.esc(Nm.n(r))}${r.pos ? '' : ' <small>(위치 없음)</small>'}</td><td>${r.g}㎡</td></tr>`).join('') + '</tbody>';
   }
 
   /** 라벨에 쓸 글자 */
@@ -115,7 +115,7 @@ const PriceMap = (() => {
   /** 라벨 내용: text(한 줄, 예전 모양) + name·lines·sub·compact(말풍선 카드·두 값 모드) */
   function labelOf(r, dup) {
     const mode = $('pmShow').value, nm = $('pmName').value, base = textOf(r, dup);
-    const name = nm === 'val' ? '' : r.name + (dup ? ` ${CONFIG.toPyeong(r.g)}평` : '');
+    const name = nm === 'val' ? '' : Nm.n(r) + (dup ? ` ${CONFIG.toPyeong(r.g)}평` : '');
     const S = { label: '매', val: eokS(r.s), col: C_S, real: r.s != null && !r.sQ }, R = { label: '전', val: eokS(r.r), col: C_R, real: r.r != null && !r.rQ };
     if (mode === 'none' || nm === 'name') return { ...base };
     if (mode === 'sr' || mode === 'srg') {
@@ -145,16 +145,16 @@ const PriceMap = (() => {
     else if (mode === 'r') { val = eok(r.r); real = r.r != null && !r.rQ; }
     else if (mode === 'gap') { val = r.gap == null ? '-' : eok(r.gap); real = r.gap != null && !(r.sQ && r.rQ); }
     else if (mode === 'ratio') { val = r.ratio == null ? '-' : r.ratio.toFixed(0) + '%'; real = r.ratio != null && !(r.sQ && r.rQ); }
-    if (mode === 'none' || nm === 'name') return { text: r.name + sfx, real: false };
+    if (mode === 'none' || nm === 'name') return { text: Nm.n(r) + sfx, real: false };
     const tail = val + (real ? '·실' : '');
-    return { text: nm === 'val' ? tail : `${r.name}${sfx} ${tail}`, real };
+    return { text: nm === 'val' ? tail : `${Nm.n(r)}${sfx} ${tail}`, real };
   }
 
   function card(r) {
     const c = (k, v, s = '', cls = '') => `<div class="card"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
     const rl = r.rl || {};
     $('pmCard').innerHTML = [
-      c('단지', U.esc(r.name), `${U.esc(r.sgg)} ${U.esc(r.dong)} · ${r.g}㎡(${CONFIG.toPyeong(r.g)}평)${r.hh ? ` · ${r.hh.toLocaleString()}세대` : ''}`),
+      c('단지', U.esc(Nm.n(r)), `${U.esc(r.sgg)} ${U.esc(r.dong)} · ${r.g}㎡(${CONFIG.toPyeong(r.g)}평)${r.hh ? ` · ${r.hh.toLocaleString()}세대` : ''}`),
       c('매매', r.s == null ? '-' : U.price(r.s), r.sQ ? `적어 둔 호가 (${Kit.ymText(r.q.ym)})` : (rl.sale ? `최근 실거래 ${U.date(rl.sale.d)}` : ''), 'sale'),
       c('전세', r.r == null ? '-' : U.price(r.r), r.rQ ? '적어 둔 호가' : (rl.rent ? `최근 실거래 ${U.date(rl.rent.d)}` : ''), 'rent'),
       c('전세가율 · 매-전', r.ratio == null ? '-' : r.ratio.toFixed(0) + '%', r.gap == null ? '' : '투자금 ' + U.price(r.gap)),
@@ -171,7 +171,7 @@ const PriceMap = (() => {
     const box = $('pmPop');
     if (it.lm) {
       const L = lmRows.find(x => x.id === it.lm); if (!L) return;
-      box.innerHTML = `<div class="pphead"><b>★ ${U.esc(L.name)}</b> <small>${CONFIG.toPyeong(L.g)}평 · 랜드마크</small><span class="grow"></span><button class="mini" data-pp="close">✕</button></div>
+      box.innerHTML = `<div class="pphead"><b>★ ${U.esc(Nm.n(L))}</b> <small>${CONFIG.toPyeong(L.g)}평 · 랜드마크</small><span class="grow"></span><button class="mini" data-pp="close">✕</button></div>
         <p class="hint" style="margin:6px 0">랜드마크는 기준점이라 가격 라벨이 없습니다. 시세트래킹에 담으면 <b>${MAPF}</b> 폴더에 들어가 가격 라벨이 생깁니다.</p>
         <div class="bar"><button class="primary" data-pp="lmadd" data-id="${U.esc(L.id)}">시세트래킹에 담기</button></div>`;
       box.hidden = false; return;
@@ -179,7 +179,7 @@ const PriceMap = (() => {
     const r = byId.get(it.id); if (!r) return;
     card(r);
     const ym = curYm(), q = (r.rec && r.rec.quotes && r.rec.quotes[ym]) || {}, rl = r.rl || {}, inMap = (r.rec.folders || []).includes(MAPF);
-    box.innerHTML = `<div class="pphead"><b>${U.esc(r.name)}</b> <small>${r.g}㎡ (${CONFIG.toPyeong(r.g)}평) · ${U.esc(r.sgg)} ${U.esc(r.dong)}</small><span class="grow"></span><button class="mini" data-pp="close">✕</button></div>
+    box.innerHTML = `<div class="pphead"><b>${U.esc(Nm.n(r))}</b>${Rules.badge(r.code)} <small>${r.g}㎡ (${CONFIG.toPyeong(r.g)}평) · ${U.esc(r.sgg)} ${U.esc(r.dong)}</small><span class="grow"></span><button class="mini" data-pp="close">✕</button></div>
       <div class="ppgrid"><span>최근 매매 실거래</span><b>${rl.sale ? `${U.price(rl.sale.price)} <small>${U.date(rl.sale.d)}</small>` : '-'}</b>
         <span>최근 전세 실거래</span><b>${rl.rent ? `${U.price(rl.rent.price)} <small>${U.date(rl.rent.d)}</small>` : '-'}</b>
         <span>전고점 대비</span><b class="${U.cls(r.drop)}">${U.pct(r.drop)}${rl.peak ? ` <small>(전고 ${U.price(rl.peak.price)})</small>` : ''}</b></div>
@@ -198,6 +198,8 @@ const PriceMap = (() => {
     if (act === 'save') {
       const s = toMan($('ppS').value), r = toMan($('ppR').value);
       if (($('ppS').value && s == null) || ($('ppR').value && r == null)) return U.toast('숫자로 적어 주세요. 예: 7.5');
+      const rec0 = Tracking.rec(id) || {}, q0 = (rec0.quotes || {})[curYm()] || {}, rl0 = (typeof Real !== 'undefined' && Real.any(id)) || {};
+      for (const [f, v] of [['s', s], ['r', r]]) if (v !== q0[f] && !Ask.ok(v, { id, f, name: Nm.text(id, rec0.name), prev: Ask.prev(rec0, curYm(), f), real: (f === 's' ? rl0.sale : rl0.rent)?.price })) return;
       Tracking.setQuote(id, curYm(), { s, r }); U.toast('호가를 저장했습니다. (시세트래킹에도 반영)'); closePop(); fillFolders(); return draw();
     }
     if (act === 'table') { closePop(); if (typeof App !== 'undefined' && App.showTab) App.showTab('tracking'); setTimeout(() => Tracking.focus(id), 250); return; }
@@ -218,6 +220,7 @@ const PriceMap = (() => {
     const say = (html) => { msg.innerHTML = html; msg.hidden = false; };
     saveOpts(); closePop();
     let list = await Kit.records(true);                                     // 시세트래킹 단지만
+    await Promise.all([Nm.ready(list.map(x => x.id)), Rules.load()]);
     const regs = await Kit.regions();
     const oldL = Store.get(LKEY, []);
     if (oldL.length) {
@@ -291,7 +294,7 @@ const PriceMap = (() => {
       const t = labelOf(r, cnt.get(`${r.code}|${r.key}`) > 1), rt = rates(r);
       return { id: r.id, ck: `${r.code}|${r.key}`, cen: `${r.code}|${r.key}`, pos: r.pos, text: t.text, name: t.name, lines: t.lines, sub: t.sub, compact: t.compact, drop: rt.drop, rise: rt.rise,
         color: t.real ? '#f5a742' : '#4f9cff', rank: hot.has(r.id) ? 1 : 0, cls: hot.has(r.id) ? 'mlhot' : '' };
-    }).concat(okL.map(L => ({ id: 'lm:' + L.id, lm: L.id, cen: `${L.code}|${L.key}`, pos: L.pos, text: `★ ${L.name}`, color: '#8e8e93', rank: -1, cls: 'mllm' })));
+    }).concat(okL.map(L => ({ id: 'lm:' + L.id, lm: L.id, cen: `${L.code}|${L.key}`, pos: L.pos, text: `★ ${Nm.n(L)}`, color: '#8e8e93', rank: -1, cls: 'mllm' })));
     map.relayout();
     baseItems = items;
     lastRows = rows;
@@ -313,7 +316,7 @@ const PriceMap = (() => {
   function pmCols() {
     const N = ColFilter.numCol, T = ColFilter.txtCol;
     return {
-      reg: T('지역', (r) => `${r.sgg} ${r.dong}`), name: T('단지', (r) => r.name), area: { label: '평형', get: (r) => `${r.g}㎡`, num: (r) => r.g },
+      reg: T('지역', (r) => `${r.sgg} ${r.dong}`), name: T('단지', (r) => Nm.n(r)), area: { label: '평형', get: (r) => `${r.g}㎡`, num: (r) => r.g },
       s: N('매매', (r) => r.s), sQ: T('매매 기준', (r) => (r.s == null ? '' : r.sQ ? '호가' : '실거래')),
       r: N('전세', (r) => r.r), rQ: T('전세 기준', (r) => (r.r == null ? '' : r.rQ ? '호가' : '실거래')),
       gap: N('매-전', (r) => r.gap), ratio: N('전세가율', (r) => r.ratio, 'rat'), drop: N('전고 대비', (r) => r.drop, 'pct'),
@@ -324,7 +327,7 @@ const PriceMap = (() => {
   function drawTable() {
     const list = PF().apply(tblRows), b = (k) => PF().btn(k);
     $('pmTable').innerHTML = `<thead><tr><th class="l">지역${b('reg')}</th><th class="l">단지${b('name')}</th><th>평형${b('area')}</th><th>매매${b('s')}</th><th>매매 기준${b('sQ')}</th><th>전세${b('r')}</th><th>전세 기준${b('rQ')}</th><th>매-전${b('gap')}</th><th>전세가율${b('ratio')}</th><th>전고 대비${b('drop')}</th><th class="l">폴더${b('folder')}</th></tr></thead><tbody>` +
-      list.map(r => `<tr><td class="l">${U.esc(r.sgg)} ${U.esc(r.dong)}</td><td class="l">${U.esc(r.name)}</td><td>${r.g}㎡</td><td>${r.s == null ? '-' : U.price(r.s)}</td><td>${r.s == null ? '' : r.sQ ? '호가' : '실거래'}</td><td>${r.r == null ? '-' : U.price(r.r)}</td><td>${r.r == null ? '' : r.rQ ? '호가' : '실거래'}</td>` +
+      list.map(r => `<tr><td class="l">${U.esc(r.sgg)} ${U.esc(r.dong)}</td><td class="l">${U.esc(Nm.n(r))}</td><td>${r.g}㎡</td><td>${r.s == null ? '-' : U.price(r.s)}</td><td>${r.s == null ? '' : r.sQ ? '호가' : '실거래'}</td><td>${r.r == null ? '-' : U.price(r.r)}</td><td>${r.r == null ? '' : r.rQ ? '호가' : '실거래'}</td>` +
         `<td>${r.gap == null ? '-' : U.price(r.gap)}</td><td>${r.ratio == null ? '-' : r.ratio.toFixed(0) + '%'}</td><td>${U.pct(r.drop)}</td><td class="l">${U.esc((r.rec.folders || []).join(', '))}</td></tr>`).join('') +
       (tblRows.length && !list.length ? '<tr><td colspan="11" class="hint">필터에 맞는 단지가 없습니다.</td></tr>' : '') + '</tbody>';
   }
@@ -374,7 +377,7 @@ const PriceMap = (() => {
   /** 오른쪽 단지 목록: 전고 대비 많이 빠진 순, 누르면 그 단지로 이동 */
   function side(rows) {
     const list = rows.map(r => ({ r, ...rates(r) })).sort((a, b) => (a.drop ?? 1e9) - (b.drop ?? 1e9));
-    $('pmSideList').innerHTML = list.map(({ r, drop, rise }) => `<button type="button" class="pmsi" data-go="${U.esc(r.id)}"><span class="l"><b>${U.esc(r.name)}</b><small>${CONFIG.toPyeong(r.g)}평${r.buildYear ? ` · ${r.buildYear}년` : ''}${r.hh ? ` · ${r.hh.toLocaleString()}세대` : ''}</small></span>` +
+    $('pmSideList').innerHTML = list.map(({ r, drop, rise }) => `<button type="button" class="pmsi" data-go="${U.esc(r.id)}"><span class="l"><b>${U.esc(Nm.n(r))}</b><small>${CONFIG.toPyeong(r.g)}평${r.buildYear ? ` · ${r.buildYear}년` : ''}${r.hh ? ` · ${r.hh.toLocaleString()}세대` : ''}</small></span>` +
       `<span class="r"><b>${r.s == null ? '-' : eokS(r.s)}</b><small>${drop == null ? '' : `<em class="dn">▼${Math.abs(drop).toFixed(1)}%</em>`}${rise == null ? '' : ` <em class="up">▲${Math.abs(rise).toFixed(0)}%</em>`}</small></span></button>`).join('') || '<p class="hint">표시할 단지가 없습니다.</p>';
   }
   function drawer(open) { const d = $('pmDrawer'); d.hidden = open == null ? !d.hidden : !open; $('btnPmDrawer').classList.toggle('on', !d.hidden); }
@@ -413,7 +416,7 @@ const PriceMap = (() => {
       const b = e.target.closest('[data-go]'); if (!b || !map) return;
       const r = lastRows.find(x => x.id === b.dataset.go); if (!r || !r.pos) return;
       map.setCenter(KMap.LL(r.pos)); if (map.getLevel() > 4) map.setLevel(4);
-      setTimeout(() => { const el = [...document.querySelectorAll('#pmMap .mllabel')].find(x => x.textContent.includes(r.name)); if (el) { el.classList.add('flashlbl'); setTimeout(() => el.classList.remove('flashlbl'), 2200); } }, 500);
+      setTimeout(() => { const el = [...document.querySelectorAll('#pmMap .mllabel')].find(x => x.textContent.includes(Nm.n(r))); if (el) { el.classList.add('flashlbl'); setTimeout(() => el.classList.remove('flashlbl'), 2200); } }, 500);
     };
     const subVis = () => { $('pmSubWrap').hidden = $('pmShow').value !== 'srg'; };
     $('pmSub').value = opts().sub || 'gr'; subVis();

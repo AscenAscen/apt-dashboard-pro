@@ -13,6 +13,7 @@
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__atlasInstall = e; });
   window.addEventListener('appinstalled', function () { window.__atlasInstall = null; });
 </script>
+<script src="js/errlog.js?v=b280dd0e"></script>
 <script src="js/owner.js?v=5cf60137"></script>
 <script>
   /* 누가 쓰는지 먼저 표시 (js/access.js 가 로그인 확인 뒤 다시 맞춤) — 주인 파일(js/owner.js)이 없으면 지금까지처럼 모두 보임 */
@@ -24,9 +25,9 @@
   /* 휴대폰 새 화면 (2026.12 M0). PC 화면은 index.html 입니다.
      · 이 페이지를 직접 열면 "PC 화면 고정"(?pc=1 로 켠 것)을 풉니다.
      · 묶음 파일은 scripts/build_mobile.py 가 만듭니다 → js/m-core.js(기록·동기화 공통) · MBUILD 값  */
-  var MBUILD = 'a6692b8c';
-  var M_CORE = ['js/safety.js', 'js/kakao.js', 'js/kit.js', 'js/regfix.js', 'js/tracking.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/access.js', 'js/landbase.js'];
-  var M_APP = ['js/m-shell.js', 'js/m-locate.js', 'js/m-home.js', 'js/m-onepan.js', 'js/cxlabels2.js', 'js/cxlabels.js', 'js/labfree.js', 'js/m-map.js', 'js/m-imjang.js', 'js/m-record.js', 'js/m-more.js'];
+  var MBUILD = '5e7517eb';
+  var M_CORE = ['js/safety.js', 'js/kakao.js', 'js/kit.js', 'js/undo.js', 'js/rulesdata.js', 'js/rules.js', 'js/regfix.js', 'js/tracking.js', 'js/cxextra.js', 'js/hold.js', 'js/find.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/access.js', 'js/landbase.js'];
+  var M_APP = ['js/m-shell.js', 'js/m-locate.js', 'js/m-home.js', 'js/m-onepan.js', 'js/cxlabels2.js', 'js/cxlabels.js', 'js/labfree.js', 'js/m-map.js', 'js/m-imjang.js', 'js/m-record.js', 'js/m-more.js', 'js/welcome.js'];
   var RAW = /[?&]raw=1/.test(location.search);
   try { localStorage.removeItem('atlas.forcePc'); } catch (e) {}
   try { var ui = JSON.parse(localStorage.getItem('apt.m.ui') || '{}'); if (ui && ui.accent) { document.documentElement.setAttribute('data-accent', ui.accent); } if (ui && ui.font === 'l') document.documentElement.setAttribute('data-font', 'l'); var lt = ui && (ui.theme === 'light' || (ui.theme === 'auto' && window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches)); if (lt) document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
@@ -43,7 +44,7 @@
 <div id="toast" hidden role="status"></div>
 
 <script src="js/config.js?v=892e0515"></script>
-<script src="js/data.js?v=2a951cf5"></script>
+<script src="js/data.js?v=e7c75a1a"></script>
 <script>
 (function () {
   function add(src, onerror) { var s = document.createElement('script'); s.src = src; s.async = false; if (onerror) s.onerror = onerror; document.body.appendChild(s); }

@@ -18,7 +18,9 @@ const CountTab = (() => {
   const THIS_Y = new Date().getFullYear();
 
   let D = null, loading = null, inited = false;
-  let ui = { hh: 300, area: 'all', from: '', to: '', age: 'all', pre: true, rebAll: true, rent: false, mixed: true, mx: true, unk: false, sido: '', q: '', sel: '', sort: 'n', lsort: 'hh' };
+  let ui = { hh: 300, area: 'all', from: '', to: '', age: 'all', pre: true, rebAll: true, rent: false, mixed: true, mx: true, unk: false, sido: '', q: '', sel: '', sort: 'n', lsort: 'hh', yard: '' };
+  let priced = new Map(), pxNote = '', yardOn = new Set();                // 시군구 84㎡ 평균 매매·투자금 (월간 요약) · 앞마당으로 켜 둔 지역
+  const eok = (v) => (v == null ? '-' : +(v / 10000).toFixed(2) + '억');
   let lastList = [], lastRegions = [], lastDongs = [];
 
   const esc = (s) => U.esc(s);
@@ -29,7 +31,7 @@ const CountTab = (() => {
   function frame() {
     root.innerHTML = `
 <style>
-  #tab-count .cn-grid { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 14px; align-items: start; }
+  #tab-count .cn-grid { display: grid; grid-template-columns: minmax(300px, 580px) minmax(0, 1fr); gap: 14px; align-items: start; }
   #tab-count .cn-grid > .panel { margin-bottom: 0; }
   #tab-count tr.cn-on td { background: var(--panel2); font-weight: 700; }
   #tab-count tbody tr[data-code], #tab-count tbody tr[data-dong] { cursor: pointer; }
@@ -59,6 +61,7 @@ const CountTab = (() => {
       <input type="number" class="cn-num" id="cnFrom" placeholder="부터" min="0"> ~ <input type="number" class="cn-num" id="cnTo" placeholder="까지" min="0"> ㎡</span></label>
     <label>연식 <select id="cnAge">${Object.entries(AGE).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
     <label>시도 <select id="cnSido"><option value="">전국</option></select></label>
+    <label title="앞마당 탭에서 켜 둔 지역 기준">앞마당 <select id="cnYard"><option value="">모두</option><option value="no">앞마당이 아닌 곳만</option><option value="yes">앞마당만</option></select></label>
     <label>이름 찾기 <input type="search" id="cnQ" placeholder="시군구·동·단지 이름" style="min-width:170px"></label>
   </div>
   <div class="filters" style="margin-top:10px">
@@ -81,6 +84,7 @@ const CountTab = (() => {
   <section class="panel">
     <div class="bar"><strong id="cnLTitle">시군구별 단지 수</strong></div>
     <div class="tablewrap" style="margin-top:8px"><table id="cnRegions"></table></div>
+    <p class="hint" id="cnPx"></p>
   </section>
   <section class="panel" id="cnRight">
     <p class="empty">왼쪽에서 시군구를 고르면 동별 단지 수와 단지 목록이 나옵니다.</p>
@@ -118,6 +122,7 @@ const CountTab = (() => {
     if (!hhOk) return 0;
     if (!ageOk(r)) return 0;
     if (ui.sido && reg(r[0])[0] !== ui.sido) return 0;
+    if (ui.yard && yardOn.has(reg(r[0]).join('|')) !== (ui.yard === 'yes')) return 0;
     if (ui.q) {
       const [sido, sgg] = reg(r[0]);
       const t = (sido + sgg + r[1] + r[2]).replace(/\s/g, '');
@@ -129,6 +134,19 @@ const CountTab = (() => {
       if (!r[7].some(x => x >= a && x < b)) return 0;
     }
     return 1;
+  }
+
+  /* ── 앞마당·가격 ── */
+  function readYard() { const y = Store.get('apt.yardmap.v1', null); yardOn = new Set(((y && Array.isArray(y.groups) && y.groups) || []).flatMap(g => g.boxes || []).filter(b => b && b.on).map(b => `${b.sido}|${b.sgg}`)); }
+  /** 끝난 달 가운데 최근 3달의 84㎡ 평균 매매·투자금 (거래가 없는 달은 뺌) */
+  async function readPrice() {
+    const J = await Data.monthly().catch(() => null); if (!J || !J.months) return;
+    const t = new Date(), now = t.getFullYear() * 100 + t.getMonth() + 1, ms = Object.keys(J.months).filter(m => +m < now).sort().slice(-3); if (!ms.length) return;
+    const by = new Map();
+    for (const m of ms) for (const [c, r] of Object.entries(J.months[m].regions || {})) { let a = by.get(c); if (!a) by.set(c, a = { s: [], i: [] }); if (r.s84 != null) a.s.push(r.s84); if (r.inv84 != null) a.i.push(r.inv84); }
+    const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+    priced = new Map([...by].map(([c, a]) => [c, { s: avg(a.s), i: avg(a.i) }])); pxNote = ms.map(m => `${+m.slice(4)}월`).join('·');
+    if (D) run();
   }
 
   /* ── 계산·그리기 ── */
@@ -148,7 +166,8 @@ const CountTab = (() => {
       g.n++; g.hh += r[3]; if (r[6] & F_PRE) g.pre++;
     }
     lastRegions = [...byCode.values()].filter(g => g.n || g.unk);
-    const sorter = { n: (a, b) => b.n - a.n, hh: (a, b) => b.hh - a.hh, name: (a, b) => (reg(a.code).join(' ')).localeCompare(reg(b.code).join(' ')) }[ui.sort] || ((a, b) => b.n - a.n);
+    const px = (g) => priced.get(g.code) || {};
+    const sorter = { n: (a, b) => b.n - a.n, hh: (a, b) => b.hh - a.hh, name: (a, b) => (reg(a.code).join(' ')).localeCompare(reg(b.code).join(' ')), s84: (a, b) => (px(b).s ?? -1e12) - (px(a).s ?? -1e12), i84: (a, b) => (px(a).i ?? 1e12) - (px(b).i ?? 1e12) }[ui.sort] || ((a, b) => b.n - a.n);
     lastRegions.sort(sorter);
 
     const cond = `${ui.hh}세대 이상 · 평형 ${(ui.from || ui.to) ? `${ui.from || 0}~${ui.to || ''}㎡` : AREA_NAME[ui.area]} · 연식 ${AGE[ui.age]}`;
@@ -159,12 +178,13 @@ const CountTab = (() => {
       <div class="card"><div class="k">평형 정보 없음</div><div class="v">${areaOn() ? nUnk.toLocaleString() + '곳' : '-'}</div><div class="s">${areaOn() ? (ui.unk ? '포함해서 셈' : '빼고 셈 (위 체크로 포함)') : '평형 조건을 걸면 나옵니다'}</div></div>`;
 
     const th = (k, t) => `<th class="sortable${k === 'name' ? ' l' : ''}" data-s="${k}">${t}${ui.sort === k ? ' ▼' : ''}</th>`;
-    $('cnRegions').innerHTML = `<thead><tr>${th('name', '시군구')}${th('n', '단지 수')}<th>분양권</th>${th('hh', '세대수')}${areaOn() ? '<th title="평형 정보가 없어 따로 센 단지">평형 모름</th>' : ''}</tr></thead><tbody>` +
+    $('cnRegions').innerHTML = `<thead><tr>${th('name', '시군구')}${th('n', '단지 수')}<th>분양권</th>${th('hh', '세대수')}${priced.size ? th('s84', '84㎡ 매매') + th('i84', '84㎡ 투자금') : ''}${areaOn() ? '<th title="평형 정보가 없어 따로 센 단지">평형 모름</th>' : ''}</tr></thead><tbody>` +
       (lastRegions.length ? lastRegions.map(g => {
         const [sido, sgg] = reg(g.code);
-        return `<tr data-code="${esc(g.code)}" class="${ui.sel === g.code ? 'cn-on' : ''}"><td class="l">${esc(sgg || sido)}<small class="hint" style="margin:0 0 0 4px">${esc(sgg ? sido.replace(/특별자치시|특별자치도|특별시|광역시|도$/g, '') : '')}</small></td><td><b>${g.n.toLocaleString()}</b></td><td>${g.pre || ''}</td><td>${g.hh.toLocaleString()}</td>${areaOn() ? `<td>${g.unk || ''}</td>` : ''}</tr>`;
-      }).join('') : `<tr><td colspan="5" class="l">조건에 맞는 단지가 없습니다.</td></tr>`) + '</tbody>';
+        return `<tr data-code="${esc(g.code)}" class="${ui.sel === g.code ? 'cn-on' : ''}"><td class="l">${yardOn.has(sido + '|' + sgg) ? '<span title="앞마당">🏡</span> ' : ''}${esc(sgg || sido)}<small class="hint" style="margin:0 0 0 4px">${esc(sgg ? sido.replace(/특별자치시|특별자치도|특별시|광역시|도$/g, '') : '')}</small></td><td><b>${g.n.toLocaleString()}</b></td><td>${g.pre || ''}</td><td>${g.hh.toLocaleString()}</td>${priced.size ? `<td class="sale">${eok(px(g).s)}</td><td>${eok(px(g).i)}</td>` : ''}${areaOn() ? `<td>${g.unk || ''}</td>` : ''}</tr>`;
+      }).join('') : `<tr><td colspan="7" class="l">조건에 맞는 단지가 없습니다.</td></tr>`) + '</tbody>';
     $('cnLTitle').textContent = `시군구별 단지 수 (${lastRegions.filter(g => g.n).length}곳)`;
+    $('cnPx').textContent = pxNote ? `84㎡ 매매·투자금 = ${pxNote} 실거래 평균 (월간 요약) · 투자금은 작은 순으로 정렬돼요` : '';
     right();
   }
 
@@ -207,8 +227,8 @@ const CountTab = (() => {
     if (!D) return;
     const cond = [['조건', `${ui.hh}세대 이상`, `평형 ${(ui.from || ui.to) ? `${ui.from || 0}~${ui.to || ''}㎡` : AREA_NAME[ui.area]}`, `연식 ${AGE[ui.age]}`, ui.sido || '전국',
       ui.pre ? '분양권 포함' : '분양권 제외', ui.rent ? '임대 포함' : '임대 제외', ui.unk ? '평형 모름 포함' : '평형 모름 제외']];
-    const s1 = [['시도', '시군구', '단지 수', '분양권', '세대수 합계', '평형 정보 없음']].concat(
-      lastRegions.map(g => { const [a, b] = reg(g.code); return [a, b, g.n, g.pre, g.hh, g.unk]; }));
+    const s1 = [['시도', '시군구', '단지 수', '분양권', '세대수 합계', '평형 정보 없음', '84㎡ 평균 매매(만원)', '84㎡ 평균 투자금(만원)', '앞마당']].concat(
+      lastRegions.map(g => { const [a, b] = reg(g.code); const p = priced.get(g.code) || {}; return [a, b, g.n, g.pre, g.hh, g.unk, p.s ? Math.round(p.s) : '', p.i != null ? Math.round(p.i) : '', yardOn.has(a + '|' + b) ? '○' : '']; }));
     const s2 = [['시도', '시군구', '동', '단지명', '구분', '유형', '세대수', '사용승인·입주예정', '전용면적(㎡)']].concat(
       lastList.slice().sort((a, b) => (reg(a[0]).join() + a[1]).localeCompare(reg(b[0]).join() + b[1]) || b[3] - a[3]).map(r => {
         const [a, b] = reg(r[0]), fl = r[6];
@@ -224,7 +244,7 @@ const CountTab = (() => {
     document.querySelectorAll('#cnHhP button').forEach(b => b.classList.toggle('on', +b.dataset.v === +ui.hh));
     document.querySelectorAll('#cnAreaP button').forEach(b => b.classList.toggle('on', !ui.from && !ui.to && b.dataset.v === ui.area));
     $('cnFrom').value = ui.from; $('cnTo').value = ui.to;
-    $('cnAge').value = ui.age; $('cnSido').value = ui.sido; $('cnQ').value = ui.q;
+    $('cnAge').value = ui.age; $('cnSido').value = ui.sido; $('cnYard').value = ui.yard || ''; $('cnQ').value = ui.q;
     $('cnPre').checked = ui.pre; $('cnRebAll').checked = ui.rebAll; $('cnRebAll').disabled = !ui.pre;
     $('cnMx').checked = ui.mx; $('cnMixed').checked = ui.mixed; $('cnRent').checked = ui.rent; $('cnUnk').checked = ui.unk;
   }
@@ -237,12 +257,13 @@ const CountTab = (() => {
     $('cnFrom').onchange = $('cnTo').onchange = () => { ui.from = $('cnFrom').value; ui.to = $('cnTo').value; changed(); };
     $('cnAge').onchange = () => { ui.age = $('cnAge').value; changed(); };
     $('cnSido').onchange = () => { ui.sido = $('cnSido').value; ui.sel = ''; changed(); };
+    $('cnYard').onchange = () => { ui.yard = $('cnYard').value; ui.sel = ''; readYard(); changed(); };
     let qt = null;
     $('cnQ').oninput = () => { clearTimeout(qt); qt = setTimeout(() => { ui.q = $('cnQ').value.trim(); saveUi(); run(); }, 250); };
     [['cnPre', 'pre'], ['cnRebAll', 'rebAll'], ['cnMx', 'mx'], ['cnMixed', 'mixed'], ['cnRent', 'rent'], ['cnUnk', 'unk']].forEach(([id, k]) => {
       $(id).onchange = () => { ui[k] = $(id).checked; changed(); };
     });
-    $('cnReset').onclick = () => { ui = Object.assign(ui, { hh: 300, area: 'all', from: '', to: '', age: 'all', pre: true, rebAll: true, rent: false, mixed: true, mx: true, unk: false, q: '' }); changed(); };
+    $('cnReset').onclick = () => { ui = Object.assign(ui, { hh: 300, area: 'all', from: '', to: '', age: 'all', pre: true, rebAll: true, rent: false, mixed: true, mx: true, unk: false, q: '', yard: '' }); changed(); };
     $('cnXl').onclick = excel;
     $('cnRegions').onclick = (e) => {
       const s = e.target.closest('th[data-s]'); if (s) { ui.sort = s.dataset.s; saveUi(); return run(); }
@@ -283,10 +304,10 @@ const CountTab = (() => {
   function init() {
     if (inited) return; inited = true;
     ui = Object.assign(ui, Store.get(UKEY, {}));
-    frame(); bind(); syncInputs(); load();
+    frame(); bind(); syncInputs(); readYard(); load(); readPrice();
   }
 
-  new MutationObserver(() => { if (!root.hidden) init(); }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
+  new MutationObserver(() => { if (root.hidden) return; if (inited && D) { const n = yardOn.size; readYard(); if (n !== yardOn.size) run(); } init(); }).observe(root, { attributes: true, attributeFilter: ['hidden'] });
   if (!root.hidden) init();
 
   return { init };

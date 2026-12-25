@@ -597,12 +597,15 @@ const SupplyMap = (() => {
   }
 
   /* ═══ 그리기 ═══ */
+  let foldOn = 0;
   function render(fit = true) {
     const has = data.rows.length > 0;
     $('smEmpty').hidden = has; $('smBody').hidden = !has;
     renderFiles();
-    if (!has) return;
+    if (!has) { $('smUpBox').hidden = false; return; }          // 자료가 없으면 올리는 칸을 늘 보여 줌
     renderFilters();
+    if (!foldOn) { foldOn = 1; Fold.wire('smUp', $('btnSmFoldUp'), $('smUpBox'), () => '📂 자료 올리기', false); Fold.wire('smGu', $('btnSmFoldGu'), $('smGuBox'), () => `시군구: ${opts.sggs.length ? opts.sggs.slice(0, 2).join('·') + (opts.sggs.length > 2 ? ` 외 ${opts.sggs.length - 2}` : '') : '전체'}`, false); }
+    Fold.sync('smUp'); Fold.sync('smGu');
     const rows = rowsF();
     renderCards(rows);
     $('smView').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.view === opts.view));

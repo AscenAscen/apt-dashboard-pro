@@ -103,7 +103,7 @@ const Alerts = (() => {
     const rows = items.map(it => {
       const st = watching.has(it.id) ? `<span class="al-pill ok">감시 중</span>` : `<span class="al-pill wait">다음 확인 때 시작</span>`;
       const last = (pub && pub.last && pub.last[it.id]) || '';
-      return `<tr data-id="${esc(it.id)}"><td class="l"><b>${esc(it.name)}</b></td><td class="l">${esc(it.sgg)} ${esc(it.dong)}</td>
+      return `<tr data-id="${esc(it.id)}"><td class="l"><b>${esc(Nm.n(it))}</b></td><td class="l">${esc(it.sgg)} ${esc(it.dong)}</td>
         <td><input type="checkbox" data-k="sale" ${it.sale ? 'checked' : ''}></td><td><input type="checkbox" data-k="rent" ${it.rent ? 'checked' : ''}></td>
         <td>${st}</td><td>${esc(last)}</td><td><button class="mini danger" data-del>삭제</button></td></tr>`;
     }).join('');
@@ -150,7 +150,7 @@ const Alerts = (() => {
     try { await mutate(fn); msg = okMsg || ''; } catch (e) { msg = '!' + why(e); }
     busy = false; view();
   }
-  const mk = (x) => ({ id: `${x.code}|${x.key}`, code: x.code, key: x.key, sido: x.sido || '', sgg: x.sgg || '', dong: x.dong || '', jibun: x.jibun || '', name: x.name || '', sale: kinds.sale ? 1 : 0, rent: kinds.rent ? 1 : 0, at: new Date().toISOString() });
+  const mk = (x) => ({ id: `${x.code}|${x.key}`, code: x.code, key: x.key, sido: x.sido || '', sgg: x.sgg || '', dong: x.dong || '', jibun: x.jibun || '', name: x.nvName || x.name || '', sale: kinds.sale ? 1 : 0, rent: kinds.rent ? 1 : 0, at: new Date().toISOString() });
 
   function add(list) {
     if (!kinds.sale && !kinds.rent) { msg = '!매매·전세 중 하나는 켜 두세요.'; return view(); }

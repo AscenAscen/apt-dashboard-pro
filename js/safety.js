@@ -20,6 +20,7 @@ const Safety = (() => {
   const NAMES = {
     'apt.tracking.v1': ['시세트래킹 단지', '개'], 'apt.folders.v1': ['트래킹 폴더', '개'], 'apt.survey.v1': ['전수조사 값', '개'], 'apt.trkPins.v1': ['고정한 폴더', '개'],
     'apt.land.v1': ['랜드마크 단지', '개'], 'apt.landMonths.v1': ['랜드마크 시세 달', '개'], 'apt.landboard.v1': ['랜드마크 판 설정', '개'],
+    'apt.hold.v1': ['보유 단지 장부', '개'], 'apt.opDay.v1': ['호가 하루 기록', '개'],
     'apt.yard.v1': ['1등뽑기 기록', '개'], 'apt.yardSurveys.v1': ['1등뽑기 조사', '개'], 'apt.yardPicks.v1': ['1등뽑기 선택', '개'], 'apt.yardRank.v1': ['1등뽑기 5분위 순위', '개'], 'apt.yardmap.v1': ['앞마당 지역 판', '개'], 'apt.onepan.v1': ['한판정리 단지', '개'], 'apt.smap.v1': ['시세지도 호가 단지', '개'], 'apt.smapAdd.v1': ['시세지도 직접 추가 단지', '개'],
     'apt.onepage.v1': ['원페이지 글', '개'], 'apt.cmp2.v1': ['비교 탭 기록', '개'], 'apt.labelEdits.v1': ['라벨 고친 이름', '개'], 'apt.labelPresets.v1': ['라벨 프리셋', '개'], 'apt.olFix.v1': ['단지 경계 고친 필지', '개'],
     'apt.grouping.v1': ['시세그룹핑 표', '개'], 'apt.loc.v1': ['입지 메모', '개'], 'apt.imjang.v1': ['임장 기록', '개'], 'apt.my.v1': ['내 분석', '개'], 'apt.eval.v1': ['비교평가 기록', '개'], 'apt.evalTables.v1': ['비교평가 표', '개'],
@@ -245,7 +246,7 @@ const Safety = (() => {
   }
 
   /* ── ④ PC 폴더 파일 백업 (File System Access) ── */
-  const fsOk = () => typeof window.showDirectoryPicker === 'function';
+  const fsOk = () => typeof window.showDirectoryPicker === 'function' && !window.MBUILD && !(window.matchMedia && matchMedia('(pointer:coarse)').matches && !matchMedia('(any-pointer:fine)').matches);      // PC에서만 (휴대폰·태블릿에는 PC 폴더 백업 안내를 띄우지 않음)
   async function dirHandle() { return fsOk() ? kvGet('dir', null) : null; }
   async function dirPerm(h, ask) {
     if (!h) return 'none';
@@ -469,7 +470,7 @@ const Safety = (() => {
   async function healthWarn() {
     try {
       const h = await health(), today = day(), bad = h.items.filter(x => x.level === 'bad' || (x.level === 'warn' && x.stale));
-      if (!bad.length || (await kvGet('warnDay', '')) === today || $('sfBanner')) return;
+      if (!bad.length || !own() || (await kvGet('warnDay', '')) === today || $('sfBanner')) return;
       await kvSet('warnDay', today);
       banner(`⚠ <b>백업이 멈춘 곳이 있어요.</b><br>${bad.map(x => `<span class="sfsub">· ${esc(x.name)}: ${esc(x.text)}</span>`).join('<br>')}`, [['확인하기', () => open()], ['닫기', null]]);
     } catch (e) { /* 무시 */ }
@@ -708,8 +709,10 @@ const Safety = (() => {
   }
 
   /* ═════════ 시작 ═════════ */
+  /** 직접 적은 기록이 있는지 (처음 온 사람·예시만 보는 사람에게는 백업 안내를 하지 않음) */
+  const own = () => { const n = (k) => Object.keys(Store.get(k, null) || {}).length; return (typeof Tracking !== 'undefined' ? Tracking.all().filter(x => !(typeof Welcome !== 'undefined' && Welcome.isEx(x))).length : 0) + n('apt.yard.v1') + n('apt.hold.v1') + n('apt.yardmap.v1') + n('apt.smap.v1') >= 3 || (typeof AutoSync !== 'undefined' && AutoSync.state && !!AutoSync.state().on); };
   async function askFolderOnce() {
-    if (!fsOk() || await dirHandle()) return;
+    if (!fsOk() || await dirHandle() || !own()) return;
     const last = await kvGet('dirAsk', 0); if (Date.now() - last < 3 * 864e5) return;
     await kvSet('dirAsk', Date.now());
     banner('📁 PC 폴더에 매일 자동 백업을 만들어 두면 훨씬 안전해요. 폴더를 한 번만 정해 주세요.', [['폴더 정하기', () => pickDir()], ['나중에', null]]);
@@ -726,5 +729,5 @@ const Safety = (() => {
 
   install();                        // 이 파일이 읽히는 순간부터 지켜보기 시작
   if (typeof document !== 'undefined') { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0); }
-  return { open, init, quiet, loss, health, trend, chip: healthChip, point, points, restorePoint, pointNow, _pointDiff: pointDiff, _ghBackup: ghBackup, _ghList: async () => ghList(await ghCfg()), _ghLoad: ghLoad, _ghCheck: ghCheck, _phoneFile: phoneFile, _savesOf: savesOf, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
+  return { open, init, quiet, quietNow: () => quietN > 0, loss, health, trend, chip: healthChip, point, points, restorePoint, pointNow, _pointDiff: pointDiff, _ghBackup: ghBackup, _ghList: async () => ghList(await ghCfg()), _ghLoad: ghLoad, _ghCheck: ghCheck, _phoneFile: phoneFile, _savesOf: savesOf, snapshot: () => dailyJob(true), _check: check, _gather: gather, _index: index, _getSnap: getSnap, _logs: logs, _restoreKeys: restoreKeys, _cloudBackup: cloudBackup, _cloudLoad: cloudLoad, _cloudList: cloudList, _fileBackup: fileBackup, _gz: gz, _ungz: ungz };
 })();

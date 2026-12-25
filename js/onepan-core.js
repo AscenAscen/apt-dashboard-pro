@@ -199,9 +199,9 @@ const OnePanCore = (() => {
     });
     return out;
   }
-  /** 검색에서 고른 단지 → 저장할 단지 */
-  function fromFinder(x) {
-    const nv = Finder.naver(x.code, x.key);
+  /** 검색에서 고른 단지 → 저장할 단지 (평형 목록을 받아야 해서 기다림) */
+  async function fromFinder(x) {
+    const nv = await Finder.full(x.code, x.key);
     return { n: x.nv, code: x.code, key: x.key, nm: x.nvName || x.name, dn: x.dong || (nv && nv.dn) || '', yr: x.yr || (nv && +String(nv.ua || '').slice(0, 4)) || null,
       hh: x.hh || (nv && nv.hh) || null, kind: x.kind || (nv && nv.t) || '', ps: pyeongsOf(nv), sel: [], q: {}, t: Date.now() };
   }
@@ -343,7 +343,8 @@ const OnePanCore = (() => {
         for (const ak in ar) {
           if (ak.endsWith('d') || Math.floor(parseFloat(ak)) !== g) continue;
           const f = ar[ak], yy = +y * 10000;
-          for (let i = 0; i < f.length; i += 3) out.push({ d: yy + f[i], price: f[i + 2], floor: f[i + 1] });
+          const rk = /[nr]$/.test(ak) ? ak[ak.length - 1] : '';                      // 전세 신규(n)·갱신(r)
+          for (let i = 0; i < f.length; i += 3) out.push({ d: yy + f[i], price: f[i + 2], floor: f[i + 1], rk });
         }
       }
       return out.length ? out.sort((x, z) => z.d - x.d) : null;
@@ -356,14 +357,15 @@ const OnePanCore = (() => {
       const a = scan(box, kind, it.key, g) || scan(box, kind, it.key, g - 1) || scan(box, kind, it.key, g + 1);
       box.memo.set(mk, a); return a;
     }
-    /** base 달까지, per 개월 안의 가장 최근 거래 (없으면 null) */
+    /** base 달까지, per 개월 안의 가장 최근 거래 (없으면 null). 계산 기준(⚙)에 따라 전세는 신규 계약을, 매매는 4층 이상을 먼저 고름 */
     function latest(it, g, kind, base, per) {
       const a = listOf(it, g, kind); if (!a) return null;
-      const hi = (base || nowYm()), lo = ymAdd(hi, -(+per || 12));
-      return a.find(t => ymOfD(t.d) <= hi && ymOfD(t.d) >= lo) || null;
+      const hi = (base || nowYm()), lo = ymAdd(hi, -(+per || 12)), rank = kind === 'rent' ? Basis.rankRent : Basis.rankSale;
+      let one = null; for (const t of a) { const ym = ymOfD(t.d); if (ym > hi) continue; if (ym < lo) break; if (rank(t)) return t; if (!one) one = t; }
+      return one;
     }
     /** 가장 최근 매매 실거래 (실거래 대비 호가 % 용) */
-    function of(it, g) { const a = listOf(it, g, 'sale'); return a && a[0] ? a[0] : null; }
+    function of(it, g) { const a = listOf(it, g, 'sale'); return a && a[0] ? (Basis.noLow() && a.slice(0, 40).find(t => !Basis.isLow(t))) || a[0] : null; }
     /** 2026.12 🏁 순위: 지역의 단지별 달별 매매 건수 (모든 평형 · 직거래 빼고) → Map(단지키 → { YYYYMM: 건수 }) */
     function monthly(code) {
       const box = byCode.get(code); if (!box) return null;
@@ -577,6 +579,7 @@ const OnePanCore = (() => {
   const nowStr = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   /** 올리기: 달별 기록 · 올린 기록 · 수집 실패 표시 · 변동 기록 */
   function applyMany(rd, pm) {
+    try { OpDay.record(pm); } catch (e) { console.warn('[onepan] 하루 한 줄', e); }      // 지역별 그날 평균 호가·매물 수 (달 기록을 덮어쓰기 전에 앞 값과 견줌)
     for (const x of pm.plans) applyRows(x.P.pl, x.ym, x.at, '', true);
     const okInfo = rd.info.filter(f => f.n != null && !f.dup && !f.err);
     S.opts.log = [...okInfo.map(f => ({ at: f.at, ym: f.ym, file: f.name, n: f.n })), ...(S.opts.log || [])].slice(0, 30);
@@ -610,4 +613,40 @@ const OnePanCore = (() => {
 
   return { Real, srcOf, dShort, dFull, saveFill, FILL_PER, RFB_PER, DEF_FILL, FKEY, S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
     SIDO, SIDO_ORDER, sidoCode, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr, readRegion };
+})();
+
+/* ─────────────────────────────────────────────────────────
+   OpDay — 호가 하루 한 줄 (2026.12.24)
+   한판정리에 호가를 올릴 때마다 지역별로 "그날의 평균 호가 · 매물 수"만 한 줄 남김 (같은 달에 여러 번 올리면 달 기록은 덮어쓰지만 이 줄은 쌓임)
+   저장 'apt.opDay.v1' = { 지역코드: { 20261224: [84㎡ 평균 매매, 84 전세, 59 매매, 59 전세, 매매 매물 수 합, 전세 매물 수 합, 카드 수, 앞 수집 대비 매매 변화%, 전세 변화%] } } (만원)
+     · 변화% = 같은 단지·평형끼리 바로 앞에 적혀 있던 값과 견준 가운데값
+     · 지역마다 최근 60일은 모두, 그 앞은 7일에 하나씩, 최대 150줄
+   개인 자료라 동기화(내 계정)에만 들어가고 공개 저장소에는 올라가지 않음
+   ───────────────────────────────────────────────────────── */
+const OpDay = (() => {
+  const K = 'apt.opDay.v1'; let mem = null;
+  const all = () => mem || (mem = Store.get(K, {}) || {}), avg = (a) => (a.length ? Math.round(a.reduce((s, v) => s + v, 0) / a.length) : null), mid = (a) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y), n = b.length >> 1; return +(b.length % 2 ? b[n] : (b[n - 1] + b[n]) / 2).toFixed(2); };
+  const dayOf = (at) => { const m = /(\d{4})-(\d{2})-(\d{2})/.exec(String(at || '')); return m ? +(m[1] + m[2] + m[3]) : U.today(); };
+  /** 올리기 계획(planMany 결과) → 지역·날짜마다 한 줄 */
+  function record(pm) {
+    const by = new Map();
+    for (const pl of pm.plans || []) for (const p of pl.P.pl) {
+      const it = p.it, x = p.x, old = p.old || {}, code = String(it.code || '').slice(0, 5); if (!/^\d{5}$/.test(code)) continue;
+      const k = `${code}|${dayOf(x.at || pl.at)}`, o = by.get(k) || by.set(k, { s84: [], r84: [], s59: [], r59: [], sn: 0, rn: 0, n: 0, ds: [], dr: [] }).get(k), b = x.g >= 80 && x.g <= 86 ? '84' : x.g >= 55 && x.g <= 62 ? '59' : '';
+      o.n++; if (x.sn > 0) o.sn += +x.sn; if (x.rn > 0) o.rn += +x.rn;
+      if (b && x.s > 0) o['s' + b].push(x.s); if (b && x.r > 0) o['r' + b].push(x.r);
+      if (x.s > 0 && old.s > 0 && Math.abs(x.s / old.s - 1) < .5) o.ds.push((x.s / old.s - 1) * 100); if (x.r > 0 && old.r > 0 && Math.abs(x.r / old.r - 1) < .5) o.dr.push((x.r / old.r - 1) * 100);
+    }
+    if (!by.size) return; const A = all();
+    for (const [k, o] of by) { if (o.n < 3) continue; const [c, d] = k.split('|'), M = A[c] = A[c] || {}, prev = M[d];
+      if (prev && prev[6] > o.n * 1.5) continue;                       // 같은 날 일부만 다시 올린 것이면 먼저 올린 전체 값을 남김
+      M[d] = [avg(o.s84), avg(o.r84), avg(o.s59), avg(o.r59), o.sn || null, o.rn || null, o.n, o.ds.length >= 5 ? mid(o.ds) : null, o.dr.length >= 5 ? mid(o.dr) : null]; trim(M); }
+    Store.set(K, A);
+  }
+  function trim(M) {
+    const ds = Object.keys(M).map(Number).sort((a, b) => b - a), T = (d) => new Date(Math.floor(d / 10000), Math.floor(d / 100) % 100 - 1, d % 100).getTime(), t0 = T(ds[0]); let last = Infinity;
+    ds.forEach((d, i) => { const t = T(d); if (i >= 150 || (t0 - t > 60 * 864e5 && last - t < 7 * 864e5)) { delete M[d]; return; } last = t; });
+  }
+  const of = (code) => { const M = all()[code] || {}; return Object.keys(M).map(Number).sort((a, b) => a - b).map(d => { const [s84, r84, s59, r59, sn, rn, n, ds, dr] = M[d]; return { d, s84, r84, s59, r59, sn, rn, n, ds, dr }; }); };
+  return { record, of, codes: () => Object.keys(all()), reload: () => { mem = null; }, KEY: K };
 })();

@@ -125,12 +125,18 @@ const Migration = (() => {
     const me = short2(want);
     const match = (nm) => short2(nm) === me || (['광주', '전남'].includes(me) && /전남광주/.test(nm));
     const j = mg.months.indexOf(end), ms = mg.months.slice(Math.max(0, j - st.per + 1), j + 1).map(String);
-    const inF = new Map(), outF = new Map();
-    ms.forEach(m => (od[m] || []).forEach(([a, b, n]) => { if (match(b) && !match(a)) inF.set(a, (inF.get(a) || 0) + n); if (match(a) && !match(b)) outF.set(b, (outF.get(b) || 0) + n); }));
-    const all = new Set([...inF.keys(), ...outF.keys()]);
-    const nets = [...all].map(s => [s, (inF.get(s) || 0) - (outF.get(s) || 0), inF.get(s) || 0, outF.get(s) || 0]).sort((a, b) => b[1] - a[1]);
+    /* od 는 이미 '순이동'(나간 사람 − 들어온 사람)이고, 같은 두 곳이 방향만 바꿔 두 번 들어 있음 (서울→경기 4,941 · 경기→서울 −4,941).
+       그래서 한 방향만 씀: 우리 시도에서 나가는 줄이 있으면 부호를 뒤집고, 없는 곳만 들어오는 줄로 채움 */
+    const net = new Map();
+    ms.forEach(m => {
+      const one = new Map(), back = new Map();
+      (od[m] || []).forEach(([a, b, n]) => { if (match(a) && !match(b)) one.set(b, (one.get(b) || 0) - n); else if (match(b) && !match(a)) back.set(a, (back.get(a) || 0) + n); });
+      back.forEach((n, s) => { if (!one.has(s)) one.set(s, n); });
+      one.forEach((n, s) => net.set(s, (net.get(s) || 0) + n));
+    });
+    const nets = [...net].sort((a, b) => b[1] - a[1]);
     const mx = Math.max(1, ...nets.map(x => Math.abs(x[1])));
-    const row = ([s, n, i, o]) => `<div class="mgodr"><span class="nm">${U.esc(K.shortSido(s) || s)}</span><span class="bar"><i class="${n >= 0 ? 'pos' : 'neg'}" style="width:${Math.round(Math.abs(n) / mx * 100)}%"></i></span><b class="${n >= 0 ? 'pos' : 'neg'}">${fmt(n)}</b><small>들어옴 ${i.toLocaleString()} · 나감 ${o.toLocaleString()}</small></div>`;
+    const row = ([s, n]) => `<div class="mgodr"><span class="nm">${U.esc(K.shortSido(s) || s)}</span><span class="bar"><i class="${n >= 0 ? 'pos' : 'neg'}" style="width:${Math.round(Math.abs(n) / mx * 100)}%"></i></span><b class="${n >= 0 ? 'pos' : 'neg'}">${fmt(n)}</b><small>${n >= 0 ? '들어온 사람이 더 많음' : '나간 사람이 더 많음'}</small></div>`;
     const ins = nets.filter(x => x[1] > 0).slice(0, 8), outs = nets.filter(x => x[1] < 0).reverse().slice(0, 8);
     box.innerHTML = `<div class="mgodc"><h4>${U.esc(K.shortSido(want))}(으)로 <span class="pos">더 많이 들어온</span> 곳</h4>${ins.map(row).join('') || '<p class="hint">없음</p>'}</div>` +
       `<div class="mgodc"><h4>${U.esc(K.shortSido(want))}에서 <span class="neg">더 많이 나간</span> 곳</h4>${outs.map(row).join('') || '<p class="hint">없음</p>'}</div>`;

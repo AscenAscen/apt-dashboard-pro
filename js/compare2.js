@@ -118,11 +118,15 @@ const Cmp2 = (() => {
     hosp: { name: '가까운 종합병원', get: (a) => L(a, l => near(l.hosp) || '5km 안에서 찾지 못함') },
     star: { name: '가까운 스타벅스', get: (a) => L(a, l => near(l.star) || '2km 안에 없음') },
     hh: { name: '세대수', get: (a) => (a && a.hh ? `${a.hh.toLocaleString()}세대` : '-') },
+    far: { name: '용적률 (건축물대장)', get: (a) => (!a ? null : a.vl ? `${Math.round(a.vl)}%` : '-') },
+    park: { name: '주차 (세대당 대수)', get: (a) => (!a ? null : a.pk && a.pk.per ? `세대당 ${a.pk.per}대 (모두 ${a.pk.pk.toLocaleString()}대${a.pk.pu != null ? `, 지하 ${Math.round(a.pk.pu / a.pk.pk * 100)}%` : ''})` : '-') },
+    heat: { name: '난방 방식', get: (a) => (!a ? null : (a.pk && a.pk.heat) || '-') },
+    down2: { name: '지난 하락장 성적 (2008년 · 2022년)', get: (a) => (!a ? null : !a.dn ? '-' : [['2008년', a.dn.d1, a.dn.r1], ['2022년', a.dn.d2, a.dn.r2]].filter(v => v[1] != null).map(([t, d, r]) => `${t} ${U.pct(d)}${r ? ` (${Math.floor(r / 100)}.${String(r % 100).padStart(2, '0')} 되찾음)` : ' (아직 못 되찾음)'}`).join('\n') || '-') },
     struct: { name: '구조 (계단식/복도식)', get: (a) => (a && a.struct) || '-' },
     by: { name: '연식', get: (a) => (a && a.by ? `${a.by}년` : '-') },
     rooms: { name: '방/화장실 (시세트래킹에 있는 단지)', get: (a) => (a && a.rooms) || '-' },
     supply: { name: '주변 입주 예정 물량 (같은 시, 12개월)', get: (a) => (a && a.supply) || '공급지도에 입주물량 엑셀을 올리면 표시' },
-    peak: { name: '전고점 (2020년 이후 월평균 최고)', get: (a) => (!a ? null : a.st && a.st.peak ? `${U.price(a.st.peak.price)} (${U.ptd(a.st.peak)})` : '-') },
+    peak: { name: '전고점 (2021~2022년 월평균 최고)', get: (a) => (!a ? null : a.st && a.st.peak ? `${U.price(a.st.peak.price)} (${U.ptd(a.st.peak)})` : '-') },
     drop: { name: '전고점 대비 (최근 월평균)', get: (a) => (!a ? null : a.st && a.st.drop != null ? `${U.pct(a.st.drop)}${a.st.recent ? ` · 최근 ${U.price(a.st.recent.price)}` : ''}` : '-') },
   };
 
@@ -370,9 +374,12 @@ const Cmp2 = (() => {
     if (!S.forms.some(f => f.id === ui.formId)) ui.formId = S.forms[0].id;
     ui.ref = 'gangnam';                                               // 기준점은 강남역 고정
   };
-  const saveUi = () => Store.set(UKEY, ui);
+  /** 단지 이름을 다른 탭과 같게 (네이버 이름). 이름은 표시에만 쓰고 저장 열쇠는 번호라 적은 내용은 그대로 */
+  function rename() { let n = 0; ui.items.forEach(c => { const t = Nm.text(cid(c), c.name); if (t && t !== c.name) { c.name = t; n++; } }); return n; }
+  document.addEventListener('atlas:nm', () => { if (inited && rename()) { saveUi(); if (!root.hidden) { paint(); renderMap(); } } });
+  const saveUi = () => { Store.set(UKEY, ui); if (typeof CmpShare !== 'undefined' && ui.items && ui.items.length) CmpShare.put('cmp2', ui.items); };
   const form = () => S.forms.find(f => f.id === ui.formId) || S.forms[0];
-  const locked = () => { if (typeof Vault !== 'undefined' && Vault.isLocked()) { U.toast('잠금 상태입니다. 오른쪽 위 [잠금]을 풀면 고칠 수 있습니다.'); return true; } return false; };
+  const locked = () => { if (typeof Vault !== 'undefined' && Vault.isLocked()) { U.toast('잠금 상태입니다. 오른쪽 위 ⚙ 의 [잠금]을 풀면 고칠 수 있습니다.'); return true; } return false; };
   const newId = (p) => p + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
   const curRef = () => (ui.ref === 'custom' ? { id: 'custom', name: '지도에서 찍은 지점' } : REFS.find(r => r.id === ui.ref) || REFS[0]);
   const longKey = () => `${form().id}|${ui.items.map(cid).sort().join(',')}`;
@@ -467,7 +474,8 @@ const Cmp2 = (() => {
       const t = tr[0] && Math.abs((tr[0].g || 0) - c.g) < 2 ? tr[0] : null;
       let st = null;                                                  // 전고점·전고점 대비 (비교평가 · 지방 양식) — 매매 실거래, 직거래 빼고
       try { const y = new Date().getFullYear(), tr2 = await Data.complexTrades(c.code, c.key, c.g, 2020, y); st = Data.stats(tr2.sale, tr2.rent, true); } catch (e) { st = null; }
-      const out = { loc, st, by: (idx && idx.c && idx.c[c.key]) || (t && +t.buildYear) || null, hh: k ? k[0] : (t && +t.households) || null, struct: (k && k[3]) || (t && t.structure) || '', rooms: t && t.rooms ? `${t.rooms}/${t.baths || '-'}` : '', supply: supplyText(c) };
+      const px = await Data.kaptx(c.code).catch(() => null), dm = await Data.down(c.code).catch(() => null);      // 주차·난방 · 지난 하락장 성적
+      const out = { vl: Data.vlRat(kp, c.key), pk: px ? px(c.key) : null, dn: dm ? dm.get(`${c.code}|${c.key}#${c.g}`) || null : null, loc, st, by: (idx && idx.c && idx.c[c.key]) || (t && +t.buildYear) || null, hh: k ? k[0] : (t && +t.households) || null, struct: (k && k[3]) || (t && t.structure) || '', rooms: t && t.rooms ? `${t.rooms}/${t.baths || '-'}` : '', supply: supplyText(c) };
       if (KMap.ready() && !loc) autos.delete(id);                     // 카카오 값 실패 → 다음에 다시 시도
       return out;
     })();
@@ -710,13 +718,15 @@ const Cmp2 = (() => {
     const f = form(), lg = LG(); if (!ui.items.length) return '';
     return `<div class="c2-titlebar"><label>슬라이드 제목 <input data-long="_title" value="${esc(lg._title || '')}" placeholder="${esc(defTitle())}"></label>${f.layout === 'cases' ? `<label>초록 띠 문구 <input data-long="_sub" value="${esc(lg._sub || '')}" placeholder="비슷한 가격, 과연 가치도 비슷했을까?"></label>` : ''}</div>`;
   }
+  /** 단지 이름 아래 작은 줄: 용적률 · 주차 · 지난 하락장 (항목으로도 넣을 수 있음: 양식 고치기 › 자동) */
+  const moreOf = (a) => { const t = a ? [a.vl ? `용적률 ${Math.round(a.vl)}%` : '', a.pk && a.pk.per ? `주차 세대당 ${a.pk.per}대` : '', a.dn && a.dn.d2 != null ? `2022년 하락장 ${U.pct(a.dn.d2, 0)}` : ''].filter(Boolean).join(' · ') : ''; return t ? `<small style="display:block;margin-top:2px">${esc(t)}</small>` : ''; };
   function tableHtml(x, areas) {
     const f = form(), items = ui.items, n = items.length;
     if (!n) return '<tbody><tr><td class="c2-empty">위 검색창에서 단지를 고르면 칸이 추가됩니다. (1~4개)</td></tr></tbody>';
     const judge = f.layout === 'judge', cases = f.layout === 'cases', sym = (judge || cases) && n === 2, hasGrp = judge && f.rows.some(r => r.group), cs = hasGrp ? 2 : 1;
     const ths = items.map((c, i) => `<th class="c2-h" style="background:${col(i)};color:#fff"><div class="c2-hn">${i + 1}. ${esc(c.name)}</div>
       <div class="c2-hs">${esc(specOf(c, x))}</div><div class="evhead"><select data-area="${i}">${((areas[i] && areas[i].list) || []).map(a => `<option value="${a.g}" ${a.g === c.g ? 'selected' : ''}>${a.g}㎡ (${CONFIG.toPyeong(a.g)}평)</option>`).join('') || `<option value="${c.g}">${c.g}㎡</option>`}</select>
-      <button class="mini danger" data-rm="${i}" title="이 단지 빼기">✕</button></div><small>${esc(c.sgg)} ${esc(c.dong)}</small></th>`);
+      <button class="mini danger" data-rm="${i}" title="이 단지 빼기">✕</button></div><small>${esc(c.sgg)} ${esc(c.dong)}</small>${moreOf(x.a && x.a[cid(c)])}</th>`);
     const head = `<thead><tr><th class="l c2-corner" colspan="${cs}">${esc(f.name)}</th>${ths.map((t, i) => (i === 1 && sym ? '<th class="c2-symh"></th>' : '') + t).join('')}</tr></thead>`;
     const lg = LG(), lab = (r) => `<span class="rowlab">${esc(r.dyn ? String(r.label).replace(/^기준점/, x.refName) : r.label)}</span>`;
     const body = f.rows.map((r, ri) => {
@@ -771,7 +781,7 @@ const Cmp2 = (() => {
     if (ui.items.length >= MAX) return U.toast(`비교는 ${MAX}개까지입니다. 한 칸을 빼고 넣으세요.`);
     const ar = await Finder.areas(x.code, x.key).catch(() => ({ list: [] }));
     const g = +x.g || (ar.best ?? (ar.list[0] && ar.list[0].g) ?? 84);          // 다른 탭에서 평형을 정해 보내면 그 평형
-    const item = { id: `${x.code}|${x.key}#${g}`, code: x.code, key: x.key, g, name: x.name, dong: x.dong, jibun: x.jibun, sido: x.sido, sgg: x.sgg };
+    const item = { id: `${x.code}|${x.key}#${g}`, code: x.code, key: x.key, g, name: x.nvName || Nm.text(`${x.code}|${x.key}`, x.name), dong: x.dong, jibun: x.jibun, sido: x.sido, sgg: x.sgg };
     if (ui.items.some(c => cid(c) === item.id)) return U.toast('이미 넣은 단지입니다.');
     if (form().rows.some(r => r.transit || r.type === 'trn')) trPending.add(trKey(item));        // 새로 넣은 단지만 자동 계산 (새로고침·탭 이동·평형 바꿈에서는 부르지 않음)
     ui.items.push(item); saveUi(); evAuto(); paint(); renderMap();
@@ -1504,6 +1514,7 @@ const Cmp2 = (() => {
 
   async function open() {
     if (!inited) { loadState(); loadUi(); inited = true; frame(); wire(); }
+    if (ui.items.length) { await Nm.ready(ui.items.map(cid), 900); if (rename()) saveUi(); }
     paint();
     renderMap().then(() => { if (kmap) kmap.relayout(); });
   }

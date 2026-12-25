@@ -90,11 +90,11 @@ const Infra = (() => {
     const btn = $('btnInfra'), my = ++seq;
     btn.disabled = true; btn.textContent = '분석 중…';
     try {
-      await KMap.load();
+      await Promise.all([KMap.load(), Nm.ready([`${code}|${key}`])]);
       const pos = await KMap.geocode(r);
       if (!pos) return fail('단지 위치를 찾지 못했습니다.');
       $('inEmpty').hidden = true; $('inBody').hidden = false;
-      $('inTitle').textContent = `${r.sgg} ${r.dong} ${r.name}` + (pos.exact ? '' : ' (동 중심 위치)');
+      $('inTitle').textContent = `${r.sgg} ${r.dong} ${Nm.n(r)}` + (pos.exact ? '' : ' (동 중심 위치)');
       if (!map) {
         map = KMap.create($('inMap'), pos, 5);
         kakao.maps.event.addListener(map, 'click', (e) => road({ lat: e.latLng.getLat(), lng: e.latLng.getLng() }));
@@ -153,7 +153,7 @@ const Infra = (() => {
     clear();
     const { pos, r } = cur;
     map.relayout();
-    shapes.push(KMap.dot(map, pos, r.name, '#ff3b30'));
+    shapes.push(KMap.dot(map, pos, Nm.n(r), '#ff3b30'));
     if (name === 'infra') {
       shapes.push(KMap.circle(map, pos, 1000, '#4f9cff', 0.05), KMap.circle(map, pos, 500, '#ff3b30', 0.08));
       const colors = { SW8: '#34c759', SC4: '#ffcc00', MT1: '#af52de', HP8: '#5ac8fa', AC5: '#8e8e93' };
@@ -179,7 +179,7 @@ const Infra = (() => {
 
   /** ③ 로드뷰를 그 위치로 */
   function road(p) {
-    const msg = $('inRoadMsg');
+    const msg = $('inRoadMsg') || {};                       // 로드뷰가 자리를 채우며 안내 글을 지운 뒤에도 오류 없이
     rvClient.getNearestPanoId(KMap.LL(p), 100, (panoId) => {
       if (panoId == null) { msg.hidden = false; msg.textContent = '이 위치 근처(100m)에는 로드뷰가 없습니다. 지도에서 큰길 쪽을 눌러 보세요.'; return; }
       msg.hidden = true;

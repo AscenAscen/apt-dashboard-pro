@@ -14,7 +14,15 @@ const Grouping = (() => {
     for (let lo = max - step; lo >= min - 1e-9; lo -= step) out.push({ lo: +lo.toFixed(2), hi: +(lo + step).toFixed(2) });
     return out;   // 비싼 가격대가 위
   }
-  const label = (b) => (Math.abs(b.hi - b.lo - 1) < 1e-9 && Number.isInteger(b.lo) ? `${b.lo}억대` : `${b.lo}~${b.hi}억`);
+  /** 가격대 이름. 맨 위 칸에는 그보다 비싼 단지, 맨 아래 칸에는 그보다 싼 단지도 들어가므로 '이상'·'미만'으로 적음 */
+  const label = (b) => {
+    const a = board().bands, i = a.indexOf(b);
+    if (a.length > 1 && i === 0) return `${b.lo}억 이상`;
+    if (a.length > 1 && i === a.length - 1) return `${b.hi}억 미만`;
+    return Math.abs(b.hi - b.lo - 1) < 1e-9 && Number.isInteger(b.lo) ? `${b.lo}억대` : `${b.lo}~${b.hi}억`;
+  };
+  /** 칸 높이 = 글 줄 수 (글이 아래로 잘리지 않게) */
+  const fit = (t) => { t.style.height = 'auto'; if (t.scrollHeight) t.style.height = Math.max(64, t.scrollHeight + 2) + 'px'; else t.rows = Math.max(2, t.value.split('\n').length + 1); };
   const board = () => st.boards[st.cur];
   const save = () => Store.set(KEY, st);
 
@@ -95,6 +103,9 @@ const Grouping = (() => {
       '</tr>').join('');
     const table = $('grpTable');
     table.innerHTML = head + `<tbody>${body}</tbody>`;
+    const fitAll = () => table.querySelectorAll('textarea').forEach(t => { if (t.value.includes('\n') || t.value.length > 14) fit(t); });
+    fitAll(); requestAnimationFrame(fitAll);
+    table.oninput = (e) => { if (e.target.dataset.cell) fit(e.target); };
     table.onchange = (e) => {
       const t = e.target;
       if (t.dataset.cell) { b.cells[t.dataset.cell] = t.value; save(); }
@@ -120,7 +131,7 @@ const Grouping = (() => {
     if (!b.bands.length) return U.toast('가격대를 먼저 만들어 주세요.');
     for (const it of list) {
       const z = ensureZone(it.zone);
-      put(z, `${it.name} ${Tracking.pyeong(it)}`, it.lastSale / 10000);
+      put(z, `${Nm.n(it)} ${Tracking.pyeong(it)}`, it.lastSale / 10000);
     }
     save(); render();
     U.toast(`${list.length}개 단지를 배치했습니다.` + (skipped ? ` (생활권·시세가 없는 ${skipped}개 제외)` : ''));
@@ -137,7 +148,7 @@ const Grouping = (() => {
       const q = Kit.quote(x.rec);
       if (!q || q.s == null) { skip++; continue; }
       const z = ensureZone(by === 'sgg' ? x.sgg : by === 'dong' ? x.dong : (x.rec.zone || x.dong));
-      put(z, `${x.name} ${CONFIG.toPyeong(x.g)}평`, q.s / 10000); n++;
+      put(z, `${Nm.n(x)} ${CONFIG.toPyeong(x.g)}평`, q.s / 10000); n++;
     }
     if (!n) return U.toast('매매 호가를 적은 단지가 없습니다. 전수조사 탭에서 호가를 먼저 적어 주세요.');
     save(); render();
@@ -200,7 +211,7 @@ const Grouping = (() => {
       if (!pick) return;
       const g = +$('grpAddArea').value, y = new Date().getFullYear();
       const tr = await Data.complexTrades(pick.code, pick.key, g, y - 5, y);
-      const last = tr.sale.filter(t => !t.direct).sort((a, b) => b.d - a.d)[0];
+      const last = Basis.lastSale(tr.sale.filter(t => !t.direct));
       let price = last ? last.price : null;
       if (price == null) {
         const v = parseFloat(prompt(`${pick.name} ${CONFIG.toPyeong(g)}평: 최근 5년 매매 실거래가 없습니다.\n넣을 가격을 억 단위로 입력하세요 (예: 12.5)`) || '');
@@ -222,7 +233,7 @@ const Grouping = (() => {
     Data.eachTrade(data.sale, null, (key, t) => {
       if (t.direct) return;
       const id = key + '#' + t.g, cur = m.get(id);
-      if (!cur || t.d > cur.d) m.set(id, { key, g: t.g, d: t.d, price: t.price });
+      if (Basis.sale(cur, t)) m.set(id, { key, g: t.g, d: t.d, price: t.price, floor: t.floor });
     });
     return [...m.values()].map(x => ({ ...x, ...Data.parseKey(x.key) }));
   }
@@ -269,5 +280,5 @@ const Grouping = (() => {
     XLSX.writeFile(wb, `시세그룹핑_${b.name.replace(/[\\/:*?"<>|]/g, '_')}_${U.stamp()}.xlsx`);
   }
 
-  return { init, reload };
+  return { init, reload, fit: () => { const t = $('grpTable'); if (t) t.querySelectorAll('textarea').forEach(x => { if (x.value.trim()) fit(x); }); } };
 })();

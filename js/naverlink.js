@@ -227,6 +227,26 @@ const NaverLink = (() => {
     const sel = new Set((selected || []).map(aid));
     return `<select data-pick="${esc(it.n)}"><option value="">— 고르세요 —</option>${pool.length ? `<optgroup label="후보">${pool.map(a => `<option value="${esc(aid(a))}" ${sel.has(aid(a)) ? 'selected' : ''}>${esc(atxt(a))}</option>`).join('')}</optgroup>` : ''}<optgroup label="같은 지역 비슷한 이름">${extra.map(a => `<option value="${esc(aid(a))}" ${sel.has(aid(a)) ? 'selected' : ''}>${esc(atxt(a))}</option>`).join('')}</optgroup><option value="__none">연결 안 함 (네이버에만 있는 단지)</option></select>`;
   }
+  /* ── 목록이 없는 지역 (2026.12.24): 급한 순서로 — ① 내 기록이 있는 곳 ② 앞마당 판에서 켠 곳 ③ 앞마당 판에 있는 곳. 300세대 이상 단지 수는 실거래 요약(data/cx)에서 셈 ── */
+  let missOnly = 1;
+  async function missing(idx) {
+    const have = new Set(Object.keys((idx && idx.r) || {})), regs = await Data.regions(), byName = new Map(regs.map(r => [`${r[1]}|${r[2]}`, r])), M = new Map();
+    const put = (code, k, n = 1) => { code = String(code || '').slice(0, 5); if (!/^\d{5}$/.test(code) || have.has(code)) return; const o = M.get(code) || M.set(code, { code, mine: 0, on: 0, board: 0, big: null }).get(code); o[k] += n; };
+    for (const x of Tracking.all()) put(x.code, 'mine'); for (const k of Object.keys(Store.get('apt.yard.v1', {}) || {})) put(k.split('|')[0], 'mine'); for (const k of Object.keys(Store.get('apt.land.v1', {}) || {})) put(k.split('|')[0], 'mine'); for (const v of Object.values(Store.get('apt.hold.v1', {}) || {})) put(v.code, 'mine');
+    const groups = (typeof YardMap !== 'undefined' && YardMap.groups && YardMap.groups()) || (Store.get('apt.yardmap.v1', null) || {}).groups || []; for (const g of groups) for (const b of g.boxes || []) { const r = byName.get(`${b.sido}|${b.sgg}`); if (r) put(r[0], b.on ? 'on' : 'board'); }
+    const list = [...M.values()], sds = [...new Set(list.map(o => o.code.slice(0, 2)))];
+    for (const j of await Promise.all(sds.map(s => Data.cx(s).catch(() => null)))) { if (!j || !j.rows) continue; const c = new Map(); for (const r of j.rows) if (r[4] >= HH_MIN && M.has(r[0])) (c.get(r[0]) || c.set(r[0], new Set()).get(r[0])).add(r[1]); c.forEach((s, k) => { M.get(k).big = s.size; }); }
+    const nm = new Map(regs.map(r => [r[0], `${r[1]} ${r[2]}`])); list.forEach(o => { o.label = nm.get(o.code) || o.code; });
+    return list.sort((a, b) => (b.mine > 0) - (a.mine > 0) || (b.on > 0) - (a.on > 0) || (b.big || 0) - (a.big || 0));
+  }
+  async function missHtml(idx) {
+    const L = await missing(idx).catch(e => { console.warn(e); return []; }); if (!L.length) return '';
+    const top = missOnly ? L.slice(0, 12) : L;
+    return `<div class="nlsec"><b>아직 목록이 없는 지역 ${L.length}곳</b> <span class="sub">— 앞마당 판과 내 기록에 있는 지역 가운데, 급한 순서예요</span>
+      <p class="sub">목록이 없으면 한판정리의 [지역 전체 넣기]와 네이버 이름 맞추기를 쓸 수 없어요. 위 순서대로 지역마다 한 번만 모으면 되고, 단지가 새로 생기지 않는 한 다시 할 일은 없어요.</p>
+      <table><tr><th>순서</th><th>지역</th><th class="n">내 기록</th><th>앞마당 판</th><th class="n">${HH_MIN}세대 이상 단지</th></tr>${top.map((o, i) => `<tr><td>${i + 1}</td><td><b>${esc(o.label)}</b></td><td class="n">${o.mine || '-'}</td><td>${o.on ? '켜 둔 곳' : o.board ? '있음' : '-'}</td><td class="n">${o.big == null ? '-' : o.big}</td></tr>`).join('')}</table>
+      <div class="nlrow">${L.length > 12 ? `<button data-missall>${missOnly ? `모두 보기 (${L.length}곳)` : '앞 12곳만 보기'}</button>` : ''}<button data-misscopy="${esc(L.map((o, i) => `${i + 1}. ${o.label}`).join('\n'))}">📋 지역 이름 복사</button></div></div>`;
+  }
   async function render() {
     const m = $('nlModal'); if (!m || m.hidden) return;
     const idx = await fetch(`${CONFIG.DATA_URL}/naver/index.json?t=${Math.floor(Date.now() / 60000)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
@@ -267,6 +287,7 @@ const NaverLink = (() => {
       </div>
       ${work.size > 1 ? `<div class="nltabs">${[...work.values()].map(x => `<button data-region="${esc(x.code)}" class="${x.code === cur ? 'on' : ''}">${esc(x.label || x.code)}</button>`).join('')}</div>` : ''}
       ${body}
+      ${await missHtml(idx)}
       <div class="nlsec"><b>이미 올린 지역</b> <span class="sub">— 자료 저장소(apt-data) data/naver 폴더 기준</span>
         ${up.length ? `<table><tr><th>지역</th><th class="n">네이버 단지</th><th class="n">연결</th><th class="n">${HH_MIN}세대 이상</th><th>날짜</th><th></th></tr>${up.sort((a, b) => String(a[1].label).localeCompare(String(b[1].label), 'ko')).map(([c, x]) => `<tr><td>${esc(x.label || c)}</td><td class="n">${x.n}</td><td class="n">${x.linked} (${x.n ? Math.round(x.linked / x.n * 100) : 0}%)</td><td class="n">${x.big ?? ''}</td><td>${esc(x.at || '')}</td><td><button class="mini" data-open-up="${esc(c)}">다시 보기</button></td></tr>`).join('')}</table>` : '<p class="sub">아직 없어요. 첫 지역을 올리면 여기에 보여요.</p>'}
       </div>
@@ -292,6 +313,8 @@ const NaverLink = (() => {
     if (d.region) { cur = d.region; return render(); }
     if ('openfile' in d) { const fi = $('nlFile'); if (fi) fi.click(); return; }
     if ('export' in d) return exportAll();
+    if ('missall' in d) { missOnly = missOnly ? 0 : 1; return render(); }
+    if ('misscopy' in d) { navigator.clipboard.writeText(d.misscopy).then(() => U.toast('지역 이름을 복사했어요.')).catch(() => U.toast('복사하지 못했어요.')); return; }
     if (d.openUp) return openUploaded(d.openUp);
     if (d.reset) { setOverride(d.reset, null); rematch(cur); return render(); }
     if (d.change) {

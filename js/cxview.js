@@ -34,7 +34,7 @@ const CxView = (() => {
   async function load(id) {
     const q = Kit.parseId(id), regs = await Kit.regions(), reg = regs.get(q.code) || [];
     const nowY = new Date().getFullYear();
-    const [idx, kp, data] = await Promise.all([Data.index(q.code), Data.kapt(q.code), Data.loadYears(q.code, 2020, nowY)]);
+    const [idx, kp, data] = await Promise.all([Data.index(q.code), Data.kapt(q.code), Data.loadYears(q.code, 2020, nowY), Rules.load()]);
     const sale = [], rent = [];
     Data.eachTrade(data.sale, k => k === q.key, (k, t) => sale.push(t));
     Data.eachTrade(data.rent, k => k === q.key, (k, t) => rent.push(t));
@@ -46,15 +46,15 @@ const CxView = (() => {
     const hhMan = anyRec && String(anyRec.households || '').trim() && !anyRec.hhAuto ? parseInt(anyRec.households, 10) : null;
     const hh = hhMan || (kp.m[q.key] ? kp.m[q.key][0] : null);
     const S = sale.filter(t => t.g === g).sort((a, b) => a.d - b.d), R = rent.filter(t => t.g === g).sort((a, b) => a.d - b.d);
-    const real = S.filter(t => !t.direct), last = real[real.length - 1] || null, lastR = R[R.length - 1] || null;
-    const pt = Data.peakTrough(real), { peak, trough } = pt;
+    const real = S.filter(t => !t.direct), last = Basis.lastSale(real), lastR = Basis.lastRent(R);
+    const pt = Data.peakTrough(real, Basis.noLow()), { peak, trough } = pt;
     const d12 = +new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
     const n12 = S.filter(t => t.d >= d12).length;
     const qs = rec ? rec.quotes || {} : {}, ms = Object.keys(qs).map(Number).sort((a, b) => b - a);
     const qS = ms.find(m => qs[m] && qs[m].s != null), qR = ms.find(m => qs[m] && qs[m].r != null);
     const nowS = qS ? qs[qS].s : last ? last.price : null, nowR = qR ? qs[qR].r : (lastR && lastR.d >= d12 ? lastR.price : null);
-    const land = Store.get('apt.land.v1', {});
-    return { ...q, id: gid, g, sido: reg[1] || '', sgg: reg[2] || '', year: idx.c[q.key] || null, hh, hhAuto: !hhMan && !!hh, vl: Data.vlRat(kp, q.key), rec, areas,
+    const land = Store.get('apt.land.v1', {}), xt = await CxExtra.load(q.code, q.key, g).catch(() => null);
+    return { xt, ...q, id: gid, g, sido: reg[1] || '', sgg: reg[2] || '', year: idx.c[q.key] || null, hh, hhAuto: !hhMan && !!hh, vl: Data.vlRat(kp, q.key), rec, areas,
       S, R, last, lastR, peak, trough, n12, qs, ms, qS, qR, nowS, nowR, land: !!land[gid] || Object.keys(land).some(k => k.startsWith(`${q.code}|${q.key}#`)),
       ratio: nowS && nowR ? nowR / nowS * 100 : null, gap: nowS && nowR ? nowS - nowR : null, pt, drop: peak && (qS ? qs[qS].s : pt.recent?.price) ? ((qS ? qs[qS].s : pt.recent.price) / peak.price - 1) * 100 : null };   // 호가, 없으면 최근 월평균
   }
@@ -71,14 +71,14 @@ const CxView = (() => {
     const recent = c.S.map(t => ({ ...t, k: '매매' })).concat(c.R.map(t => ({ ...t, k: '전세' }))).sort((a, b) => b.d - a.d).slice(0, 20);
     const hist = c.ms.filter(m => c.qs[m] && (c.qs[m].s != null || c.qs[m].r != null)).slice(0, 12);
     $('cxBody').innerHTML = `
-      <div class="cxhead"><div><h3>${c.land ? '<span title="랜드마크">★</span> ' : ''}${U.esc(c.name)}</h3>
-        <p class="hint" style="margin:2px 0 0">${U.esc(c.sido)} ${U.esc(c.sgg)} ${U.esc(c.dong)} ${U.esc(c.jibun || '')} · ${c.year ? `${c.year}년 (${age}년차)` : '연식 모름'} · ${c.hh ? `${c.hh.toLocaleString()}세대${c.hhAuto ? ' <small>(자동)</small>' : ''}` : '세대수 모름'}${c.vl ? ` · 용적률 ${Math.round(c.vl)}%` : ''}${c.rec ? ` · 폴더: ${U.esc((c.rec.folders || []).join(', '))}` : ''}</p></div>
+      <div class="cxhead"><div><h3>${c.land ? '<span title="랜드마크">★</span> ' : ''}${U.esc(Nm.text(`${c.code}|${c.key}`, c.name))}${Nm.sub(`${c.code}|${c.key}`, c.name) ? ` <small class="nm2i">실거래 이름 ${U.esc(Nm.sub(`${c.code}|${c.key}`, c.name))}</small>` : ''}</h3>
+        <p class="hint" style="margin:2px 0 0">${U.esc(c.sido)} ${U.esc(c.sgg)} ${U.esc(c.dong)} ${U.esc(c.jibun || '')} · ${c.year ? `${c.year}년 (${age}년차)` : '연식 모름'} · ${c.hh ? `${c.hh.toLocaleString()}세대${c.hhAuto ? ' <small>(자동)</small>' : ''}` : '세대수 모름'}${c.vl ? ` · 용적률 ${Math.round(c.vl)}%` : ''}${c.xt && CxExtra.info(c.xt) ? ` · ${U.esc(CxExtra.info(c.xt))}` : ''}${c.rec ? ` · 폴더: ${U.esc((c.rec.folders || []).join(', '))}` : ''}</p>${Rules.line(c.code, c.nowS, c.g)}</div>
         <div class="cxbtns">${c.rec ? `<button data-cxa="table">시세트래킹 표에서 보기</button>` : `<button class="primary" data-cxa="add">시세트래킹에 담기</button>`}
           <a class="btn" href="${link}" target="_blank" rel="noopener">네이버 부동산</a><a class="btn" href="${kakao}" target="_blank" rel="noopener">카카오맵</a></div></div>
-      <div class="chips cxareas">${chips || '<span class="hint">2020년 이후 거래가 없습니다.</span>'}</div>
+      <div class="chips cxareas">${chips || '<span class="hint">2020년 이후 거래가 없습니다.</span>'}<span class="grow"></span>${Basis.chip()}${Rules.chip()}</div>
       <div class="cxstats">
-        ${stat('최근 매매 실거래', eok(c.last?.price), c.last ? U.date(c.last.d) + (c.last.floor ? ` · ${c.last.floor}층` : '') : '', spS)}
-        ${stat('최근 전세 실거래', eok(c.lastR?.price), c.lastR ? U.date(c.lastR.d) : '')}
+        ${stat('최근 매매 실거래', eok(c.last?.price) + Basis.saleMark(c.last), c.last ? U.date(c.last.d) + (c.last.floor ? ` · ${c.last.floor}층` : '') : '', spS)}
+        ${stat('최근 전세 실거래', eok(c.lastR?.price) + Basis.rentMark(c.lastR), c.lastR ? U.date(c.lastR.d) + (c.lastR.rk === 'n' ? ' · 신규 계약' : '') : '')}
         ${stat('내 최신 호가', c.qS ? eok(c.qs[c.qS].s) : '-', c.qS ? Tracking.ymLabel(c.qS) + (c.qR ? ` · 전세 ${eok(c.qs[c.qR].r)}` : '') : c.rec ? '아직 안 적음' : '시세트래킹에 담으면 적을 수 있어요')}
         ${stat('전고점 (21~22 월평균)', eok(c.peak?.price), (c.peak ? U.ptdn(c.peak) : '기간 내 거래 없음') + (c.pt.warn || c.pt.hot ? ` ${U.ptMark(c.pt)}` : ''))}
         ${stat('전고점 대비', `<span class="${U.cls(c.drop)}">${pct(c.drop, 1)}</span>`, c.trough ? `전저점 ${eok(c.trough.price)} (${U.ptd(c.trough)})` : c.peak ? '전저점 없음 (전고점 뒤 2024년까지 거래 없음)' : '')}
@@ -86,8 +86,9 @@ const CxView = (() => {
         ${stat('1년 매매 거래', `${c.n12}건`, turn == null ? (c.hh ? '' : '세대수를 알면 회전율 계산') : `회전율 ${turn.toFixed(1)}% (세대수 대비)`, spN)}
       </div>
       ${c.S.length || c.R.length ? '<div class="cxchartbar"><span class="hint" style="margin:0">점 = 실거래 · 굵은 선 = 3개월 평균 · 파란 선 = 내 호가 · 빨간 점선 = 전고점</span><span class="ckrange" id="cxRange"></span></div><div class="cxchart"><canvas id="cxChart"></canvas></div>' : ''}
+      ${c.xt ? CxExtra.html(c.xt, c.S) : ''}
       <div class="cxcols">
-        <div><h4>최근 거래 ${recent.length}건</h4><div class="tablewrap short"><table class="grid"><thead><tr><th>계약일</th><th>구분</th><th>층</th><th>가격</th><th></th></tr></thead><tbody>${recent.map(t => `<tr class="${t.direct ? 'dim' : ''}"><td>${U.date(t.d)}</td><td>${t.k}</td><td>${t.floor ?? ''}</td><td class="${t.k === '매매' ? 'sale' : 'rent'}">${eok(t.price)}</td><td>${t.direct ? '직거래' : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">거래 없음</td></tr>'}</tbody></table></div></div>
+        <div><h4>최근 거래 ${recent.length}건</h4><div class="tablewrap short"><table class="grid"><thead><tr><th>계약일</th><th>구분</th><th>층</th><th>가격</th><th></th></tr></thead><tbody>${recent.map(t => `<tr class="${t.direct ? 'dim' : ''}"><td>${U.date(t.d)}</td><td>${t.k}</td><td>${t.floor ?? ''}</td><td class="${t.k === '매매' ? 'sale' : 'rent'}">${eok(t.price)}</td><td class="l">${c.xt ? c.xt.mark(t, t.k) : t.direct ? '직거래' : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="hint">거래 없음</td></tr>'}</tbody></table></div></div>
         <div><h4>내 기록</h4>${c.rec ? `<label class="cxmemo">메모 <textarea id="cxMemo" rows="3" placeholder="임장 소감, 중개사 통화 내용 등">${U.esc(c.rec.memo || '')}</textarea></label><button data-cxa="memo">메모 저장</button>
           <div class="tablewrap short" style="margin-top:8px"><table class="grid"><thead><tr><th>달</th><th>매매 호가</th><th>전세 호가</th></tr></thead><tbody>${hist.map(m => `<tr><td>${Tracking.ymLabel(m)}</td><td>${eok(c.qs[m].s)}</td><td>${eok(c.qs[m].r)}</td></tr>`).join('') || '<tr><td colspan="3" class="hint">적은 호가 없음</td></tr>'}</tbody></table></div>`
           : '<p class="hint">시세트래킹에 담으면 메모와 호가를 적을 수 있습니다.</p>'}</div>
@@ -170,7 +171,7 @@ const CxView = (() => {
     outEl.innerHTML = `<p class="hint" style="margin:0 0 6px">기준: ${c.g}㎡ · 최근 매매 ${eok(baseS)} · ${c.year || '연식 모름'}년 · ${c.hh ? HHB[bb] : '세대수 모름'} — 조건에 맞는 ${res.length.toLocaleString()}곳 중 가까운 순 ${top.length}곳</p>
       <div class="tablewrap short"><table class="grid"><thead><tr><th class="l">단지</th><th>평형</th><th>연식</th><th>세대수</th><th>최근 매매</th><th>전세가율</th><th>전고 대비</th><th>1년 거래</th><th class="l">기준과 차이</th><th></th></tr></thead><tbody>` +
       top.map(r => { const p = Data.parseKey(r.key), rg = regs.get(r.code) || [], id = `${r.code}|${r.key}#${r.g}`;
-        return `<tr><td class="l"><a href="#" class="cxlink" data-cx="${U.esc(id)}">${U.esc(p.name)}</a><br><small>${U.esc(rg[2] || '')} ${U.esc(p.dong)}</small></td><td>${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small></td><td>${r.year || '-'}</td><td>${r.hh ? r.hh.toLocaleString() : '-'}</td>` +
+        return `<tr><td class="l"><a href="#" class="cxlink" data-cx="${U.esc(id)}">${U.esc(Nm.text(id, p.name))}</a><br><small>${U.esc(rg[2] || '')} ${U.esc(p.dong)}</small></td><td>${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small></td><td>${r.year || '-'}</td><td>${r.hh ? r.hh.toLocaleString() : '-'}</td>` +
           `<td class="sale">${eok(r.sale)}<small>${U.date(r.saleD)}</small></td><td>${r.ratio == null ? '-' : r.ratio.toFixed(0) + '%'}</td><td class="${U.cls(r.drop)}">${pct(r.drop, 1)}</td><td>${r.n12}건</td><td class="l"><small>${diff(r)}</small></td>` +
           `<td>${Tracking.has(id) ? '<span class="hint" style="margin:0">담김</span>' : `<button class="mini" data-cxa="addsim" data-id="${U.esc(id)}">담기</button>`}</td></tr>`; }).join('') + '</tbody></table></div>' +
       (n < 10 && res.length > n ? '<button data-cxa="more" style="margin-top:6px">10곳 보기</button>' : '');
@@ -199,6 +200,7 @@ const CxView = (() => {
     const m = modal(); m.hidden = false;
     if (!opt.keepSim) $('cxBody').innerHTML = '<p class="hint">불러오는 중…</p>';
     try { cur = await load(id); } catch (err) { $('cxBody').innerHTML = `<p class="hint">불러오지 못했습니다: ${U.esc(err.message || String(err))}</p>`; return; }
+    await Nm.want([id]).catch(() => {});
     render(cur);
     $('cxModal').querySelector('.modalbox').scrollTop = 0;
     await similar(cur, opt.sim ? 10 : 5);

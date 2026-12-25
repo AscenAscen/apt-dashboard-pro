@@ -44,7 +44,7 @@ const App = (() => {
     opt = opt || {};
     if (typeof TabGroups !== 'undefined') {
       if (TabGroups.REMOVED[name]) name = TabGroups.REMOVED[name];
-      if ((name === 'alerts' || name === 'alerts2') && typeof Access !== 'undefined' && !Access.isOwner()) name = 'start';   // 🔔 알림은 주인만 (js/access.js)
+      if (/^alerts[23]?$/.test(name) && typeof Access !== 'undefined' && !Access.isOwner()) name = 'start';   // 🔔 알림은 주인만 (js/access.js)
       if (!opt.exact && TabGroups.isHost(name)) name = TabGroups.entry(name);
     }
     if (!document.getElementById('tab-' + name)) return;
@@ -58,6 +58,7 @@ const App = (() => {
     lazyOpen(name);
     document.querySelectorAll('.tab').forEach(el => { el.hidden = el.id !== 'tab-' + name; });
     TabTools.open(name);
+    Jump.open(name);
     if (typeof Settings !== 'undefined' && Settings.sync) Settings.sync(host);      // 지금 탭이 [더보기] 안에 있으면 단추에 이름 표시
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === host));     // 묶인 화면이면 대표 탭에 불
     try { sessionStorage.setItem('apt.curTab', name); } catch (e) { /* 무시 */ }      // 새로고침하면 이 탭으로 돌아옴
@@ -71,6 +72,8 @@ const App = (() => {
     if (name === 'market') Market.open();
     if (name === 'invest') Invest.open();
     if (name === 'my') My.open();
+    if (name === 'find' && typeof Find !== 'undefined') Find.open($('fdRoot'));      // 조건으로 단지 찾기 (js/find.js)
+    if (name === 'hold') Hold.open($('hdRoot'));                                    // 보유 단지 장부 (js/hold.js)
     if (name === 'land') Land.open();
     if (name === 'yardmap' && typeof YardMap !== 'undefined') YardMap.open();      // 앞마당 지역 판 (js/yardmap.js)
     if (name === 'onepan' && typeof OnePan !== 'undefined' && OnePan.open) OnePan.open();      // 한판정리 (js/onepan.js)
@@ -84,8 +87,16 @@ const App = (() => {
     if (name === 'cxmap' && typeof CxMap !== 'undefined') CxMap.open();
     if (typeof View3D !== 'undefined') { if (name === 'v3d') View3D.open(); else View3D.leave(); }     // 3D 탭 (js/view3d.js)
     if (typeof Start !== 'undefined') { if (name === 'start') Start.open(); else Start.leave(); }     // 홈 탭 (js/start.js)
+    RegSync.open(name);                                      // 다른 탭에서 고른 지역으로 맞춤 (js/common.js)
+    if (!wait) setTimeout(() => CmpShare.open(name), 120);         // 비교 세 화면 단지 함께 쓰기 (js/common.js)
     if (typeof TabGroups !== 'undefined') { TabGroups.shown(name, opt.anchor); if (opt.anchor) TabGroups.jump(name, opt.anchor); }   // 묶인 탭: 맨 위 [화면 고르기] 줄
   }
+
+  /** 탭 도구 줄에 [기준] · [허가구역·취득세] 단추 채우기 (data-chips="basis rules") */
+  const fillChips = () => document.querySelectorAll('[data-chips]').forEach(e => { const w = e.dataset.chips.split(' '); e.innerHTML = (w.includes('basis') ? Basis.chip() : '') + (w.includes('rules') ? Rules.chip() : ''); });
+  fillChips();
+  document.querySelectorAll('[data-rulesn]').forEach(e => { e.textContent = Rules.on() ? ` · 켜짐 (${Rules.nText(Rules.count())})` : ' · 꺼짐'; });
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gotab]'); if (b) showTab(b.dataset.gotab, { exact: true }); });      // 가이드 › 하고 싶은 일로 찾기
 
   /** 지도 창 열기. 단지 정보(code, key, sido, sgg, dong, jibun, name)가 있으면 됩니다.
       카카오 키가 있으면 카카오맵, 없거나 실패하면 구글 지도로 보여 줍니다. */
@@ -126,6 +137,7 @@ const App = (() => {
     if (stop.startsWith('인증키')) { text += ` · ⚠ ${stop}`; el.classList.add('warn'); }
     if (s.emptyRegions?.length) { text += ` · ⚠ 자료 없는 지역 ${s.emptyRegions.length}곳`; el.title = '지역코드 변경 의심: ' + s.emptyRegions.join(', '); }
     el.textContent = text;
+    const g = $('btnTopSet'); if (g) { g.title = `잠금 · 배경색 · ${text}`; if (text.includes('⚠')) g.dataset.dot = 'warn'; }
   }
 
   /* ── 접속 비밀번호 (js/config.js 의 PASSWORD_HASH) ── */
@@ -231,7 +243,7 @@ const App = (() => {
     if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
   }
   if (typeof Access !== 'undefined') Access.onChange(() => {          // 주인이 아니게 되면 알림 탭에서 나감
-    const cur = document.querySelector('main.tab:not([hidden])'); if (cur && /^tab-alerts2?$/.test(cur.id) && !Access.isOwner()) showTab('start');
+    const cur = document.querySelector('main.tab:not([hidden])'); if (cur && /^tab-alerts[23]?$/.test(cur.id) && !Access.isOwner()) showTab('start');
   });
   return { showMap, showTab, lazyJs };
 })();

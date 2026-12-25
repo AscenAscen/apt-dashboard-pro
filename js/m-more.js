@@ -3,7 +3,7 @@
    찾아보기
    · 단지 검색 · 실거래 (M.openSearch)
    · 공급: 지역(시도 › 시군구)을 고르면 연도별 입주 물량 막대 + 적정 수요선(인구 × 0.5%) + 입주 예정 단지 목록
-           막대를 누르면 그 해 입주 단지만 · 단지를 누르면 평형별 분양가 (자료: data/supply.json 청약홈 · population.json)
+           막대를 누르면 그 해 입주 단지만 · 단지를 누르면 평형별 분양가 (자료: data/movein.json 부동산원 전체 세대 · supply.json 청약홈 일반분양 · population.json)
    · 전수조사 보기: 지역 × 달 묶음별로 적어 둔 호가 (Tracking.allRecords — PC [전수조사] ① 내 조사 기록과 같은 묶음)
            조사 이름·메모·완료 표시는 PC 에서 적은 것을 보여 줌 · 단지를 누르면 단지 상세
    · 알림: 텔레그램 실거래 알림 상태와 최근 보낸 알림 (Google 로그인 · 보기 전용, 단지 등록은 PC)
@@ -28,20 +28,23 @@
   /* ═════════ 공급 ═════════ */
   async function openSupply() {
     const body = M.sheet('<p class="m-empty">공급 자료를 불러오는 중…</p>', { full: true });
-    const [regs, sp, pp] = await Promise.all([regions(), Data.json('supply.json', null).catch(() => null), Data.json('population.json', null).catch(() => null)]);
+    const [regs, sp0, pp, mvj] = await Promise.all([regions(), Data.json('supply.json', null).catch(() => null), Data.json('population.json', null).catch(() => null), Data.movein().catch(() => null)]), sp = sp0 || {};
     if (!body.isConnected) return;
-    const items = ((sp && sp.items) || []).filter(it => it.mv && it.hh);
-    if (!items.length) { body.innerHTML = `<div class="cx-head"><div class="cx-name">공급</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div><p class="m-empty">공급 자료(data/supply.json)를 불러오지 못했어요.</p>`; return; }
+    const api = (sp.items || []).filter(it => it.mv && it.hh), mv = mvj && mvj.items && mvj.items.length ? mvj : null;      // 부동산원: 조합원 몫·임대까지 든 전체 세대 (PC 공급 탭과 같은 자료)
+    if (!api.length && !mv) { body.innerHTML = `<div class="cx-head"><div class="cx-name">공급</div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div><p class="m-empty">공급 자료(data/supply.json)를 불러오지 못했어요.</p>`; return; }
     const pop = (pp && pp.byCode) || {};
     const sidos = [...new Set(regs.map(r => r[1]))];
-    const st = Object.assign({ sido: '서울특별시', sgg: '', year: 0 }, Store.get('apt.m.sup', null) || {});
+    const st = Object.assign({ sido: '서울특별시', sgg: '', year: 0, src: 'all' }, Store.get('apt.m.sup', null) || {});
+    const nz = (s) => String(s || '').replace(/[\s·,()\-]/g, ''), same = new Map(); api.forEach(a => same.set(a.c + nz(a.nm), a));      // 이름이 같은 청약홈 공고 → 분양가 붙이기
+    const twin = (it) => { const a = same.get(it.c + nz(it.nm)); return a && Math.abs(Math.floor(a.mv / 100) * 12 + a.mv % 100 - Math.floor(it.mv / 100) * 12 - it.mv % 100) <= 12 ? a : null; };
     if (!sidos.includes(st.sido)) st.sido = sidos[0];
     const draw = () => {
       const sggs = regs.filter(r => r[1] === st.sido);
       if (st.sgg && !sggs.some(r => r[0] === st.sgg)) st.sgg = '';
       const codes = new Set(st.sgg ? [st.sgg] : sggs.map(r => r[0]));
-      const mine = items.filter(it => codes.has(it.c));
-      const Y = Math.floor(nowYm() / 100), ys = []; for (let y = Y - 2; y <= Y + 4; y++) ys.push(y);
+      const all = !!mv && st.src !== 'api' || !api.length, items = all ? mv.items : api, mine = items.filter(it => codes.has(it.c));
+      const Y = Math.floor(nowYm() / 100), ys = []; for (let y = Y - 2; y <= Y + 4; y++) if (!all || (y >= Math.floor(mv.from / 100) && y <= Math.floor(mv.to / 100))) ys.push(y);
+      const part = (y) => (!all ? '' : y === Math.floor(mv.from / 100) && mv.from % 100 > 1 ? `${mv.from % 100}월~` : y === Math.floor(mv.to / 100) && mv.to % 100 < 12 ? `~${mv.to % 100}월` : '');
       const sum = new Map(ys.map(y => [y, 0])); mine.forEach(it => { const y = Math.floor(it.mv / 100); if (sum.has(y)) sum.set(y, sum.get(y) + it.hh); });
       const cs = [...codes], pk = cs.filter(c => pop[c] && pop[c].pop), people = pk.reduce((t, c) => t + pop[c].pop, 0);
       const demand = pk.length === cs.length && people ? Math.round(people * DEMAND) : null;
@@ -56,7 +59,7 @@
         return `<g class="sp-b" data-y="${y}"><rect x="${padL + i * bw}" y="0" width="${bw}" height="${H}" fill="transparent"/>
           <rect x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0, H - bot - yy).toFixed(1)}" rx="4" fill="${fill}" opacity="${st.year && !sel ? 0.35 : 1}"/>
           <text x="${(x + w / 2).toFixed(1)}" y="${(yy - 6).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="${over ? 'var(--up)' : 'var(--text2)'}">${v ? (v >= 10000 ? (v / 10000).toFixed(1) + '만' : v.toLocaleString()) : ''}</text>
-          <text x="${(x + w / 2).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="11.5" fill="${sel ? 'var(--acc-text)' : 'var(--sub)'}" font-weight="${sel || y === Y ? 700 : 400}">${String(y).slice(2)}년</text></g>`;
+          <text x="${(x + w / 2).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="11.5" fill="${sel ? 'var(--acc-text)' : 'var(--sub)'}" font-weight="${sel || y === Y ? 700 : 400}">${String(y).slice(2)}년${part(y) ? `<tspan font-size="9.5" dx="2">${part(y)}</tspan>` : ''}</text></g>`;
       }).join('');
       const dl = demand ? `<line x1="${padL}" x2="${W - padR}" y1="${yOf(demand).toFixed(1)}" y2="${yOf(demand).toFixed(1)}" stroke="var(--text)" stroke-dasharray="5 4" stroke-width="1.2" opacity=".7"/>
         <text x="${W - padR}" y="${(yOf(demand) - 5).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--text2)">적정 수요 ${demand.toLocaleString()}</text>` : '';
@@ -64,12 +67,13 @@
       const now = nowYm();
       const list = (st.year ? mine.filter(it => Math.floor(it.mv / 100) === st.year) : mine.filter(it => it.mv >= now)).sort((a, b) => a.mv - b.mv || b.hh - a.hh);
       const nextY = sum.get(Y + 1) || 0, thisY = sum.get(Y) || 0;
-      body.innerHTML = `<div class="cx-head"><div class="m-grow"><div class="cx-name">공급 · 입주 물량</div><div class="m-sub">청약홈 자료${sp.asOf ? ` · ${esc(String(sp.asOf).slice(0, 10))} 기준` : ''}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
+      body.innerHTML = `<div class="cx-head"><div class="m-grow"><div class="cx-name">공급 · 입주 물량</div><div class="m-sub">${all ? `부동산원 입주예정 · ${esc(String(mv.base || '').replace(/.*_(\d{4})(\d\d)(\d\d)$/, '$1.$2.$3 조사'))}` : `청약홈 자료${sp.asOf ? ` · ${esc(String(sp.asOf).slice(0, 10))} 기준` : ''}`}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
         <div class="m-row" style="margin-top:12px"><select class="m-input" data-sido aria-label="시도">${sidos.map(s => `<option${s === st.sido ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
           <select class="m-input" data-sgg aria-label="시군구"><option value="">전체</option>${sggs.map(r => `<option value="${r[0]}"${r[0] === st.sgg ? ' selected' : ''}>${esc(r[2])}</option>`).join('')}</select></div>
+        ${mv && api.length ? `<div class="m-chips" style="margin-top:10px"><button class="m-chip${all ? ' on' : ''}" data-src="all">전체 세대</button><button class="m-chip${all ? '' : ' on'}" data-src="api">일반분양만</button></div>` : ''}
         <div class="sp-sum"><div><span>${Y}년 입주</span><b>${thisY.toLocaleString()}</b></div><div><span>${Y + 1}년 입주</span><b>${nextY.toLocaleString()}</b></div><div><span>적정 수요(1년)</span><b>${demand ? demand.toLocaleString() : '-'}</b></div></div>
         <svg class="sp-bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="연도별 입주 물량">${bars}${dl}</svg>
-        <p class="m-note" style="margin:2px 0 8px">막대를 누르면 그 해 입주 단지만 보여요.${demand ? ' 빨간 숫자는 적정 수요보다 많은 해예요.' : ' (인구 자료가 없는 지역은 적정 수요선이 없어요)'} 세대수는 청약홈 공고 기준이라 공고 없이 짓는 단지는 빠질 수 있어요.</p>
+        <p class="m-note" style="margin:2px 0 8px">막대를 누르면 그 해 입주 단지만 보여요.${demand ? ' 빨간 숫자는 적정 수요보다 많은 해예요.' : ' (인구 자료가 없는 지역은 적정 수요선이 없어요)'} ${all ? `조합원 몫과 임대까지 든 30세대 이상 단지의 전체 세대수예요. ${Math.floor(mv.to / 100)}년 ${mv.to % 100}월 입주분까지 있어요.` : '세대수는 청약홈 공고 기준이라 조합원 몫과 공고 없이 짓는 단지는 빠져요.'}</p>
         <div class="m-row" style="justify-content:space-between"><b style="font-size:15px">${st.year ? `${st.year}년 입주 단지` : '입주 예정 단지'} <span class="m-sub">${list.length}곳</span></b>${st.year ? '<button class="m-btn sm" data-all>입주 예정 전체 보기</button>' : ''}</div>
         <div>${list.slice(0, 150).map((it, i) => `<button class="sp-row" data-i="${i}"><span class="sp-mv${it.mv < now ? ' past' : ''}">${ymTxt(it.mv)}</span>
             <span class="sp-nm"><b>${esc(it.nm)}${it.reb ? '<span class="sp-tag">정비</span>' : ''}</b><span class="m-sub">${esc([st.sgg ? '' : it.sg, it.dg].filter(Boolean).join(' '))}</span></span>
@@ -78,8 +82,9 @@
       body.onclick = (e) => {
         const t = e.target, b = t.closest('.sp-b');
         if (b) { const y = +b.dataset.y; st.year = st.year === y ? 0 : y; Store.set('apt.m.sup', st); return draw(); }
+        const sr = t.closest('[data-src]'); if (sr) { st.src = sr.dataset.src; st.year = 0; Store.set('apt.m.sup', st); return draw(); }
         if (t.closest('[data-all]')) { st.year = 0; Store.set('apt.m.sup', st); return draw(); }
-        const r = t.closest('.sp-row'); if (r) supplyItem(list[+r.dataset.i]);
+        const r = t.closest('.sp-row'); if (r) { const it = list[+r.dataset.i]; supplyItem(it, all ? twin(it) : null); }
       };
       body.onchange = (e) => {
         const t = e.target;
@@ -91,12 +96,14 @@
     };
     draw();
   }
-  function supplyItem(it) {
+  function supplyItem(it, tw) {
+    const mvIt = !it.m, src = it; if (tw) it = Object.assign({}, tw, { hh: src.hh, mv: src.mv });
     const rows = (it.m || []).map(m => ({ ty: String(m[0]).replace(/^0+/, ''), a: m[1], n: m[2], p: m[3] })).sort((a, b) => a.a - b.a);
     M.sheet(`<div class="cx-head"><div class="m-grow"><div class="cx-name">${esc(it.nm)}</div><div class="m-sub">${esc(it.ad || [it.sd, it.sg, it.dg].join(' '))}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div>
-      <div class="sp-sum"><div><span>입주</span><b>${ymTxt(it.mv)}</b></div><div><span>세대수</span><b>${it.hh.toLocaleString()}</b></div><div><span>모집 공고</span><b>${it.pub ? `${String(it.pub).slice(2, 4)}.${String(it.pub).slice(4, 6)}` : '-'}</b></div></div>
+      <div class="sp-sum"><div><span>입주</span><b>${ymTxt(it.mv)}</b></div><div><span>세대수</span><b>${it.hh.toLocaleString()}</b></div><div><span>${mvIt ? '종류' : '모집 공고'}</span><b>${mvIt ? esc((src.r && !/임대/.test(src.ty || '') ? '임대 ' : '') + String(src.ty || '-').replace('민간분양', '분양')) : it.pub ? `${String(it.pub).slice(2, 4)}.${String(it.pub).slice(4, 6)}` : '-'}</b></div></div>
+      ${tw ? `<p class="m-sub" style="margin:4px 0 0">아래 평형과 분양가는 일반분양 공고 기준이에요.</p>` : ''}
       ${it.bd ? `<p class="m-sub" style="margin:4px 0 0">시공 ${esc(it.bd)}</p>` : ''}
-      ${rows.length ? `<table class="mt-t"><thead><tr><th>주택형</th><th>전용</th><th>공급</th><th>분양가(최고)</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.ty)}</td><td>${r.a}㎡ <span class="m-sub">${CONFIG.toPyeong(r.a)}평</span></td><td>${r.n ?? '-'}</td><td>${r.p ? eok(r.p) : '-'}</td></tr>`).join('')}</tbody></table>` : '<p class="m-empty">주택형 정보가 없어요.</p>'}
+      ${rows.length ? `<table class="mt-t"><thead><tr><th>주택형</th><th>전용</th><th>공급</th><th>분양가(최고)</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.ty)}</td><td>${r.a}㎡ <span class="m-sub">${CONFIG.toPyeong(r.a)}평</span></td><td>${r.n ?? '-'}</td><td>${r.p ? eok(r.p) : '-'}</td></tr>`).join('')}</tbody></table>` : `<p class="m-empty">${!mvIt ? '주택형 정보가 없어요.' : src.r ? '임대 단지라 분양가가 없어요.' : '이름이 같은 청약홈 공고가 없어 평형과 분양가는 보여 드리지 못해요.'}</p>`}
       ${it.url ? `<a class="m-btn block" style="margin-top:14px" href="${esc(it.url)}" target="_blank" rel="noopener">청약홈 공고 보기 ${I.ext}</a>` : ''}`);
   }
 
@@ -132,7 +139,7 @@
           return `<div class="sv-g${mt.done ? ' done' : ''}"><button class="sv-gh" data-g="${esc(k)}"><span class="m-grow"><b>${esc(regName(regs, g.code))}</b><small>${ymL(g.ym)}${mt.name ? ` · ${esc(mt.name)}` : ''} · ${g.list.length}개 · 동 ${dongs.size}곳${last ? ` · ${esc(last.slice(5).replace('-', '.'))}` : ''}</small></span>
             <span class="sv-avg">${avg != null ? eok(avg) : '-'}<small>평균 매매</small></span><span class="m-sub">${open.has(k) ? '▲' : '▼'}</span></button>
             ${open.has(k) ? `<div class="sv-dl">${mt.memo ? `<p class="m-note" style="padding:8px 14px;margin:0">📝 ${esc(mt.memo)}</p>` : ''}${[...dongs.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ko')).map(([d, xs]) => `<div class="sv-dong">${esc(d || '동 없음')} · ${xs.length}개</div>` +
-              xs.sort((a, b) => (a.q.s ?? 1e12) - (b.q.s ?? 1e12)).map(x => `<button class="sv-cx" data-cx="${gi}|${esc(x.id)}"><span class="m-grow">${x.tracked ? '★ ' : ''}${esc(x.p.name)} <small>${x.p.g}㎡</small></span><span class="v"><b>${x.q.s != null ? eok(x.q.s) : '-'}</b><small>전 ${x.q.r != null ? eok(x.q.r) : '-'}${x.q.sn != null ? ` · 매물 ${x.q.sn}` : ''}</small></span></button>`).join('')).join('')}</div>` : ''}</div>`;
+              xs.sort((a, b) => (a.q.s ?? 1e12) - (b.q.s ?? 1e12)).map(x => `<button class="sv-cx" data-cx="${gi}|${esc(x.id)}"><span class="m-grow">${x.tracked ? '★ ' : ''}${esc(Nm.n(x.p))} <small>${x.p.g}㎡</small></span><span class="v"><b>${x.q.s != null ? eok(x.q.s) : '-'}</b><small>전 ${x.q.r != null ? eok(x.q.r) : '-'}${x.q.sn != null ? ` · 매물 ${x.q.sn}` : ''}</small></span></button>`).join('')).join('')}</div>` : ''}</div>`;
         }).join('') || '<p class="m-empty">아직 조사 기록이 없어요.<br>PC [전수조사] 탭에서 지역을 불러와 호가를 적으면 여기에 쌓여요.</p>'}
         <p class="m-note" style="text-align:center;margin-top:12px">★ = 시세트래킹에 담은 단지 · 조사 이름·메모·완료 표시는 PC [전수조사]에서 적어요</p>`;
     };
@@ -248,6 +255,10 @@
           ${item('home', I.home, '홈 카드', '켜고 끄기 · 순서')}
           ${item('loc', I.pin, '내 위치 표시', '모양·색 · 화면 켜 두기 · 절전')}
           <button class="mo-it" data-act="sync"><span class="mo-ic">${I.cloud}</span><span class="m-grow">동기화 · 백업</span><span data-syncpill="in"></span></button>
+          ${item('undo', '↶', '고친 것 되돌리기', '최근 30번')}
+          ${item('basis', '🎚', '계산 기준', esc(Basis.text()))}
+          ${item('rules', '🏛', '허가구역 · 취득세', Rules.on() ? `켜짐 · 사고 나면 ${Rules.nText(Rules.count())}` : '꺼짐')}
+          ${item('errlog', '🐞', '문제 알리기', '오류 기록 복사')}
           ${standalone() ? '' : item('install', I.home, '앱으로 설치', '홈 화면 아이콘 · 주소창 없이')}</div>
         <div class="mo-gt">PC에서만 쓰는 기능</div><div class="mo-grp" style="padding:12px 14px">
           <p class="m-note" style="margin:0">단지 추가·정리 · 원페이지 · 비교 · 시세그룹핑 · 단지 수 · 위성지도 · 내분석 · 공급지도 엑셀 올리기${(typeof Access === 'undefined' || Access.canCollect()) ? ' · 수집용 엑셀 받기' : ''}</p>
@@ -273,6 +284,10 @@
         if (act === 'loc') return M.Loc ? M.Loc.openSettings() : null;
         if (act === 'sync') return M.openSync();
         if (act === 'install') return install();
+        if (act === 'undo') return Undo.open();
+        if (act === 'basis') return Basis.open(b);
+        if (act === 'rules') return Rules.open();
+        if (act === 'errlog') return ErrLog.open();
       });
     },
   });

@@ -57,12 +57,13 @@ const CK = (() => {
       // 선 끝 값 이름표: ckEnd = true (또는 { fmt }) — 선으로 그린 데이터셋만
       if (o.ckEnd) {
         const dec = o.ckEnd.dec ?? 2, unit = o.ckEnd.unit || '', fmt = (y) => (+y).toFixed(dec) + unit;   // 옵션 안에 함수를 넣으면 Chart.js 가 실행해 버려서 숫자로만 받음
-        const used = [];
+        const used = (o.ckPeak || []).filter(pk => pk.y != null).map(pk => Y.getPixelForValue(pk.y) + 2);      // 전고점 이름표와도 겹치지 않게
         ch.data.datasets.forEach((ds, i) => {
           const m = ch.getDatasetMeta(i); if (m.hidden || ds.ckNoEnd || !(ds.showLine || m.type === 'line' || ds.type === 'line')) return;
           const pts = m.data.filter(p => !p.skip && isFinite(p.y)); if (!pts.length) return;
           const p = pts[pts.length - 1], raw = ds.data[m.data.indexOf(p)], val = raw && typeof raw === 'object' ? raw.y : raw;
-          let y = p.y; while (used.some(u => Math.abs(u - y) < 13)) y += 13; used.push(y);
+          const free = (v) => !used.some(u => Math.abs(u - v) < 13) && v - 7 > A.top + 8 && v - 7 < A.bottom;
+          const y = [0, -13, 13, -26, 26, -39, 39].map(k => p.y + k).find(free) ?? p.y; used.push(y);
           ctx.font = '700 11px ' + Chart.defaults.font.family; ctx.textAlign = 'right'; ctx.fillStyle = C.text();
           ctx.fillText(`${ds.endLabel || ''}${ds.endLabel ? ' ' : ''}${fmt(val)}`, Math.min(p.x, A.right) - 6, y - 7);
         });

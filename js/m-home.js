@@ -104,7 +104,7 @@
     const rows = fs.list.slice(0, 5).map(x => {
       const tag = x.hi ? ' <span class="m-up" style="font-size:11px">신고가</span>' : x.low ? ' <span class="m-sub">호가보다 낮음</span>' : '';
       const p = [x.sp ? `매매 <b>${eok(x.sp)}</b> <span class="m-sub">${md(x.sd)}</span>${tag}` : '', x.rp ? `전세 <b>${eok(x.rp)}</b> <span class="m-sub">${md(x.rd)}</span>` : ''].filter(Boolean).join('<br>');
-      return row(`data-open="${esc(x.id)}"`, `${esc(x.name)} <span class="m-sub">${x.g}㎡</span>`, esc(x.loc), `<span style="font-size:13px">${p}</span>`);
+      return row(`data-open="${esc(x.id)}"`, `${esc(Nm.n(x))} <span class="m-sub">${x.g}㎡</span>`, esc(x.loc), `<span style="font-size:13px">${p}</span>`);
     }).join('');
     return { hero: true, right: `<b class="m-gold">${fs.list.length}곳</b>`, body: `<div class="m-list">${rows}</div>${fs.list.length > 5 ? `<p class="m-sub">그 밖에 ${fs.list.length - 5}곳</p>` : ''}
       <div class="m-row" style="margin-top:8px"><span class="m-sub m-grow">${agoTxt(fs.t)} 확인</span>${mini('data-seen', '확인했어요', true)}</div>` };
@@ -145,7 +145,7 @@
           <div><span style="font-size:26px;font-weight:700" class="${ccls(d.avgCh)}">${sgn(d.avgCh)}</span> <span class="m-sub">평균 매매 호가</span></div>
           <span class="${ccls(d.avgCh) || 'm-sub'}">${spark(d.idx.slice(-8), 92, 34)}</span></div>
         <p class="m-sub" style="margin:6px 0 0">${d.chs.length ? `오른 단지 ${d.up} · 내린 단지 ${d.down} · 그대로 ${same}` : '두 달 이상 호가를 적으면 변동을 계산해요.'}</p>
-        ${top.length ? `<div class="m-list" style="margin-top:6px">${top.map(r => row(`data-open="${esc(r.it.id)}"`, `${esc(r.it.name)} <span class="m-sub">${r.it.g}㎡</span>`, esc(`${r.it.sgg || ''} ${r.it.dong || ''}`), `<b>${eok(r.price)}</b><br><span class="${ccls(r.ch)}" style="font-size:12px">${arrow(r.ch)}</span>`)).join('')}</div>` : ''}`,
+        ${top.length ? `<div class="m-list" style="margin-top:6px">${top.map(r => row(`data-open="${esc(r.it.id)}"`, `${esc(Nm.n(r.it))} <span class="m-sub">${r.it.g}㎡</span>`, esc(`${r.it.sgg || ''} ${r.it.dong || ''}`), `<b>${eok(r.price)}</b><br><span class="${ccls(r.ch)}" style="font-size:12px">${arrow(r.ch)}</span>`)).join('')}</div>` : ''}`,
     };
   }
   function cHoga(d) {
@@ -179,13 +179,13 @@
   function cRise() {
     const need = trkNeed('rise'); if (need) return { body: need };
     const fs = freshState(), L = fs.rise.slice(0, 5);
-    return { right: `<span class="m-sub">${agoTxt(fs.t)} 확인</span>`, body: (L.length ? `<div class="m-list">${L.map(x => row(`data-open="${esc(x.id)}"`, `${esc(x.name)} <span class="m-sub">${x.g}㎡</span>`, esc(x.loc), `<span class="${ccls(x.rise)}" style="font-size:13px">${x.rise >= 0 ? '▲' : '▼'} ${Math.abs(x.rise) >= 100 ? Math.abs(x.rise).toFixed(0) : Math.abs(x.rise).toFixed(1)}%</span><br><span style="font-size:12px">${eok(x.tr)} → <b>${eok(x.p)}</b></span>`)).join('')}</div>` : '<p class="m-sub">전저점이 계산된 단지가 아직 없어요.</p>') +
+    return { right: `<span class="m-sub">${agoTxt(fs.t)} 확인</span>`, body: (L.length ? `<div class="m-list">${L.map(x => row(`data-open="${esc(x.id)}"`, `${esc(Nm.n(x))} <span class="m-sub">${x.g}㎡</span>`, esc(x.loc), `<span class="${ccls(x.rise)}" style="font-size:13px">${x.rise >= 0 ? '▲' : '▼'} ${Math.abs(x.rise) >= 100 ? Math.abs(x.rise).toFixed(0) : Math.abs(x.rise).toFixed(1)}%</span><br><span style="font-size:12px">${eok(x.tr)} → <b>${eok(x.p)}</b></span>`)).join('')}</div>` : '<p class="m-sub">전저점이 계산된 단지가 아직 없어요.</p>') +
       `<p class="m-sub" style="margin:6px 0 0">전저점 = 전고점 뒤~2024년 월평균 바닥 · 최근 월평균 기준</p>` };
   }
   function cRecent() {
     const need = trkNeed('recent'); if (need) return { body: need };
     const fs = freshState(), L = fs.recent.slice(0, 8);
-    return { right: `<span class="m-sub">${agoTxt(fs.t)} 확인</span>`, body: L.length ? `<div class="m-list">${L.map(x => row(`data-open="${esc(x.id)}"`, `${esc(x.name)} <span class="m-sub">${x.g}㎡</span>`, esc(x.loc), `<span style="font-size:13px">${x.k === 's' ? '매매' : '전세'} <b>${eok(x.p)}</b>${x.f ? ` · ${x.f}층` : ''}</span><br><span class="m-sub">${fullD(x.d)}</span>`)).join('')}</div>` : '<p class="m-sub">최근 실거래가 없어요.</p>' };
+    return { right: `<span class="m-sub">${agoTxt(fs.t)} 확인</span>`, body: L.length ? `<div class="m-list">${L.map(x => row(`data-open="${esc(x.id)}"`, `${esc(Nm.n(x))} <span class="m-sub">${x.g}㎡</span>`, esc(x.loc), `<span style="font-size:13px">${x.k === 's' ? '매매' : '전세'} <b>${eok(x.p)}</b>${x.f ? ` · ${x.f}층` : ''}</span><br><span class="m-sub">${fullD(x.d)}</span>`)).join('')}</div>` : '<p class="m-sub">최근 실거래가 없어요.</p>' };
   }
 
   /* ═════ 관심 단지 실거래 (최대 5개) · 관심 단지 그래프 (1개) — 예전 홈과 같은 목록·저장 ═════ */
@@ -220,7 +220,7 @@
     if (!L.length) return { right: '<span class="m-sub">0 / 5</span>', body: `<p class="m-sub">자주 보는 단지를 5개까지 골라 두면 최근 실거래를 한눈에 볼 수 있어요.</p><div class="m-chips" style="margin-top:8px">${mini('data-wpick="watch"', '단지 고르기', true)}</div>` };
     const win = WIN[o.range];
     const rows = L.map(w => {
-      const id = cxId(w), c = cache[id], nm = `${esc(w.name)} <span class="m-sub">${w.g}㎡</span>`, sub = esc(`${w.sgg || ''} ${w.dong || ''}`.trim());
+      const id = cxId(w), c = cache[id], nm = `${esc(Nm.n(w))} <span class="m-sub">${w.g}㎡</span>`, sub = esc(`${w.sgg || ''} ${w.dong || ''}`.trim());
       if (!c) return row(`data-cx="${esc(id)}"`, nm, sub, `<span class="m-sub">${wBusy ? '읽는 중…' : '아직 안 읽음'}</span>`);
       const k = c[o.kind], last = k.last;
       if (!last) return row(`data-cx="${esc(id)}"`, nm, sub, `<span class="m-sub">${o.kind === 'sale' ? '매매' : '전세'} 거래 없음</span>`);
@@ -266,7 +266,7 @@
     const cur = () => (mode === 'watch' ? watchList() : (graphOf() ? [graphOf()] : []));
     const drawList = () => {
       list.innerHTML = `<p class="m-sub">${mode === 'watch' ? `담은 단지 ${cur().length} / 5 · 같은 단지도 평형이 다르면 따로 담아요` : '1개만 볼 수 있어요. 새로 고르면 바뀌어요.'}</p>` +
-        cur().map(w => `<div class="m-row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="m-grow">${esc(w.name)} <span class="m-sub">${w.g}㎡ ${esc(w.sgg || '')}</span></span><button class="m-icon" data-rm="${esc(cxId(w))}" aria-label="빼기">${I.close}</button></div>`).join('');
+        cur().map(w => `<div class="m-row" style="padding:8px 0;border-bottom:1px solid var(--line)"><span class="m-grow">${esc(Nm.n(w))} <span class="m-sub">${w.g}㎡ ${esc(w.sgg || '')}</span></span><button class="m-icon" data-rm="${esc(cxId(w))}" aria-label="빼기">${I.close}</button></div>`).join('');
     };
     drawList();
     q.addEventListener('input', () => {
@@ -321,6 +321,9 @@
     if (!items.length) return { body: `<p class="m-sub">한판정리에 단지를 넣으면 지역별로 억대마다 몇 곳인지 요약해 드려요.</p><div class="m-chips" style="margin-top:8px">${mini('data-go="onepan"', '한판정리 열기', true)}</div>` };
     const byCode = new Map(); items.forEach(it => { const a = byCode.get(it.code) || []; a.push(it); byCode.set(it.code, a); });
     const codes = [...byCode.keys()].sort((a, b) => byCode.get(b).length - byCode.get(a).length);
+    /* 처음 지역: 앞마당으로 켜 둔 지역(단지 많은 순)부터 → 없으면 단지가 가장 많은 지역. 직접 고른 지역이 있으면 그대로 */
+    const yd = Store.get('apt.yardmap.v1', null), on = new Set(((yd && Array.isArray(yd.groups) && yd.groups) || []).flatMap(g => g.boxes || []).filter(b => b && b.on).map(b => `${b.sido}|${b.sgg}`)), isY = (c) => { const r = regBy.get(c); return !!r && on.has(`${r[1]}|${r[2]}`); };
+    if (on.size) codes.sort((a, b) => isY(b) - isY(a) || byCode.get(b).length - byCode.get(a).length);
     let code = Store.get('apt.m.opReg', '') || ''; if (!byCode.has(code)) code = codes[0];
     const bands = new Map(); let latest = 0, priced = 0;
     for (const it of byCode.get(code)) {
@@ -405,7 +408,7 @@
       right: `<span class="m-sub">${ym % 100}월 입력 ${done}/${L.length}</span>`,
       body: `${rc.size > 1 ? `<div class="m-chips" style="margin:4px 0 6px;flex-wrap:nowrap;overflow-x:auto">${regChips}</div>` : ''}
         <div class="m-chips" style="margin:4px 0 6px">${cnt.map(([g, n]) => `<span class="m-chip" title="${esc(g.name)}" style="cursor:default;white-space:nowrap;border-color:${esc(g.color)};color:${esc(g.color)}">${esc(g.k)} ${n}곳</span>`).join('')}<span class="m-sub" style="align-self:center;white-space:nowrap">지난 기록보다 ▲${ups} ▼${dns}</span></div>
-        <div class="m-list">${hLand.map((x, i) => `<button class="m-li" data-hland="${i}"><span class="m-grow"><span style="display:block;font-size:14px"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${esc(gOf(x.l.grade).color)};margin-right:6px"></i>${esc(x.l.name || x.p.name)} <span class="m-sub">${x.p.g}㎡</span></span>
+        <div class="m-list">${hLand.map((x, i) => `<button class="m-li" data-hland="${i}"><span class="m-grow"><span style="display:block;font-size:14px"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${esc(gOf(x.l.grade).color)};margin-right:6px"></i>${esc(Nm.n({ ...x.p, name: x.l.name || x.p.name }))} <span class="m-sub">${x.p.g}㎡</span></span>
             <span class="m-sub">${esc(x.p.dong || '')}${x.q ? ` · ${ymTxt(x.q.ym)} 기록` : ''}</span></span>
             <span style="text-align:right;flex:none">${right(x)}</span></button>`).join('') || '<p class="m-empty">이 지역 랜드마크가 없어요.</p>'}</div>
         ${F.length > hLand.length ? `<div class="m-row" style="margin-top:6px"><span class="m-sub m-grow">외 ${F.length - hLand.length}곳</span>${mini('data-lmore', `${Math.min(10, F.length - hLand.length)}곳 더 보기`)}</div>` : ''}
@@ -548,7 +551,7 @@
       const hi = [], rcL = [[], [], [], [], []], rsL = [[], [], [], [], [], []], ups = []; let few = 0, old = 0;
       for (const s of ser) {
         if (s.t.length < 3) { few++; continue; }
-        const arr = s.t.map(x => ({ d: x[0], price: x[1], floor: x[2] })), lastT = arr[arr.length - 1], pt = Data.peakTrough(arr), pk = pt.peak, tr = pt.trough;
+        const arr = s.t.map(x => ({ d: x[0], price: x[1], floor: x[2] })), lastT = arr[arr.length - 1], pt = Data.peakTrough(arr, Basis.noLow()), pk = pt.peak, tr = pt.trough;
         let top = null; for (const x of arr) if (!top || x.price >= top.price) top = x;
         if (top && top.d >= cut) { let pv = 0; for (const x of arr) if (x.d < top.d && x.price > pv) pv = x.price; if (pv && top.price > pv) hi.push([s.k, s.g, top.price, pv, top.d, top.floor]); }
         if (!pk || lastT.d < yAgo) { old++; continue; }
@@ -572,7 +575,7 @@
     if (!ok) return { right: mini('data-rgedit', '지역'), body: `${sub}${rgMsg ? `<p class="m-sub">${rgMsg}</p>` : ''}<div class="m-chips" style="margin-top:8px">${mini('data-rgrun', '조회', true)}</div><p class="m-sub" style="margin:6px 0 0">신고가·회복률·상승률 세 카드가 함께 갱신돼요.</p>` };
     return { right: mini('data-rgedit', '지역'), body: sub + render(ok) + `<div class="m-row" style="margin-top:8px"><span class="m-sub m-grow">${agoTxt(ok.t)} 조회</span>${mini('data-rgrun', '다시 조회')}</div>` };
   }
-  const cxRow = (x, i, attr, sub) => { const p = Data.parseKey(x[0]); return `<button type="button" class="m-li" ${attr}="${i}"><span class="m-grow"><span style="display:block;font-size:14px">${esc(p.name)} <span class="m-sub">${x[1]}㎡ · ${esc(p.dong)}</span></span><span class="m-sub">${sub}</span></span><span class="m-sub">›</span></button>`; };
+  const cxRow = (x, i, attr, sub) => { const p = Data.parseKey(x[0]); return `<button type="button" class="m-li" ${attr}="${i}"><span class="m-grow"><span style="display:block;font-size:14px">${esc(Nm.text(`${RG().code}|${x[0]}`, p.name))} <span class="m-sub">${x[1]}㎡ · ${esc(p.dong)}</span></span><span class="m-sub">${sub}</span></span><span class="m-sub">›</span></button>`; };
   const cHinew = () => rgCard('지역과 평형을 정하면 최근 새 최고가를 쓴 단지를 찾아 드려요.', (c) => {
     const r = RG(), L = c.hi.l, show = rgMore ? 12 : 3;
     return seg('data-rgdays', r.days, [[30, '30일'], [90, '90일'], [180, '180일']]) + `<p style="margin:10px 0 4px">최근 ${r.days}일 새 최고가 <b>${c.hi.n}곳</b></p>` +
@@ -790,6 +793,7 @@
   function memoAdd() { const i = $('#hMemo'); const x = i ? i.value.trim() : ''; if (!x) return; setA({ notes: [{ t: Date.now(), x: x.slice(0, 80) }, ...notes()].slice(0, 30) }); i.value = ''; draw(); }
   function tdAdd() { const i = $('#hTodo'); const x = i ? i.value.trim() : ''; if (!x) return; setA({ todos: [...todos(), { id: uid(), t: x.slice(0, 60), done: 0 }].slice(-50) }); i.value = ''; draw(); }
 
+  document.addEventListener('atlas:nm', () => { if (root) draw(); });
   M.register('home', {
     mount(el) {
       root = el;
@@ -804,6 +808,7 @@
       el.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'hMemo') { e.preventDefault(); memoAdd(); } if (e.target.id === 'hTodo') { e.preventDefault(); tdAdd(); } });
       draw();
       M.paintPills();
+      setTimeout(() => Nm.want([...Tracking.all().map(x => x.id), ...(RG().code ? [`${RG().code}|`] : [])]).catch(() => {}), 1500);      // 단지 이름을 PC와 같게 (네이버 이름)
       const l = layout();
       if (!autoFresh && Tracking.all().length && (l.on.includes('fresh') || l.on.includes('rise') || l.on.includes('recent') || l.on.includes('hero'))) { autoFresh = true; setTimeout(() => freshCheck(false), 1200); }
       if (!wAuto && l.on.includes('watch')) { const c = lsGet(WKEY, {}), L = watchList(), stale = L.filter(w => !c[cxId(w)] || Date.now() - c[cxId(w)].t > 6 * 3600e3); if (stale.length) { wAuto = true; setTimeout(() => watchRefresh(stale), 2500); } }

@@ -22,41 +22,25 @@ const Land = (() => {
   const all = () => Object.keys(map).map(id => ({ ...Kit.parseId(id), ...map[id] })).sort((a, b) => rank(a.grade) - rank(b.grade) || a.name.localeCompare(b.name, 'ko'));
   /* ── 판 바로 보여 주기 (2026.12) ──
      fast: 단지번호 → 요약 실거래 { sale:{price,d,floor}, peak:{price}, recent:{price}, rent:{price}, fast:1 }
-     자세한 실거래(Real)를 다 읽으면 그쪽이 늘 우선입니다. */
+     자세한 실거래(Real)를 읽은 단지는 그쪽이 늘 우선입니다.
+     2026.12.24: 자세한 실거래는 필요한 것만 받음 — 칸을 누른 단지 · 아래 목록에서 화면에 보이는 줄 · 엑셀을 받을 때 */
   const FKEY = 'atlasLandFast.v1';     // 지난 판 기억 (이 기기에만 · 동기화·백업에는 안 들어감)
   const fast = new Map();
-  const rlOf = (id) => Real.get(id) || fast.get(id) || null;
+  const rlOf = (id) => Real.any(id) || fast.get(id) || null;
   const mkFast = (sale, saleD, floor, peak, recent, rent) => (sale ? { sale: { price: sale, d: saleD, floor: floor ?? '-' }, peak: peak ? { price: peak } : null, recent: recent ? { price: recent } : null, rent: rent ? { price: rent } : null, fast: 1 } : null);
   /** ② 지난번에 그린 판 (이 기기에 기억해 둔 것) */
   function fastFromSnap(list) {
     let j = null; try { j = JSON.parse(localStorage.getItem(FKEY) || 'null'); } catch (e) { /* 무시 */ }
-    if (!j || !j.items) return 0;
+    if (!j || !j.items || (j.b && j.b !== Basis.text())) return 0;      // 계산 기준(⚙)이 바뀌었으면 기억해 둔 판은 안 씀
     let n = 0;
     for (const l of list) { const a = j.items[l.id]; if (!a || fast.has(l.id)) continue; const x = mkFast(...a); if (x) { fast.set(l.id, x); n++; } }
     return n;
   }
-  /** ① 자료 저장소의 단지 요약 (시도마다 파일 1개) → 받은 만큼 fast 를 새 값으로 */
-  async function fastFromCx(list) {
-    const need = new Set(list.map(l => l.id)), sds = [...new Set(list.map(l => String(l.code).slice(0, 2)))];
-    const files = await Promise.all(sds.map(sd => Data.cx(sd).catch(() => null)));
-    let n = 0;
-    for (const j of files) {
-      if (!j || !Array.isArray(j.rows)) continue;
-      const c = {}; (j.cols || []).forEach((k, i) => { c[k] = i; });
-      const at = (r, k, i) => r[c[k] ?? i];
-      for (const r of j.rows) {
-        const id = `${r[0]}|${r[1]}#${r[2]}`; if (!need.has(id)) continue;
-        const x = mkFast(at(r, 'sale', 5), at(r, 'saleD', 6), c.saleF != null ? r[c.saleF] : null, at(r, 'peak', 8), at(r, 'recent', 10), at(r, 'rent', 7));
-        if (x) { fast.set(id, x); n++; }
-      }
-    }
-    return n;
-  }
-  /** 자세한 실거래까지 읽은 뒤 → 다음에 바로 보여 줄 판 기억 */
+  /** 다음에 바로 보여 줄 판 기억 */
   function saveSnap(list) {
     const items = {};
-    for (const l of list) { const r = Real.get(l.id); if (r && r.sale) items[l.id] = [r.sale.price, r.sale.d, r.sale.floor ?? null, r.peak ? r.peak.price : null, r.recent ? r.recent.price : null, r.rent ? r.rent.price : null]; }
-    try { localStorage.setItem(FKEY, JSON.stringify({ v: 1, t: Date.now(), items })); } catch (e) { /* 저장 공간이 없으면 건너뜀 */ }
+    for (const l of list) { const r = Real.any(l.id); if (r && r.sale) items[l.id] = [r.sale.price, r.sale.d, r.sale.floor ?? null, r.peak ? r.peak.price : null, r.recent ? r.recent.price : null, r.rent ? r.rent.price : null]; }
+    try { localStorage.setItem(FKEY, JSON.stringify({ v: 1, t: Date.now(), b: Basis.text(), items })); } catch (e) { /* 저장 공간이 없으면 건너뜀 */ }
   }
 
   /** 랜드마크의 지금 가격: 이 탭의 시세 기록에 적은 매매 호가 → 없으면 최근 실거래 */
@@ -110,36 +94,52 @@ const Land = (() => {
   }
 
   /* ── 화면 ── */
-  /** 실거래 읽기: 지역별로 나눠 6곳씩 동시에 (단지가 많아도 오래 걸리지 않게) */
-  async function loadReal(list) {
-    const by = new Map(); list.forEach(l => { if (!by.has(l.code)) by.set(l.code, []); by.get(l.code).push(l); });
-    const jobs = [...by.values()], total = jobs.length; let done = 0;
-    const msg = document.getElementById('lbMsg'), early = list.some(l => fast.has(l.id));
-    const worker = async () => { while (jobs.length) { const part = jobs.shift(); try { await Real.load(part); } catch (e) { console.warn(e); } done++; if (msg && total > 3) msg.textContent = early ? `판은 요약 자료로 먼저 보여 드려요 · 아래 표에 쓸 자세한 실거래를 읽는 중… 지역 ${done}/${total}` : `실거래를 읽는 중… 지역 ${done}/${total}`; } };
-    await Promise.all(Array.from({ length: 6 }, worker));
-  }
-  let seq = 0;
+  let seq = 0, eye = null, baseSet = false;
   async function render() {
     const my = ++seq, list = all();
     $('ldEmpty').hidden = list.length > 0; $('ldBody').hidden = !list.length;
     if (!list.length) return;
-    const waiting = () => list.some(l => !Real.get(l.id));           // 자세한 실거래를 아직 다 못 읽었으면 판을 먼저
-    if (waiting()) {
-      if (fastFromSnap(list)) await draw(true).catch(console.error);   // ② 지난 판 (0초)
-      if (my !== seq) return;
-      if (await fastFromCx(list).catch(e => { console.warn(e); return 0; })) { if (my !== seq) return; await draw(true).catch(console.error); }   // ① 단지 요약 (최신)
+    if (list.some(l => !Real.any(l.id))) {
+      if (fastFromSnap(list)) await draw().catch(console.error);       // ② 지난 판 (0초)
       if (my !== seq) return;
     }
-    await loadReal(list);
-    if (my !== seq) return;                                            // 그사이 다시 그리기를 시작했으면 이번 것은 그만
+    const miss = await Real.quick(list).catch(e => { console.warn(e); return list; });      // ① 단지 요약 (시도마다 파일 1개)
+    if (my !== seq) return;
+    await draw().catch(console.error);
+    if (miss.length) {                                                 // 요약에 없는 단지(2년 넘게 거래가 없는 평형 등)만 실거래에서 읽음
+      const msg = $('lbMsg');
+      await Real.loadMany(miss, (d, t) => { if (msg && t > 3) msg.textContent = `요약에 없는 단지의 실거래를 읽는 중… 지역 ${d}/${t}`; });
+      if (my !== seq) return;
+      await draw().catch(console.error);
+    }
     saveSnap(list);
+    Nm.want(list.map(l => l.id), () => { if (my === seq) { draw().catch(console.error); table(list); quoteTable(list); [...$('ldBase').options].forEach(o => { const l = map[o.value]; if (l) o.textContent = `[${l.grade}] ${l.sgg} ${Nm.text(o.value, l.name)} ${Kit.parseId(o.value).g}㎡`; }); } });
     table(list);
     quoteTable(list);
     const b = $('ldBase').value;
-    $('ldBase').innerHTML = list.map(l => `<option value="${U.esc(l.id)}">[${l.grade}] ${U.esc(l.sgg)} ${U.esc(l.name)} ${l.g}㎡</option>`).join('');
-    if (map[b]) $('ldBase').value = b;
+    $('ldBase').innerHTML = list.map(l => `<option value="${U.esc(l.id)}">[${l.grade}] ${U.esc(l.sgg)} ${U.esc(Nm.text(l.id, l.name))} ${l.g}㎡</option>`).join('');
+    if (map[b] && baseSet) $('ldBase').value = b; else await firstBase(list);
     gap();
-    draw();
+  }
+  /** 기준 랜드마크의 처음 값: 내 단지(시세트래킹)가 가장 많은 시군구 → 없으면 같은 시도의 랜드마크 (예전엔 늘 목록 맨 앞) */
+  async function firstBase(list) {
+    const n = new Map(), add = (k) => n.set(k, (n.get(k) || 0) + 1);
+    try { (await Kit.records(true)).forEach(x => { add(x.code); add('s' + String(x.code).slice(0, 2)); }); } catch (e) { return; }
+    const best = [...list].map(l => ({ l, a: n.get(l.code) || 0, b: n.get('s' + String(l.code).slice(0, 2)) || 0 })).filter(x => x.a || x.b).sort((x, y) => y.a - x.a || y.b - x.b || rank(x.l.grade) - rank(y.l.grade))[0];
+    if (!best) return;
+    $('ldBase').value = best.l.id;
+    if (!best.a && $('ldVs').value === 'sgg') $('ldVs').value = 'sido';      // 같은 시군구에 내 단지가 없으면 시도로 넓혀 보여 줌
+  }
+  /** 목록에서 화면에 보이는 줄의 지역만 자세히 읽어 전저점·12개월 흐름을 채움 */
+  function watchRows() {
+    if (eye) eye.disconnect();
+    if (typeof IntersectionObserver === 'undefined') return;
+    eye = new IntersectionObserver((es) => {
+      const ids = es.filter(e => e.isIntersecting).map(e => e.target.dataset.id).filter(id => map[id] && !Real.get(id)); if (!ids.length) return;
+      const codes = new Set(ids.map(id => Kit.parseId(id).code));
+      Real.loadMany(all().filter(l => codes.has(l.code)), (d, t, part) => part.forEach(l => { const tr = [...$('ldTable').querySelectorAll('tbody tr')].find(x => x.dataset.id === l.id); if (tr && map[l.id]) { const h = document.createElement('tbody'); h.innerHTML = rowHtml({ ...l, ...map[l.id] }); tr.innerHTML = h.firstChild.innerHTML; } }), 3);
+    }, { rootMargin: '80px 0px' });
+    $('ldTable').querySelectorAll('tbody tr[data-id]').forEach(tr => eye.observe(tr));
   }
 
   function info(l) {
@@ -148,17 +148,22 @@ const Land = (() => {
     const dv = p ? (p.quoted ? p.v : (Data.refPrice(rl) ?? p.v)) : null;      // 하락률·상승률: 호가, 없으면 최근 월평균
     return { p, rl, peak, trough, drop: dv && peak ? (dv / peak - 1) * 100 : null, rise: dv && trough ? (dv / trough - 1) * 100 : null };
   }
-  function table(list) {
-    $('ldTable').innerHTML = '<thead><tr><th>등급</th><th class="l">지역</th><th class="l">단지</th><th>평형</th><th>지금 가격</th><th>최근 실거래</th><th>전고점</th><th>전고 대비</th><th>전저점</th><th>전저 대비</th><th>12개월 실거래</th><th>세대수</th><th class="c">관리</th></tr></thead><tbody>' +
-      list.map(l => { const x = info(l); return `<tr data-id="${U.esc(l.id)}"><td><select class="st" data-grade>${CONFIG.GRADES.map(g => `<option value="${g.k}" ${g.k === l.grade ? 'selected' : ''}>${g.k}</option>`).join('')}</select></td>` +
-        `<td class="l">${U.esc(l.sgg)} ${U.esc(l.dong)}</td><td class="l"><b style="color:${grade(l.grade).color}">●</b> <a href="#" class="cxlink" data-cx="${U.esc(l.id)}">${U.esc(l.name)}</a></td><td>${l.g}㎡<small>${CONFIG.toPyeong(l.g)}평</small></td>` +
-        `<td class="sale">${x.p ? U.price(x.p.v) + (x.p.quoted ? '' : ' <span class="star">실</span>') : '-'}</td><td>${x.rl.sale ? `${U.price(x.rl.sale.price)}<small>${U.date(x.rl.sale.d)}${Kit.badge(x.rl.sale.d)}</small>` : '-'}</td>` +
-        `<td>${x.peak ? `${U.price(x.peak)}<small>${x.rl.peak && x.rl.peak.price === x.peak ? U.ptd(x.rl.peak) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.drop)}">${U.pct(x.drop)}</td>` +
-        `<td>${x.trough ? `${U.price(x.trough)}<small>${x.rl.trough && x.rl.trough.price === x.trough ? U.ptd(x.rl.trough) : '직접 입력'}</small>` : '-'}</td><td class="${U.cls(x.rise)}">${U.pct(x.rise)}</td><td>${Kit.spark(x.rl.mon || [])}</td><td>${x.rl.hh ? x.rl.hh.toLocaleString() : '-'}</td>` +
-        `<td class="c"><button class="mini" data-track>${Tracking.has(l.id) ? '★' : '트래킹 담기'}</button> <button class="mini danger" data-del>빼기</button></td></tr>`; }).join('') + '</tbody>';
+  function rowHtml(l) {
+    const x = info(l), wait = x.rl.fast ? '<small class="ldwait">…</small>' : '-', when = (t, v) => (t && t.price === v ? (x.rl.fast ? '' : U.ptd(t)) : '직접 입력');
+    return `<tr data-id="${U.esc(l.id)}"><td><select class="st" data-grade>${CONFIG.GRADES.map(g => `<option value="${g.k}" ${g.k === l.grade ? 'selected' : ''}>${g.k}</option>`).join('')}</select></td>` +
+      `<td class="l">${U.esc(l.sgg)} ${U.esc(l.dong)}</td><td class="l"><b style="color:${grade(l.grade).color}">●</b> <a href="#" class="cxlink" data-cx="${U.esc(l.id)}">${U.esc(Nm.text(l.id, l.name))}</a>${Nm.small(l.id, l.name)}</td><td>${l.g}㎡<small>${CONFIG.toPyeong(l.g)}평</small></td>` +
+      `<td class="sale">${x.p ? U.price(x.p.v) + (x.p.quoted ? '' : ' <span class="star">실</span>') : '-'}</td><td>${x.rl.sale ? `${U.price(x.rl.sale.price)}<small>${U.date(x.rl.sale.d)}${Kit.badge(x.rl.sale.d)}</small>` : '-'}</td>` +
+      `<td>${x.peak ? `${U.price(x.peak)}<small>${when(x.rl.peak, x.peak)}</small>` : '-'}</td><td class="${U.cls(x.drop)}">${U.pct(x.drop)}</td>` +
+      `<td>${x.trough ? `${U.price(x.trough)}<small>${when(x.rl.trough, x.trough)}</small>` : wait}</td><td class="${U.cls(x.rise)}">${x.rise == null ? wait : U.pct(x.rise)}</td><td>${x.rl.fast ? wait : Kit.spark(x.rl.mon || [])}</td><td>${x.rl.hh ? x.rl.hh.toLocaleString() : '-'}</td>` +
+      `<td class="c"><button class="mini" data-track>${Tracking.has(l.id) ? '★' : '트래킹 담기'}</button> <button class="mini danger" data-del>빼기</button></td></tr>`;
   }
-  function excel() {
+  function table(list) {
+    $('ldTable').innerHTML = '<thead><tr><th>등급</th><th class="l">지역</th><th class="l">단지</th><th>평형</th><th>지금 가격</th><th>최근 실거래</th><th>전고점</th><th>전고 대비</th><th>전저점</th><th>전저 대비</th><th>12개월 실거래</th><th>세대수</th><th class="c">관리</th></tr></thead><tbody>' + list.map(rowHtml).join('') + '</tbody>';
+    watchRows();
+  }
+  async function excel() {
     const list = all();
+    if (list.some(l => !Real.get(l.id))) { U.toast('전저점까지 담으려고 실거래를 자세히 읽는 중이에요. 잠시만 기다려 주세요.'); await Real.loadMany(list); table(list); }
     U.download(`랜드마크_${U.stamp()}`, [{ name: '랜드마크 단지', rows: [['등급', '시도', '시군구', '동', '단지', '전용㎡', '지금 가격(만원)', '호가 여부', '최근 실거래(만원)', '전고점(만원)', '전고 대비(%)', '전저점(만원)', '전저 대비(%)', '세대수'],
       ...list.map(l => { const x = info(l); return [l.grade, l.sido, l.sgg, l.dong, l.name, l.g, x.p?.v ?? '', x.p ? (x.p.quoted ? '호가' : '실거래') : '', x.rl.sale?.price ?? '', x.peak ?? '', x.drop == null ? '' : +x.drop.toFixed(1), x.trough ?? '', x.rise == null ? '' : +x.rise.toFixed(1), x.rl.hh || '']; })] }]);
   }
@@ -173,7 +178,7 @@ const Land = (() => {
     $('ldQuotes').innerHTML = '<thead><tr><th rowspan="2">등급</th><th rowspan="2" class="l">단지</th><th rowspan="2">평형</th>' +
       ms.map((m, k) => `<th colspan="4" class="grp c">${Kit.ymText(m)}${k === 0 ? ' · 최신' : ''} <button class="mini" data-delm="${m}" title="이 달 기록 삭제">×</button></th>`).join('') + '</tr><tr>' +
       ms.map(() => QF.map(f => `<th>${f[1]}</th>`).join('')).join('') + '</tr></thead><tbody>' +
-      list.map(l => `<tr data-id="${U.esc(l.id)}"><td><b style="color:${grade(l.grade).color}">${U.esc(l.grade)}</b></td><td class="l">${U.esc(l.sgg)} ${U.esc(l.dong)} <b>${U.esc(l.name)}</b></td><td>${l.g}㎡<small>${CONFIG.toPyeong(l.g)}평</small></td>` +
+      list.map(l => `<tr data-id="${U.esc(l.id)}"><td><b style="color:${grade(l.grade).color}">${U.esc(l.grade)}</b></td><td class="l">${U.esc(l.sgg)} ${U.esc(l.dong)} <b>${U.esc(Nm.text(l.id, l.name))}</b></td><td>${l.g}㎡<small>${CONFIG.toPyeong(l.g)}평</small></td>` +
         ms.map(m => QF.map(f => { const mny = f[0] === 's' || f[0] === 'r', at = mny && l.quotes?.[m]?.[f[0]] != null ? qdText(l.qt?.[m]) : '';
           return `<td><input class="num" inputmode="decimal" data-m="${m}" data-f="${f[0]}" value="${val(l, m, f[0])}" placeholder="${mny ? '억' : '개'}">${at ? `<small class="qd" title="${at} 입력">${at}</small>` : ''}</td>`; }).join('')).join('') + '</tr>').join('') + '</tbody>';
   }
@@ -189,32 +194,73 @@ const Land = (() => {
     const base = all().find(l => l.id === $('ldBase').value), vs = $('ldVs').value;
     if (!base) { $('ldGap').innerHTML = ''; return; }
     let mine = (await Kit.records(true)).filter(x => x.id !== base.id && (vs === 'all' || (vs === 'sido' ? x.sido === base.sido : x.code === base.code)));
-    await Real.load(mine);
+    await Real.loadMany(await Real.quick(mine));
     const bp = price(base);
     const rows = mine.map(x => { const r = My.calc(x), q = r.q; return { r, pct: bp && r.s ? r.s / bp.v * 100 : null, diff: bp && r.s ? bp.v - r.s : null,
       prev: bp?.p && q?.p?.s ? bp.p - q.p.s : null }; }).sort((a, b) => (b.r.s || 0) - (a.r.s || 0));
-    $('ldGap').innerHTML = `<thead><tr><th class="l">단지</th><th>평형</th><th>내 단지 가격</th><th>랜드마크 가격<small>${U.esc(base.name)} ${base.g}㎡</small></th><th>격차 (랜드마크 − 내 단지)</th><th>랜드마크 대비</th><th>지난 기록의 격차</th><th>격차 변화</th></tr></thead><tbody>` +
+    $('ldGap').innerHTML = `<thead><tr><th class="l">단지</th><th>평형</th><th>내 단지 가격</th><th>랜드마크 가격<small>${U.esc(Nm.text(base.id, base.name))} ${base.g}㎡</small></th><th>격차 (랜드마크 − 내 단지)</th><th>랜드마크 대비</th><th title="지난 5년 실거래로 본 평소 비율과 최근 넉 달 비율">평소 비율과 견주기</th><th>지난 기록의 격차</th><th>격차 변화</th></tr></thead><tbody>` +
       (rows.length ? rows.map(({ r, pct, diff, prev }) => { const chg = prev != null && diff != null ? diff - prev : null;
-        return `<tr><td class="l">${U.esc(r.sgg)} ${U.esc(r.dong)} <b>${U.esc(r.name)}</b></td><td>${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small></td><td class="sale">${r.s == null ? '-' : U.price(r.s) + (r.sQ ? '' : ' <span class="star">실</span>')}</td>` +
-          `<td>${bp ? U.price(bp.v) + (bp.quoted ? '' : ' <span class="star">실</span>') : '-'}</td><td>${diff == null ? '-' : U.diff(diff)}</td><td><b>${pct == null ? '-' : pct.toFixed(0) + '%'}</b></td>` +
+        return `<tr><td class="l">${U.esc(r.sgg)} ${U.esc(r.dong)} <b>${U.esc(Nm.text(r.id, r.name))}</b></td><td>${r.g}㎡<small>${CONFIG.toPyeong(r.g)}평</small></td><td class="sale">${r.s == null ? '-' : U.price(r.s) + (r.sQ ? '' : ' <span class="star">실</span>')}</td>` +
+          `<td>${bp ? U.price(bp.v) + (bp.quoted ? '' : ' <span class="star">실</span>') : '-'}</td><td>${diff == null ? '-' : U.diff(diff)}</td><td><b>${pct == null ? '-' : pct.toFixed(0) + '%'}</b></td><td data-us="${U.esc(r.id)}"><small>…</small></td>` +
           `<td>${prev == null ? '<small>지난 호가 없음</small>' : U.diff(prev)}</td><td class="${U.cls(chg)}">${chg == null ? '-' : U.diff(chg) + `<small>${chg > 0 ? '벌어짐' : chg < 0 ? '좁혀짐' : ''}</small>`}</td></tr>`; }).join('')
-        : '<tr><td colspan="8" style="color:var(--sub);padding:20px">견줄 내 단지가 없습니다. 시세트래킹에 단지를 담거나 "견줄 단지" 범위를 넓혀 보세요.</td></tr>') + '</tbody>';
+        : '<tr><td colspan="9" style="color:var(--sub);padding:20px">견줄 내 단지가 없습니다. 시세트래킹에 단지를 담거나 "견줄 단지" 범위를 넓혀 보세요.</td></tr>') + '</tbody>';
+    fillUsual(rows.slice(0, 60), base);
+  }
+
+  /* ── 평소 비율 (2026.12.24) ──
+     내 단지 ÷ 랜드마크 를 달마다 구해(앞뒤 석 달 실거래 평균, 1~3층·직거래 빼고) 지난 5년 가운데값 = "평소", 최근 넉 달 가운데값 = "지금".
+     지금이 평소보다 낮으면 랜드마크에 견줘 덜 오른(더 떨어진) 단지 */
+  const mCache = new Map(), rCache = new Map();
+  const mi = (ym) => Math.floor(ym / 100) * 12 + ym % 100 - 1, mid = (a) => { const b = [...a].sort((x, y) => x - y), n = b.length >> 1; return b.length % 2 ? b[n] : (b[n - 1] + b[n]) / 2; };
+  function months3(id) {
+    if (!mCache.has(id)) mCache.set(id, (async () => {
+      const p = Kit.parseId(id), y = new Date().getFullYear(), t = await Data.complexTrades(p.code, p.key, +p.g, y - 6, y), m = new Map();
+      for (const x of t.sale) if (!x.direct && !Basis.isLow(x)) { const k = mi(Math.floor(x.d / 100)), o = m.get(k) || m.set(k, [0, 0]).get(k); o[0] += x.price; o[1]++; }
+      const n = new Date(), end = n.getFullYear() * 12 + n.getMonth(), out = new Map();
+      for (let k = end - 61; k <= end; k++) { let s = 0, c = 0; for (let j = k - 1; j <= k + 1; j++) { const o = m.get(j); if (o) { s += o[0]; c += o[1]; } } if (c) out.set(k, s / c); }
+      return out;
+    })());
+    return mCache.get(id);
+  }
+  async function ratioOf(id, baseId) {
+    const key = id + '>' + baseId; if (rCache.has(key)) return rCache.get(key);
+    const [a, b] = await Promise.all([months3(id), months3(baseId)]), n = new Date(), end = n.getFullYear() * 12 + n.getMonth(), old = [], now = [], line = [];
+    for (let k = end - 60; k <= end; k++) { const r = a.has(k) && b.has(k) ? a.get(k) / b.get(k) * 100 : null; line.push(r); if (r == null) continue; if (k >= end - 3) now.push(r); else if (k <= end - 6) old.push(r); }
+    const o = old.length >= 12 && now.length ? { usual: mid(old), now: mid(now), gap: mid(now) - mid(old), n: old.length, line } : { n: old.length, line, few: 1 };
+    rCache.set(key, o); return o;
+  }
+  let gapSeq = 0;
+  async function fillUsual(rows, base) {
+    const my = ++gapSeq, box = $('ldUsual'), got = []; if (!rows.length) { box.textContent = ''; return; }
+    box.textContent = '평소 비율을 계산하는 중이에요…';
+    for (const { r } of rows) {
+      const o = await ratioOf(r.id, base.id).catch(() => null); if (my !== gapSeq) return;
+      const td = $('ldGap').querySelector(`td[data-us="${CSS.escape(r.id)}"]`); if (!td) continue;
+      if (!o || o.few) { td.innerHTML = '<small>거래가 적어 알 수 없음</small>'; continue; }
+      got.push({ r, o }); const g = Math.round(o.gap * 10) / 10;
+      td.innerHTML = `평소 ${o.usual.toFixed(0)}% → 지금 <b>${o.now.toFixed(0)}%</b> <span class="${U.cls(g)}">${g > 0 ? '+' : ''}${g.toFixed(1)}%p</span>${Kit.spark(o.line.filter((v, i) => i % 2 === 0 || v != null), 70, 20)}`;
+    }
+    const s = got.filter(x => x.o.gap <= -3).sort((a, b) => a.o.gap - b.o.gap).slice(0, 3);
+    box.innerHTML = !got.length ? '견줄 만큼 거래가 모인 단지가 없어요.' : s.length ? `랜드마크에 견줘 <b>평소보다 싸진 단지</b>: ${s.map(x => `${U.esc(Nm.text(x.r.id, x.r.name))} ${x.r.g}㎡ (평소 ${x.o.usual.toFixed(0)}% → 지금 ${x.o.now.toFixed(0)}%)`).join(' · ')}` : '지금은 평소보다 뚜렷하게 싸진 단지가 없어요. (평소 비율에서 3%p 넘게 내려간 곳이 없음)';
   }
 
   /* ── 지도 ── */
+  let cardId = '';
   function card(l) {
+    if (!Real.get(l.id)) Real.loadMany([l]).then(() => { if (cardId === l.id && Real.get(l.id)) card(l); });      // 칸을 누른 단지만 자세히 읽음
+    cardId = l.id;
     const x = info(l), q = Kit.quote(map[l.id]);
     const c = (k, v, s = '', cls = '') => `<div class="card"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
     $('ldCard').innerHTML = [
-      c(`<b style="color:${grade(l.grade).color}">●</b> ${U.esc(grade(l.grade).name)}`, U.esc(l.name), `${U.esc(l.sgg)} ${U.esc(l.dong)} · ${l.g}㎡(${CONFIG.toPyeong(l.g)}평)${x.rl.hh ? ` · ${x.rl.hh.toLocaleString()}세대` : ''}`),
+      c(`<b style="color:${grade(l.grade).color}">●</b> ${U.esc(grade(l.grade).name)}`, Nm.html(l.id, l.name), `${U.esc(l.sgg)} ${U.esc(l.dong)} · ${l.g}㎡(${CONFIG.toPyeong(l.g)}평)${x.rl.hh ? ` · ${x.rl.hh.toLocaleString()}세대` : ''}`),
       c('지금 가격', x.p ? U.price(x.p.v) : '-', x.p ? (x.p.quoted ? `적어 둔 호가 (${Kit.ymText(q.ym)})` : '최근 실거래 기준') : '', 'sale'),
       c('최근 실거래', x.rl.sale ? U.price(x.rl.sale.price) : '-', x.rl.sale ? `${U.date(x.rl.sale.d)} · ${x.rl.sale.floor}층 ${Kit.badge(x.rl.sale.d)}` : ''),
-      c('전고 대비', U.pct(x.drop), x.rl.peak ? `전고점 ${U.price(x.rl.peak.price)} (${U.ptd(x.rl.peak)})` : '', U.cls(x.drop)),
-      c('12개월 실거래 흐름', Kit.spark(x.rl.mon || [], 130, 30), `최근 90일 매매 ${x.rl.n90 ?? 0}건 · <button class="mini" data-open="${U.esc(l.id)}">실거래 그래프</button>`),
+      c('전고 대비', U.pct(x.drop), x.rl.peak ? `전고점 ${U.price(x.rl.peak.price)}${x.rl.fast ? '' : ` (${U.ptd(x.rl.peak)})`}` : '', U.cls(x.drop)),
+      c('12개월 실거래 흐름', x.rl.fast ? '<small>읽는 중…</small>' : Kit.spark(x.rl.mon || [], 130, 30), `${x.rl.fast ? '' : `최근 90일 매매 ${x.rl.n90 ?? 0}건 · `} <button class="mini" data-open="${U.esc(l.id)}">실거래 그래프</button>`),
     ].join('') + `<div style="grid-column:1/-1">${Loc.summary(l)}</div>`;      // 입지 메모(단지 비교에서 적은 값)도 함께
   }
   /** 판 그리기 (S 등급만 올라감 — 실제 그리기는 js/landboard.js) */
-  function draw(early) { return LandBoard.draw(all(), { onPick: (l) => card(l), real: early ? (l) => rlOf(l.id) || { pending: 1 } : null }); }
+  function draw() { return LandBoard.draw(all(), { onPick: (l) => card(l), real: (l) => rlOf(l.id) || { pending: 1 } }); }
 
   async function init() {
     regions = await Data.regions();
@@ -222,6 +268,7 @@ const Land = (() => {
     $('ldSido').innerHTML = sidos.map(s => `<option>${U.esc(s)}</option>`).join('');
     if (last && sidos.includes(last.sido)) $('ldSido').value = last.sido;
     $('ldGrade').innerHTML = CONFIG.GRADES.map(g => `<option value="${g.k}">${U.esc(g.name)}</option>`).join('');
+    $('btnLdOp').onclick = opFill;
     $('ldSido').onchange = () => fillSgg();
     $('ldSgg').onchange = () => fillApt(true);
     $('ldFind').oninput = () => fillApt(false);
@@ -251,6 +298,8 @@ const Land = (() => {
       const t = e.target, id = t.closest('tr')?.dataset.id; if (!id || !map[id] || !t.dataset.f) return;
       const m = t.dataset.m, f = t.dataset.f, raw = t.value.trim().replace(/,/g, ''), v = raw === '' ? null : Number(raw);
       if (v != null && (isNaN(v) || v < 0)) { U.toast('숫자만 적어 주세요.'); t.value = ''; return; }
+      if ((f === 's' || f === 'r') && v != null) { const rl = rlOf(id) || {}, v1 = Math.round(v * 10000), old = map[id].quotes?.[m]?.[f];
+        if (v1 !== old && !Ask.ok(v1, { id, f, name: Nm.text(id, map[id].name), prev: Ask.prev(map[id], m, f), real: (f === 's' ? rl.sale : rl.rent)?.price })) { t.value = old != null ? +(old / 10000).toFixed(4) : ''; return; } }
       const q = ((map[id].quotes = map[id].quotes || {})[m] = map[id].quotes[m] || {});
       if (v == null) delete q[f]; else { q[f] = (f === 's' || f === 'r') ? Math.round(v * 10000) : Math.round(v); (map[id].qt = map[id].qt || {})[m] = todayStr(); }
       if (!Object.keys(q).length) { delete map[id].quotes[m]; if (map[id].qt) delete map[id].qt[m]; }
@@ -262,13 +311,13 @@ const Land = (() => {
       months = months.filter(x => x !== +m); Object.values(map).forEach(v => { if (v.quotes) delete v.quotes[m]; });
       save(); render();
     };
-    $('ldBase').onchange = $('ldVs').onchange = gap;
+    $('ldBase').onchange = () => { baseSet = true; gap(); }; $('ldVs').onchange = gap;
     $('btnLdExcel').onclick = excel;
     $('ldTable').onchange = (e) => { const id = e.target.closest('tr')?.dataset.id; if (id && e.target.dataset.grade != null) { map[id].grade = e.target.value; save(); render(); } };
     $('ldTable').onclick = (e) => {
       const id = e.target.closest('tr')?.dataset.id; if (!id) return;
       if (e.target.dataset.del != null) { if (!confirm(`${map[id].name} 을(를) 랜드마크 목록에서 뺄까요?`)) return; delete map[id]; if (typeof LandBase !== 'undefined') LandBase.noteDelete(id); save(); $('ldCard').innerHTML = ''; render(); }
-      if (e.target.dataset.track != null && !Tracking.has(id)) { const l = all().find(x => x.id === id), rl = Real.get(id); Tracking.add([{ ...l, buildYear: rl?.buildYear, st: { last: rl?.sale } }]); render(); }
+      if (e.target.dataset.track != null && !Tracking.has(id)) { const l = all().find(x => x.id === id), rl = Real.any(id); Tracking.add([{ ...l, buildYear: rl?.buildYear, st: { last: rl?.sale } }]); render(); }
     };
     $('ldCard').onclick = async (e) => {
       const id = e.target.dataset.open; if (!id) return;
@@ -312,6 +361,11 @@ const Land = (() => {
   const open = () => { if (inited) { render(); baseBar(); } };
   const reload = () => { map = Store.get(KEY, {}); months = (Store.get(MKEY, []) || []).slice().sort((a, b) => b - a); const t = document.getElementById('tab-land'); if (inited && t && !t.hidden) render().catch(console.error); };   // 자동 동기화에서 받은 뒤에도 달 순서 유지 · 열려 있으면 다시 그림
   const has = (id) => !!map[id];
+  /** 🔄 한판정리 호가 가져오기 (빈칸에만) */
+  function opFill() {
+    OpFill.open({ title: '랜드마크', fields: QF.map(f => f[0]), targets: all().map(l => ({ id: l.id, nv: l.nv, name: l.name, sub: `${l.sgg} ${l.dong}` })), has: (t, ym, f) => OpFill.has(map[t.id], ym, f),
+      apply: (L) => { L.forEach(r => { const l = map[r.t.id]; if (!l) return; if (!months.includes(r.ym)) months.push(r.ym); l.quotes = l.quotes || {}; Object.assign(l.quotes[r.ym] = l.quotes[r.ym] || {}, r.ch); l.qt = l.qt || {}; if (!l.qt[r.ym]) l.qt[r.ym] = /^\d{4}-\d{2}-\d{2}/.test(r.at) ? r.at.slice(0, 10) : todayStr(); }); months.sort((a, b) => b - a); save(); const list = all(); table(list); quoteTable(list); gap(); } });
+  }
   /** 다른 탭(앞마당)에서 호가 넣기: patch = { s, r } (만원, null 이면 지움). 입력일(qt)도 함께 기록 */
   function setQuote(id, ym, patch) {
     const l = map[id]; if (!l) return false;

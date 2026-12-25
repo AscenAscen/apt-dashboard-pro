@@ -23,6 +23,7 @@ const Invest = (() => {
     fillSgg(saved?.code);
     $('ivSido').onchange = () => fillSgg();
     $('btnIv').onclick = run;
+    const c = document.createElement('span'); c.className = 'ivchips'; c.innerHTML = Basis.chip('rent') + ' ' + Rules.chip(); $('btnIvExcel').after(c);
     $('btnIvExcel').onclick = excel;
     // 여러 지역 한눈에: 범위(시/도 또는 전국) · 기준 월
     $('ivmScope').innerHTML = '<option value="">전국</option>' + sidos.map(x => `<option ${saved?.sido === x ? 'selected' : ''}>${U.esc(x)}</option>`).join('');
@@ -40,12 +41,12 @@ const Invest = (() => {
   }
 
   /* ── 여러 지역 한눈에 (기준 월 1개, 지역마다 한 줄) ── */
-  let many = [], manyTitle = '', sortBy = '-84.inv';
+  let many = [], manyTitle = '', sortBy = '-84.inv', wkSrc = '', wkLast = '';
   async function runMany() {
     const my = ++seq, scope = $('ivmScope').value, m = +$('ivmMonth').value, mons = +$('ivmSpan').value, y = Math.floor(m / 100);
     const fromD = new Date(y, m % 100 - mons, 1), fromYm = fromD.getFullYear() * 100 + fromD.getMonth() + 1;
     const list = regions.filter(r => !scope || r[1] === scope);
-    many = []; let done = 0;
+    many = []; let done = 0; await Rules.load();
     const step = async (r) => {
       const data = await Data.loadYears(r[0], Math.floor(fromYm / 100), y);
       if (my !== seq) return;
@@ -63,9 +64,9 @@ const Invest = (() => {
     const q = [...list];
     await Promise.all(Array.from({ length: 6 }, async () => { while (q.length) { const r = q.shift(); try { await step(r); } catch (e) { console.error(e); done++; } } }));
     if (my !== seq) return;
-    if (typeof Market !== 'undefined' && Market.kbStatOf) for (const r of many) {      // KB 주간 신호 붙이기 (KB 에 있는 지역만)
-      const k = await Market.kbStatOf(r.sido, r.sgg);
-      r.kb = k ? { s4: k.s?.w4 ?? null, r4: k.r?.w4 ?? null, gap: k.s && k.r ? +(k.r.w4 - k.s.w4).toFixed(2) : null } : { s4: null, r4: null, gap: null };
+    if (typeof Market !== 'undefined' && Market.weekStatOf) for (const r of many) {      // 최근 4주 지수 변화 붙이기 (부동산원 주간 — 없으면 KB)
+      const k = await Market.weekStatOf(r.code, r.sido, r.sgg); wkSrc = k ? k.src : '';
+      wkLast = k ? String(k.last) : ''; r.kb = k || { s4: null, r4: null, gap: null };
     }
     manyTitle = `${scope || '전국'} · ${mons > 1 ? `${lab(fromYm)}~${lab(m)} (${mons}개월)` : lab(m)}`;
     renderMany();
@@ -84,17 +85,17 @@ const Invest = (() => {
     const th = (k, t) => `<th data-sort="${k}" style="cursor:pointer" title="눌러서 정렬">${t}${arrow(k)}</th>`;
     const hasKb = many.some(r => r.kb && (r.kb.s4 != null || r.kb.r4 != null));
     const pct = (v) => v == null ? '<td class="none">·</td>' : `<td class="r ${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${v.toFixed(2)}%</td>`;
-    const head = `<thead><tr><th rowspan="2" data-sort="name" style="cursor:pointer">지역${arrow('name')}</th>` + order.map(s => `<th colspan="3">전용 ${s.k}㎡</th>`).join('') + (hasKb ? '<th colspan="3" title="KB 주간 지수 최근 4주 변동률">KB 최근 4주</th>' : '') + '</tr><tr>' +
+    const head = `<thead><tr><th rowspan="2" data-sort="name" style="cursor:pointer">지역${arrow('name')}</th>` + order.map(s => `<th colspan="3">전용 ${s.k}㎡</th>`).join('') + (hasKb ? `<th colspan="3" title="${wkSrc} 주간 아파트 지수의 최근 4주 변동률 (${wkLast.slice(0, 4)}.${wkLast.slice(4, 6)}.${wkLast.slice(6, 8)} 기준)">${wkSrc} 최근 4주</th>` : '') + '</tr><tr>' +
       order.map(s => th(s.k + '.sale', '평균 매매가') + th(s.k + '.rent', '평균 전세가') + th(s.k + '.inv', '투자금')).join('') +
       (hasKb ? th('kb.s4', '매매') + th('kb.r4', '전세') + th('kb.gap', '전세 강세') : '') + '</tr></thead>';
-    const body = rows.map(r => `<tr data-code="${r.code}" style="cursor:pointer" title="눌러서 이 지역 월별 보기"><td class="l">${$('ivmScope').value ? '' : U.esc(r.sido) + ' '}${U.esc(r.sgg)}</td>${order.map(s => cell(r[s.k], true)).join('')}${hasKb ? pct(r.kb?.s4) + pct(r.kb?.r4) + pct(r.kb?.gap) : ''}</tr>`).join('');
+    const body = rows.map(r => `<tr data-code="${r.code}" style="cursor:pointer" title="눌러서 이 지역 월별 보기"><td class="l">${$('ivmScope').value ? '' : U.esc(r.sido) + ' '}${U.esc(r.sgg)}${Rules.badge(r.code)}</td>${order.map(s => cell(r[s.k], true, r.code, s.k)).join('')}${hasKb ? pct(r.kb?.s4) + pct(r.kb?.r4) + pct(r.kb?.gap) : ''}</tr>`).join('');
     const none = many.filter(r => SIZES.every(s => !r[s.k].ns && !r[s.k].nr)).length;
-    $('ivmOut').innerHTML = `<div class="bar"><strong>${U.esc(manyTitle)}</strong><span class="hint" style="margin:0">— ${many.length}개 지역${none ? ` (거래 없음 ${none}곳)` : ''} · 머리글을 누르면 정렬, 줄을 누르면 아래에 그 지역 월별 표${hasKb ? ' · KB 전세 강세가 플러스면 전세가 더 빨리 올라 투자금이 줄어드는 지역 (KB 에 없는 군 단위는 ·)' : ''}</span></div><div class="tablewrap"><table class="data" id="ivmTable">${head}<tbody>${body}</tbody></table></div>`;
+    $('ivmOut').innerHTML = `<div class="bar"><strong>${U.esc(manyTitle)}</strong><span class="hint" style="margin:0">— ${many.length}개 지역${none ? ` (거래 없음 ${none}곳)` : ''} · 머리글을 누르면 정렬, 줄을 누르면 아래에 그 지역 월별 표${hasKb ? ` · 전세 강세가 플러스면 전세가 더 빨리 올라 투자금이 줄어드는 지역 (${wkSrc} 지수에 없는 곳은 ·)` : ''}</span></div><div class="tablewrap"><table class="data" id="ivmTable">${head}<tbody>${body}</tbody></table></div>`;
   }
   function excelMany() {
     if (!many.length) return U.toast('먼저 [한눈에 보기]를 눌러 주세요.');
     const order = SIZES.slice().reverse(), rd = (v) => v == null ? '' : Math.round(v);
-    const out = [['시/도', '시/군/구', ...order.flatMap(s => [`${s.k}㎡ 평균 매매가(만원)`, `${s.k}㎡ 매매 건수`, `${s.k}㎡ 평균 전세가(만원)`, `${s.k}㎡ 전세 건수`, `${s.k}㎡ 투자금(만원)`]), 'KB 매매 4주(%)', 'KB 전세 4주(%)', 'KB 전세 강세(%p)']];
+    const out = [['시/도', '시/군/구', ...order.flatMap(s => [`${s.k}㎡ 평균 매매가(만원)`, `${s.k}㎡ 매매 건수`, `${s.k}㎡ 평균 전세가(만원)`, `${s.k}㎡ 전세 건수`, `${s.k}㎡ 투자금(만원)`]), `${wkSrc || '주간'} 매매 4주(%)`, `${wkSrc || '주간'} 전세 4주(%)`, '전세 강세(%p)']];
     for (const r of many) out.push([r.sido, r.sgg, ...order.flatMap(s => { const c = r[s.k]; return [rd(c.sale), c.ns, rd(c.rent), c.nr, rd(c.inv)]; }), r.kb?.s4 ?? '', r.kb?.r4 ?? '', r.kb?.gap ?? '']);
     U.download(`투자금_지역별_${manyTitle.replace(/[\s·~()]+/g, '_')}_${U.stamp()}`, [{ name: '지역별 투자금', rows: out }], 'xlsx');
   }
@@ -110,7 +111,7 @@ const Invest = (() => {
     const get = (m, k) => { const key = m + '|' + k; if (!bucket.has(key)) bucket.set(key, { sale: [], rent: [] }); return bucket.get(key); };
     for (const kind of ['sale', 'rent']) {
       Data.eachTrade(data[kind] || {}, null, (key, t) => {
-        if (t.direct) return;
+        if (t.direct || (kind === 'rent' && !Basis.useRent(t))) return;      // 전세는 기준(⚙ 신규 계약만 / 갱신 포함)을 따름
         const m = ym(t.d); if (m < fromYm || m > toYm) return;
         const sz = SIZES.find(s => t.area >= s.lo && t.area < s.hi + 1);
         if (!sz) return;
@@ -133,8 +134,8 @@ const Invest = (() => {
     const code = $('ivSgg').value; if (!code) return;
     const my = ++seq, yrs = +$('ivYears').value, now = new Date(), y = now.getFullYear();
     $('ivOut').innerHTML = '<p class="hint">불러오는 중…</p>';
-    const data = await Data.loadYears(code, y - yrs + 1, y);
-    if (my !== seq) return;
+    const data = await Data.loadYears(code, y - yrs + 1, y); await Rules.load();
+    if (my !== seq) return; curCode = code;
     const fromYm = (y - yrs + 1) * 100 + 1, toYm = y * 100 + 12;
     rows = calc(data, fromYm, toYm);
     const r = regions.find(x => x[0] === code); title = `${r[1]} ${r[2]}`;
@@ -142,8 +143,11 @@ const Invest = (() => {
     render();
   }
 
-  function cell(c, strong) {
-    return `<td class="r">${eok(c.sale)}<small class="hint" style="margin:0"> ${c.ns ? c.ns + '건' : ''}</small></td><td class="r">${eok(c.rent)}<small class="hint" style="margin:0"> ${c.nr ? c.nr + '건' : ''}</small></td><td class="r"${strong ? ' style="font-weight:700"' : ''}>${c.inv == null ? '<span class="hint" style="margin:0">-</span>' : U.price(c.inv)}</td>`;
+  let curCode = '';
+  /** 허가구역·취득세 표시를 켜 두면 투자금 아래에 "취득세를 더한 돈"을 작게 보여 줌 */
+  function cell(c, strong, code, k) {
+    const t = c.inv != null && c.sale != null ? Rules.tax(c.sale, k, code) : null, tx = t ? `<small class="hint" style="margin:0;display:block;font-weight:400" title="${U.esc(Rules.taxText(t))} · 사고 나면 ${Rules.nText(t.n)}">취득세 더하면 ${U.price(c.inv + t.won)}</small>` : '';
+    return `<td class="r">${eok(c.sale)}<small class="hint" style="margin:0"> ${c.ns ? c.ns + '건' : ''}</small></td><td class="r">${eok(c.rent)}<small class="hint" style="margin:0"> ${c.nr ? c.nr + '건' : ''}</small></td><td class="r"${strong ? ' style="font-weight:700"' : ''}>${c.inv == null ? '<span class="hint" style="margin:0">-</span>' : U.price(c.inv) + tx}</td>`;
   }
   let ivSz = 84, ivChart = null;
   /** 월별 평균 매매·전세 선 + 사이 색칠(투자금) */
@@ -165,8 +169,8 @@ const Invest = (() => {
     if (!rows.length) { $('ivOut').innerHTML = '<p class="empty">이 기간에 전용 59·84㎡ 거래가 없습니다.</p>'; return; }
     const head = '<thead><tr><th rowspan="2">월</th>' + SIZES.slice().reverse().map(s => `<th colspan="3">전용 ${s.k}㎡</th>`).join('') + '</tr><tr>' + SIZES.map(() => '<th>평균 매매가</th><th>평균 전세가</th><th>투자금</th>').join('') + '</tr></thead>';
     const order = SIZES.slice().reverse();
-    const body = rows.map(r => `<tr><td>${lab(r.m)}</td>${order.map(s => cell(r[s.k], true)).join('')}</tr>`).join('');
-    $('ivOut').innerHTML = `<div class="bar"><strong>${U.esc(title)} — 매매·전세와 투자금</strong><span class="grow"></span><span class="ckrange" id="ivSz"><button type="button" class="ckr${ivSz === 84 ? ' on' : ''}" data-sz="84">84㎡</button><button type="button" class="ckr${ivSz === 59 ? ' on' : ''}" data-sz="59">59㎡</button></span></div><div class="chartbox"><canvas id="ivChart"></canvas></div>` + `<div class="bar"><strong>${U.esc(title)}</strong><span class="hint" style="margin:0">— 직거래 제외 · 투자금 = 평균 매매가 − 평균 전세가 · 단위 만원(억)</span></div><div class="tablewrap"><table class="data" id="ivTable">${head}<tbody>${body}</tbody></table></div>`;
+    const body = rows.map(r => `<tr><td>${lab(r.m)}</td>${order.map(s => cell(r[s.k], true, curCode, s.k)).join('')}</tr>`).join('');
+    $('ivOut').innerHTML = `<div class="bar"><strong>${U.esc(title)} — 매매·전세와 투자금</strong><span class="grow"></span><span class="ckrange" id="ivSz"><button type="button" class="ckr${ivSz === 84 ? ' on' : ''}" data-sz="84">84㎡</button><button type="button" class="ckr${ivSz === 59 ? ' on' : ''}" data-sz="59">59㎡</button></span></div><div class="chartbox"><canvas id="ivChart"></canvas></div>` + `<div class="bar"><strong>${U.esc(title)}</strong>${Rules.badge(curCode)}<span class="hint" style="margin:0">— 직거래 제외 · 투자금 = 평균 매매가 − 평균 전세가(${Basis.newOnly() ? '신규 계약만' : '갱신 포함'}) · 단위 만원(억)</span></div><div class="tablewrap"><table class="data" id="ivTable">${head}<tbody>${body}</tbody></table></div>`;
     drawIv();
     $('ivSz').onclick = (e) => { const b = e.target.closest('[data-sz]'); if (!b) return; ivSz = +b.dataset.sz; $('ivSz').querySelectorAll('.ckr').forEach(x => x.classList.toggle('on', x === b)); drawIv(); };
   }

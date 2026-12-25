@@ -60,7 +60,7 @@ const LandBoard = (() => {
   const DEF_BOUNDS = { metro: BOARDS.metro.bounds.slice(), local: BOARDS.local.bounds.slice() };
   const STALE_DAYS = 183;                                    // 이보다 오래된 실거래는 날짜를 붉게
 
-  let cur = 'metro', selCell = -1, zoom = 1, wired = false, last = null, infos = [], cellOf = { metro: new Map(), local: new Map() }, missing = [], codeReady = false;
+  let cur = 'metro', selCell = -1, zoom = 1, fitOn = true, wired = false, last = null, infos = [], cellOf = { metro: new Map(), local: new Map() }, missing = [], codeReady = false;
 
   const CSS = `
   .lbwrap { overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 0 0 14px; }
@@ -133,6 +133,7 @@ const LandBoard = (() => {
   }
 
   function drawBoard() {
+    fit();
     const b = BOARDS[cur];
     const newest = infos.reduce((m, x) => Math.max(m, x.sale ? x.sale.d : 0), 0);
     const cells = b.cells.map((cell, i) => {
@@ -141,9 +142,9 @@ const LandBoard = (() => {
       if (!top) return `<div class="cell empty" style="${style}" title="${esc(cell.n)} — S 단지 없음"><div class="r1">${esc(cell.n)}</div><div class="r2"></div><div class="r3">미등록</div></div>`;
       const p = top.sale, extra = list.length - 1, bg = p ? COLORS[bandOf(b, p.price)] : '#eee';
       const price = p ? `${eok(p.price)}억 <i class="${isOld(p.d) ? 'old' : ''}">${fmtDate(p.d)}</i>` : `<span style="font-weight:400;color:#777">${top.rl && top.rl.pending ? '읽는 중…' : '거래 없음'}</span>`;
-      return `<div class="cell${selCell === i ? ' sel' : ''}" data-i="${i}" style="${style}" title="${esc(top.l.name)} ${pyeong(top.l.g)} (${top.l.g}㎡)${p ? ` · 실거래 ${p.price.toLocaleString()}만원 · ${p.d}` : ''}">
+      return `<div class="cell${selCell === i ? ' sel' : ''}" data-i="${i}" style="${style}" title="${esc(Nm.text(top.l.id, top.l.name))}${Nm.sub(top.l.id, top.l.name) ? ` (실거래 이름 ${esc(Nm.sub(top.l.id, top.l.name))})` : ''} ${pyeong(top.l.g)} (${top.l.g}㎡)${p ? ` · 실거래 ${p.price.toLocaleString()}만원 · ${p.d}` : ''}">
         <div class="r1">${esc(cell.n)}${extra ? `<span class="plus">+${extra}</span>` : ''}</div>
-        <div class="r2"><span>${esc(top.l.name)}</span><small>${pyeong(top.l.g)}</small></div>
+        <div class="r2"><span>${esc(Nm.text(top.l.id, top.l.name))}</span><small>${pyeong(top.l.g)}</small></div>
         <div class="r3" style="background:${bg};color:${ink(bg)}">${price}</div></div>`;
     }).join('');
     let st = null; try { st = window.__lbStatus; } catch (e) { /* 무시 */ }
@@ -162,7 +163,7 @@ const LandBoard = (() => {
     box.innerHTML = `<div class="bar"><strong>${esc(cell.n)} — S(대표) 단지 ${list.length}개</strong><span class="hint" style="margin:0">줄을 누르면 아래 카드에 자세히 나옵니다 · 칸에는 최근 실거래가 가장 높은 단지가 보입니다</span></div>
       <div class="tablewrap short"><table><thead><tr><th class="l">단지</th><th>평형</th><th>최근 실거래</th><th>거래일</th><th>층</th><th>전고점</th><th>전고 대비</th></tr></thead><tbody>${list.map(x => {
         const p = x.sale, pk = x.peak, rv = Data.refPrice(x.rl), dr = rv && pk ? (rv / pk.price - 1) * 100 : null;   // 전고 대비 = 최근 월평균 기준
-        return `<tr data-id="${esc(x.l.id)}"><td class="l"><b>${esc(x.l.name)}</b><small> ${esc(x.l.sgg || '')} ${esc(x.l.dong || '')}</small></td><td>${x.l.g}㎡<small>${pyeong(x.l.g)}</small></td>
+        return `<tr data-id="${esc(x.l.id)}"><td class="l"><b>${esc(Nm.text(x.l.id, x.l.name))}</b><small> ${esc(x.l.sgg || '')} ${esc(x.l.dong || '')}</small></td><td>${x.l.g}㎡<small>${pyeong(x.l.g)}</small></td>
           <td>${p ? eok(p.price) + '억' : '-'}</td><td>${p ? fmtDate(p.d) : '-'}</td><td>${p ? p.floor : '-'}</td><td>${pk ? eok(pk.price) + '억' : '-'}</td>
           <td class="${dr == null ? '' : U.cls(dr)}">${dr == null ? '-' : U.pct(dr)}</td></tr>`;
       }).join('')}</tbody></table></div>`;
@@ -185,7 +186,13 @@ const LandBoard = (() => {
   }
 
   function setBoard(k) { cur = k; selCell = -1; $('lbMetro').classList.toggle('primary', k === 'metro'); $('lbLocal').classList.toggle('primary', k === 'local'); drawBoard(); drawCell(); }
-  function setZoom(z) { zoom = Math.max(0.5, Math.min(1.6, +z.toFixed(2))); $('lbZoomTxt').textContent = Math.round(zoom * 100) + '%'; drawBoard(); }
+  /** 판이 화면 폭보다 넓으면 폭에 맞춰 줄임 (PC). ＋ − 로 직접 고르면 그 크기를 유지, [100%] 글자를 누르면 다시 맞춤 */
+  function fit() {
+    if (!fitOn || window.innerWidth <= 760) return;
+    const w = $('lbHost').clientWidth; if (!w) return;
+    zoom = Math.max(0.6, Math.min(1, Math.floor((w - 30) / (BOARDS[cur].cols * 128 + 2) * 100) / 100)); $('lbZoomTxt').textContent = Math.round(zoom * 100) + '%';
+  }
+  function setZoom(z) { fitOn = false; zoom = Math.max(0.5, Math.min(1.6, +z.toFixed(2))); $('lbZoomTxt').textContent = Math.round(zoom * 100) + '%'; drawBoard(); }
   function wire() {
     if (wired) return; wired = true;
     $('lbMetro').onclick = () => setBoard('metro');
@@ -193,6 +200,8 @@ const LandBoard = (() => {
     $('lbBands').onclick = () => { const b = $('lbBandBox'); b.hidden = !b.hidden; if (!b.hidden) drawBands(); };
     $('lbZoomIn').onclick = () => setZoom(zoom + 0.1);
     $('lbZoomOut').onclick = () => setZoom(zoom - 0.1);
+    $('lbZoomTxt').title = '누르면 화면 폭에 맞춤'; $('lbZoomTxt').style.cursor = 'pointer'; $('lbZoomTxt').onclick = () => { fitOn = true; drawBoard(); };
+    let rt = 0; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (fitOn && codeReady && $('lbHost').clientWidth) drawBoard(); }, 200); });
     $('lbMetro').classList.add('primary');
     if (window.innerWidth <= 760) { zoom = 0.8; $('lbZoomTxt').textContent = '80%'; }          // 휴대폰은 처음부터 조금 작게 (＋ − 로 조절)
   }

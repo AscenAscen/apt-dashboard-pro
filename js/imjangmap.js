@@ -57,7 +57,7 @@ const ImjangMap = (() => {
     const rec = { state: 'loading', list: [], tp: null };
     rec.p = (async () => {
       const r = regs.get(code); if (!r) { rec.state = 'none'; return; }
-      const [idx, kp, nm] = await Promise.all([Data.index(code), Data.kapt(code), namesP]);
+      const [idx, kp, nm] = await Promise.all([Data.index(code), Data.kapt(code), namesP, Nm.want([`${code}|`]).catch(() => {})]);
       const by = new Map();
       const get = (key) => {
         if (!by.has(key)) {
@@ -74,6 +74,7 @@ const ImjangMap = (() => {
       for (const key of (nm && nm.r && nm.r[code]) || []) get(key);
       for (const key of Object.keys(idx.c || {})) get(key);
       rec.list = [...by.values()];
+      rec.list.forEach(cx => { cx.name = Nm.text(cx.id, cx.name); });      // 다른 탭과 같은 이름(네이버 이름)으로
       rec.list.forEach(cx => cxs.set(cx.id, cx));
       rec.state = 'ok';
     })().catch(e => { console.error(e); rec.state = 'err'; });
@@ -228,6 +229,19 @@ const ImjangMap = (() => {
       if (s === kakao.maps.services.Status.OK && list.length) { map.setLevel(6); map.setCenter(new kakao.maps.LatLng(+list[0].y, +list[0].x)); }
     });
     addRegion(code);
+  }
+
+  /** 다른 탭에서 고른 지역으로 따라감 (js/common.js RegSync). 이미 그 근처를 보고 있으면 그대로 둠 */
+  async function follow(code) {
+    for (let i = 0; i < 20 && !(map && geocoder && regs.get(code)); i++) await new Promise(r => setTimeout(r, 300));
+    const r = regs.get(code), tab = document.getElementById('tab-imjangmap'); if (!map || !geocoder || !r || !tab || tab.hidden) return;
+    geocoder.addressSearch(`${r[1]} ${r[2]}`, (list, s) => {
+      if (s !== kakao.maps.services.Status.OK || !list.length) return;
+      const c = map.getCenter(), dy = (c.getLat() - +list[0].y) * 111, dx = (c.getLng() - +list[0].x) * 88;
+      if (st.codes.includes(code) && Math.hypot(dx, dy) < 9) return;
+      map.setLevel(6); map.setCenter(new kakao.maps.LatLng(+list[0].y, +list[0].x)); addRegion(code);
+      U.toast(`다른 탭에서 고른 ${r[2]}${/군$/.test(r[2]) ? '으' : ''}로 옮겼어요.`);
+    });
   }
 
   /* ═════════ 시설 (초등학교·중학교·대형마트): 화면 안을 카카오로 검색, 점을 누르면 이름 ═════════ */
@@ -813,5 +827,5 @@ const ImjangMap = (() => {
   }
   const reload = () => { if (!inited) return; const saved = Store.get(SK, null); if (saved) { st.line = saved.line || null; if (map) lineRender(); } };
 
-  return { open, reload };
+  return { open, reload, follow };
 })();

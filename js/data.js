@@ -7,7 +7,8 @@
      data/index/{지역코드}.json      { c: {단지키: 건축년도}, y: {sale:[연도…], rent:[연도…]} }
      data/sale/{지역코드}/{연도}.json  { 단지키: { 면적키: [월일,층,금액, 월일,층,금액, …] } }
      data/rent/…                    (전세, 구조 동일)
-     단지키 = "동|지번|단지명",  면적키 = 전용면적(끝에 d 가 붙으면 직거래),  금액 단위 = 만원
+     단지키 = "동|지번|단지명",  면적키 = 전용면적(매매: 끝에 d 가 붙으면 직거래 · 전세: n 신규 계약 · r 갱신 계약, 없으면 모름),  금액 단위 = 만원
+     data/salex/{지역코드}/{연도}.json  매매 덧붙임(동·등기·법인), data/cancel/{지역코드}.json 취소된 매매 (2026.12.24)
    ───────────────────────────────────────────────────────── */
 /** 엑셀 라이브러리(약 880KB)는 처음부터 읽지 않고, 엑셀을 저장·읽을 때 한 번만 불러옵니다. */
 let _xlsxP = null;
@@ -47,7 +48,7 @@ const Data = (() => {
     const m = await verMap();
     if (m && m.f) {
       let v = m.f[path];
-      if (!v) { const t = /^(sale|rent)\/(\d{5})\/(\d{4})\.json$/.exec(path); if (t && +t[3] < (m.y0 || 0)) v = m.f[`${t[1]}/${t[2]}/old`]; }
+      if (!v) { const t = /^(sale|rent|salex)\/(\d{5})\/(\d{4})\.json$/.exec(path); if (t && (t[1] === 'salex' || +t[3] < (m.y0 || 0))) v = m.f[`${t[1]}/${t[2]}/old`]; }
       if (v) return `${CONFIG.DATA_URL}/${path}?v=${v}`;
     }
     return `${CONFIG.DATA_URL}/${path}?v=${await dataVer()}`;
@@ -61,6 +62,17 @@ const Data = (() => {
       cache.set(path, p.then(r => (r.ok ? r.json() : fallback)).catch(() => fallback));
     }
     return cache.get(path);
+  }
+
+  /** 네이버 단지 목록(data/naver/○○.json) — 지문이 같으면 저장해 둔 것을 그대로 씀.
+      예전에는 주소에 시각(?t=…)을 붙여, 켤 때마다(10분이 지나면) 107개 3.7MB 를 다시 받았음. 바뀐 파일만 새로 받게 함 (2026.12.24) */
+  const naver = (file) => withVer(`naver/${file}`).then(u => fetch(u)).then(r => (r.ok ? r.json() : null)).catch(() => null);
+
+  /** 있을 수도 없을 수도 있는 파일: 지문 표(ver.json)에 없으면 요청하지 않고 fallback (없는 파일을 불러 404 를 남기지 않게, 2026.12.24) */
+  async function opt(path, fallback) {
+    const m = await verMap(), t = /^salex\/(\d{5})\//.exec(path);
+    if (m && m.f && !(t ? m.f[`salex/${t[1]}/old`] : m.f[path])) return fallback;
+    return getJson(path, fallback);
   }
 
   const regions = () => getJson('regions.json', []);
@@ -88,6 +100,23 @@ const Data = (() => {
     return { dong: p[0], jibun: p[1] || '', name: p.slice(2).join('|') };
   }
 
+  /** 매매 덧붙임 자료(동·등기·법인) → Map("날짜|전용|층|금액" → { dong, reg:등기됨, buy:법인 매수, sell:법인 매도 }) (한 단지). 2023년 거래부터, 없으면 빈 Map (2026.12.24) */
+  async function saleExtra(code, key, fromYear, toYear) {
+    const out = new Map(), ys = []; for (let y = Math.max(2023, fromYear); y <= toYear; y++) ys.push(y);
+    const js = await Promise.all(ys.map(y => opt(`salex/${code}/${y}.json`, null)));
+    js.forEach((j, i) => { const ar = j && j[key]; if (!ar) return;
+      for (const ak in ar) { const f = ar[ak], a = parseFloat(ak); for (let k = 0; k < f.length; k += 5) { const fl = f[k + 4] || 0;
+        out.set(`${ys[i] * 10000 + f[k]}|${a}|${f[k + 1]}|${f[k + 2]}`, { dong: f[k + 3] || '', reg: !!(fl & 1), buy: !!(fl & 2), sell: !!(fl & 4) }); } } });
+    return out;
+  }
+  const xkey = (t) => `${t.d}|${t.area}|${t.floor}|${t.price}`;
+  /** 취소(해제)된 매매: [[단지키, 면적키, 월일, 층, 금액, 해제일]…] → 한 단지(와 평형)만 { d, area, g, floor, price, cd } */
+  async function cancels(code, key, g) {
+    const j = await opt(`cancel/${code}.json`, null), out = []; if (!j) return out;
+    for (const ym in j) for (const r of j[ym]) { if (key && r[0] !== key) continue; const a = parseFloat(r[1]), gg = Math.floor(a); if (g != null && gg !== g) continue; out.push({ key: r[0], d: Math.floor(+ym / 100) * 10000 + r[2], area: a, g: gg, direct: String(r[1]).endsWith('d'), floor: r[3], price: r[4], cd: r[5] || 0 }); }
+    return out.sort((x, y) => y.d - x.d);
+  }
+
   /** 연도별 자료에서 거래를 하나씩 꺼내 fn(단지키, 거래) 호출. keyFilter(단지키) 가 false 면 건너뜀 */
   function eachTrade(yearMap, keyFilter, fn) {
     for (const y of Object.keys(yearMap)) {
@@ -96,12 +125,12 @@ const Data = (() => {
         if (keyFilter && !keyFilter(key)) continue;
         const areas = ydata[key];
         for (const akey in areas) {
-          const direct = akey.endsWith('d');
+          const mark = akey[akey.length - 1], direct = mark === 'd', rk = mark === 'n' || mark === 'r' ? mark : '';      // rk = 전세 신규(n)·갱신(r)·모름('')
           const area = parseFloat(akey);
           const g = Math.floor(area);
           const flat = areas[akey];
           for (let i = 0; i < flat.length; i += 3) {
-            fn(key, { d: y * 10000 + flat[i], area, g, direct, floor: flat[i + 1], price: flat[i + 2] });
+            fn(key, { d: y * 10000 + flat[i], area, g, direct, rk, floor: flat[i + 1], price: flat[i + 2] });
           }
         }
       }
@@ -117,9 +146,10 @@ const Data = (() => {
       · 기간 밖 고점 outside = 2020년(PEAK_FROM~) 또는 2023년 이후에 3개월 평균이 전고점보다 높은 구간의 가장 높은 달
       · hot  = 최근 월평균이 전고점보다 높음 (🔥 전고점 돌파)
       · warn = 기간 밖 고점이 있음 (최근이어도 표시) → 화면에 📈 기간 밖 고점 (전고점이 없으면 기간 밖에서 가장 높은 달)
-      돌려주는 달 값: { d: 연월일(그 달 1일), ym, price: 월평균(만원), n: 건수, m: 1(월평균 표시), floor: null } */
+      돌려주는 달 값: { d: 연월일(그 달 1일), ym, price: 월평균(만원), n: 건수, m: 1(월평균 표시), floor: null }
+      · noLow = 최근 월평균(recent)에서 1~3층을 뺌 (⚙ 계산 기준, 2026.12.24) — 4층 이상 거래가 하나도 없으면 그대로 */
   const ymAdd = (ym, k) => { const t = Math.floor(ym / 100) * 12 + (ym % 100) - 1 + k; return Math.floor(t / 12) * 100 + (t % 12) + 1; };
-  function peakTrough(trades) {
+  function peakTrough(trades, noLow) {
     const PR = CONFIG.PEAK_RANGE || [202101, 202212], TT = CONFIG.TROUGH_TO || 202412, SCAN = Math.floor((CONFIG.PEAK_FROM || 20200101) / 100);
     const mp = new Map();                                      // 연월 → { s: 합계, n: 건수 }
     for (const t of trades || []) {
@@ -164,7 +194,12 @@ const Data = (() => {
     }
     if (out != null) { const before = out < PR[0]; out = snap(out, before ? SCAN : ymAdd(PR[1], 1), before ? ymAdd(PR[0], -1) : 999912, false); }
 
-    const peak = pk != null ? mk(pk) : null, trough = tr != null ? mk(tr) : null, recent = last != null ? mk(last) : null;
+    const peak = pk != null ? mk(pk) : null, trough = tr != null ? mk(tr) : null; let recent = last != null ? mk(last) : null;
+    if (noLow && recent) {                                     // 1~3층을 뺀 가장 최근 달의 평균
+      let lm = 0, ls = 0, ln = 0;
+      for (const t of trades) { if (!t || !(t.price > 0) || !t.d || (t.floor && t.floor < 4)) continue; const ym = Math.floor(t.d / 100); if (ym > lm) { lm = ym; ls = t.price; ln = 1; } else if (ym === lm) { ls += t.price; ln++; } }
+      if (lm && lm >= ymAdd(last, -24)) recent = { d: lm * 100 + 1, ym: lm, price: Math.round(ls / ln), n: ln, m: 1, floor: null };
+    }
     const outside = out != null ? mk(out) : null;
     const warn = !!outside;                                    // 📈 표시 여부 (기간 밖에 전고점보다 높은 구간이 있으면 늘 표시)
     const hot = !!(peak && recent && recent.price > peak.price);
@@ -175,13 +210,15 @@ const Data = (() => {
       · last = 최근 거래 1건(화면의 "최근 매매"), recent = 최근 거래가 있던 달의 월평균 → 하락률·상승률은 recent 기준 */
   function stats(sale, rent, noDirect) {
     const s = noDirect ? sale.filter(t => !t.direct) : sale;
-    const pick = (arr) => ({ last: arr[arr.length - 1] || null, ...peakTrough(arr) });
-    const a = pick(s), b = pick(rent);
+    const ru = Basis.rents(rent);                             // 전세 기준(신규 계약만 / 모두)에 맞는 거래
+    const a = { last: Basis.lastSale(s), ...peakTrough(s, Basis.noLow()) }, b = { last: ru[ru.length - 1] || null, ...peakTrough(ru) };
     const rate = (x, base) => (x && base ? (x.price / base.price - 1) * 100 : null);
     return {
       last: a.last, peak: a.peak, trough: a.trough, recent: a.recent, outside: a.outside, warn: a.warn, hot: a.hot,
       drop: rate(a.recent, a.peak),        // 전고대비 하락률(%) — 최근 월평균 기준
       rise: rate(a.recent, a.trough),      // 전저대비 상승률(%) — 최근 월평균 기준
+      lastLow: a.last && s.length && s[s.length - 1] !== a.last ? s[s.length - 1] : null,      // 1~3층이라 건너뛴 더 최근 거래
+      rentRenew: rent.length && ru !== rent && rent[rent.length - 1] !== b.last ? rent[rent.length - 1] : null,      // 갱신이라 건너뛴 더 최근 전세
       rentLast: b.last, rentPeak: b.peak, rentTrough: b.trough, rentRecent: b.recent,
       rentDrop: rate(b.recent, b.peak), rentRise: rate(b.recent, b.trough),
       ratio: a.last && b.last ? b.last.price / a.last.price * 100 : null,  // 전세가율(%)
@@ -203,7 +240,7 @@ const Data = (() => {
   }
 
   /** 작은 상태 파일만 잊고 다시 받게 함 (큰 자료·실거래는 그대로 둠) — 수집 상태 확인용 */
-  const STATUS_FILES = ['status.json', 'extra_status.json', 'kapt_file_status.json', 'population_status.json', 'supply_status.json', 'migration_status.json', 'bldg_status.json'];
+  const STATUS_FILES = ['status.json', 'extra_status.json', 'kapt_file_status.json', 'population_status.json', 'supply_status.json', 'migration_status.json', 'bldg_status.json', 'movein_status.json', 'macro_status.json', 'reminders_status.json'];
   function refreshStatus() { STATUS_FILES.forEach(f => cache.delete(f)); mapP = null; }
 
   /** 저장해 둔 파일을 잊고 다음에 다시 받게 함 (code 를 주면 그 지역만) */
@@ -272,8 +309,20 @@ const Data = (() => {
   const extraStatus = () => getJson('extra_status.json', null);
   const cx = (sd) => getJson(`cx/${sd}.json`, null);   // 단지 요약 (비슷한 단지 찾기용, scripts/cx_summary.py)
   const kaptFile = () => getJson('kapt_file_status.json', null);   // K-apt 엑셀 → 세대수 변환 결과 (scripts/kapt_file.py)
+  /* 2026.12.24 새 자료 — 자료 저장소가 아직 만들지 않았으면 null */
+  const wolse = () => opt('wolse.json', null);              // 지역·달별 [전세, 월세] 건수 (scripts/collect.py)
+  const movein = () => opt('movein.json', null);            // 입주 예정 물량 전체 세대 (scripts/movein.py)
+  const macro = () => opt('macro.json', null);              // 금리·미분양 (scripts/macro.py)
+  const roneWeek = () => opt('rone_week.json', null);       // 부동산원 주간 지수 (scripts/extra.py)
+  const naverSearch = () => opt('naver/search.json', null); // 네이버 단지 목록 검색용 (scripts/naver_lite.py)
+  /** 주차·난방·시공사·최고층: 단지키 → { pk 주차, per 세대당, pu 지하, heat, bd, mf } (scripts/kapt_file.py) */
+  const kaptx = (code) => opt(`kaptx/${String(code).slice(0, 2)}.json`, null).then(j => { const m = (j && j.m && j.m[code]) || {};
+    return (key) => { const v = m[key]; if (!v) return null; const per = v[0] > 0 && v[6] > 0 ? v[0] / v[6] : null; return { pk: v[0] || null, per: per && per <= 4 ? +per.toFixed(2) : null, pu: v[1], heat: v[2] || '', bd: v[3] || '', mf: v[4] || null }; }; });
+  /** 지난 하락장 성적표: "단지키#전용" → { d1,p1,t1,r1, d2,p2,t2,r2 } (scripts/downturn.py). 시도마다 파일 1개 */
+  const downM = new Map();
+  const down = (code) => { const sd = String(code).slice(0, 2); if (!downM.has(sd)) downM.set(sd, opt(`down/${sd}.json`, null).then(j => { const m = new Map(); ((j && j.rows) || []).forEach(r => m.set(`${r[0]}|${r[1]}#${r[2]}`, { d1: r[3], p1: r[4], t1: r[5], r1: r[6], d2: r[7], p2: r[8], t2: r[9], r2: r[10] })); return m; })); return downM.get(sd); };
 
-  return { json: getJson, verUrl: withVer, refreshStatus, regions, status, index, loadYears, parseKey, eachTrade, stats, peakTrough, refPrice, ymAdd, complexTrades, refresh, summary, kapt, vlRat, extraOf, bldgStatus, signals, rone, monthly, kbWeekly, extraStatus, kaptFile, cx, names };
+  return { json: getJson, verUrl: withVer, naver, refreshStatus, regions, status, index, loadYears, parseKey, eachTrade, stats, peakTrough, refPrice, ymAdd, complexTrades, refresh, summary, kapt, vlRat, extraOf, bldgStatus, signals, rone, monthly, kbWeekly, extraStatus, kaptFile, cx, names, opt, saleExtra, xkey, cancels, wolse, movein, macro, roneWeek, naverSearch, kaptx, down };
 })();
 
 /* ───────────── 공통 도구 ───────────── */
@@ -295,13 +344,14 @@ const U = {
   /** 🔥 전고점 돌파 / 📈 기간 밖 고점 표시 (pt = Data.peakTrough·stats 결과 또는 Real.get 값). text=true 면 글자만 */
   ptMark(pt, text) {
     if (!pt) return '';
-    const o = pt.outside, out = [];
+    const o = pt.outside, out = [], ico = text === 'i';            // 'i' = 표 칸이 좁은 곳: 그림만 (마우스를 올리면 설명)
+    if (ico) text = false;
     if (pt.warn && o) {
       const tip = `기간 밖 고점: ${U.ptd(o)} 월평균 ${U.price(o.price)}. ${pt.peak ? '2021~2022년 전고점보다 높았던 달이 있어요' : '2021~2022년 거래가 없어 기간 밖에서 가장 높은 달을 보여 드려요'} (앞뒤 달을 묶은 3개월 평균 기준).`;
-      out.push(text ? `📈 기간 밖 고점 ${U.ptd(o)} ${U.price(o.price)}` : `<span class="ptout" title="${U.esc(tip)}">📈 기간 밖 고점 ${U.ptd(o)}</span>`);
+      out.push(text ? `📈 기간 밖 고점 ${U.ptd(o)} ${U.price(o.price)}` : ico ? `<span class="pti" title="${U.esc(tip)}">📈</span>` : `<span class="ptout" title="${U.esc(tip)}">📈 기간 밖 고점 ${U.ptd(o)}</span>`);
     }
-    if (pt.hot) out.push(text ? '🔥 전고점 돌파' : '<span class="pthot" title="최근 월평균이 2021~2022년 전고점보다 높아요">🔥 전고점 돌파</span>');
-    return out.join(' ');
+    if (pt.hot) out.push(text ? '🔥 전고점 돌파' : `<span class="${ico ? 'pti' : 'pthot'}" title="전고점 돌파 — 최근 월평균이 2021~2022년 전고점보다 높아요">🔥${ico ? '' : ' 전고점 돌파'}</span>`);
+    return out.join(ico ? '' : ' ');
   },
   pct: (v, digits = 1) => (v == null ? '-' : `${v > 0 ? '+' : ''}${v.toFixed(digits)}%`),
   cls: (v) => (v == null || v === 0 ? '' : v > 0 ? 'up' : 'down'),
@@ -426,4 +476,81 @@ const Store = (() => {
   /** 저장된 이름 목록 (apt. 로 시작하는 것만) */
   const keys = () => [...cache.keys()].filter(k => String(k).startsWith('apt.'));
   return { ready, get, raw, set, remove, usage, saves, keys };
+})();
+
+/* ─────────────────────────────────────────────────────────
+   Basis — 계산 기준 (2026.12.24). 앱 전체가 "최근 매매·최근 전세·투자금"을 이 기준으로 고름
+   · 전세: 신규 계약만(기본) / 갱신까지 모두 — 갱신은 시세보다 싸게 맺는 일이 많아 섞으면 투자금이 크게 나옴.
+           신규 계약이 1년 안에 없으면 갱신이라도 보여 줌. 2021.6 이전 계약과 아직 구분을 못 받은 거래는 신규로 봄
+   · 최근 매매: 모든 층(기본) / 1~3층 빼기 — 4층 이상 거래가 2년 안에 없으면 저층이라도 보여 줌. 전고점·전저점은 바꾸지 않음
+   · 쓰는 법: Basis.chip() 을 탭에 넣으면 [기준: …] 단추. 바꾸면 화면을 다시 엶
+   ───────────────────────────────────────────────────────── */
+const Basis = (() => {
+  const K = 'apt.basis.v1'; let mem = null;
+  const st = () => mem || (mem = Object.assign({ rent: 'n', low: 0 }, Store.get(K, null) || {}));
+  const ago = (y) => { const t = new Date(); return (t.getFullYear() - y) * 10000 + (t.getMonth() + 1) * 100 + t.getDate(); };
+  let d1 = ago(1), d2 = ago(2);
+  const newOnly = () => st().rent !== 'a', noLow = () => !!st().low;
+  const isLow = (t) => !!(t && t.floor && t.floor < 4);
+  /** 거래를 하나씩 보며 "최근 전세/매매"를 고를 때: t 가 지금 것(cur)보다 나으면 true */
+  const rent = (cur, t) => { if (!cur) return true; if (newOnly()) { const a = t.rk !== 'r' && t.d >= d1, b = cur.rk !== 'r' && cur.d >= d1; if (a !== b) return a; } return t.d >= cur.d; };
+  const sale = (cur, t) => { if (!cur) return true; if (noLow()) { const a = !isLow(t) && t.d >= d2, b = !isLow(cur) && cur.d >= d2; if (a !== b) return a; } return t.d >= cur.d; };
+  /** 날짜순 배열에서 고르기 */
+  const lastSale = (arr) => { let c = null; for (const t of arr || []) if (sale(c, t)) c = t; return c; };
+  const lastRent = (arr) => { let c = null; for (const t of arr || []) if (rent(c, t)) c = t; return c; };
+  /** 전세 목록에서 기준에 맞는 것만 (갱신을 뺐더니 1년 안 거래가 없으면 원래 목록 그대로) */
+  const rents = (arr) => { if (!newOnly() || !arr || !arr.length) return arr || []; const a = arr.filter(t => t.rk !== 'r'); if (a.length === arr.length) return arr; const l = a[a.length - 1]; return l && (l.d >= d1 || arr[arr.length - 1].d < d1) ? a : arr; };
+  /** 정해진 기간 안에서만 고를 때의 우선순위 (1 = 먼저) */
+  const rankRent = (t) => (newOnly() && t.rk === 'r' ? 0 : 1), rankSale = (t) => (noLow() && isLow(t) ? 0 : 1);
+  /** 기간 평균을 낼 때 이 전세를 셀지 */
+  const useRent = (t) => !newOnly() || t.rk !== 'r';
+  const rkText = (t) => (!t ? '' : t.rk === 'r' ? '갱신' : t.rk === 'n' ? '신규' : '');
+  /** 금액 옆에 붙이는 작은 표시: 갱신뿐이라 갱신 값을 쓴 경우 · 저층뿐인 경우 */
+  const rentMark = (t) => (t && t.rk === 'r' ? '<span class="bsm" title="갱신 계약이에요. 신규 계약보다 쌀 수 있어요">갱신</span>' : '');
+  const saleMark = (t) => (isLow(t) && noLow() ? '<span class="bsm" title="4층 이상 거래가 2년 안에 없어 저층 거래를 보여 드려요">저층</span>' : '');
+  const text = () => `전세 ${newOnly() ? '신규 계약만' : '갱신 포함'} · 매매 ${noLow() ? '1~3층 빼기' : '모든 층'}`;
+  const chip = (only) => `<button type="button" class="bschip" data-basis title="최근 전세·최근 매매를 고르는 기준이에요. 눌러서 바꾸면 모든 탭에 함께 적용돼요">기준: ${only === 'rent' ? `전세 ${newOnly() ? '신규 계약만' : '갱신 포함'}` : text()} ▾</button>`;
+  function set(k, v) { const o = Object.assign({}, st(), { [k]: v }); mem = o; Store.set(K, o); }
+  /* 고르는 작은 창 */
+  let box = null, dirty = false;
+  function css() {
+    if (document.getElementById('bsCss')) return; const e = document.createElement('style'); e.id = 'bsCss';
+    e.textContent = `.bschip{display:inline-flex;align-items:center;font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line,#2c3644);background:transparent;color:var(--sub,#9aa6b4);cursor:pointer;white-space:nowrap}.bschip:hover{color:var(--text,#fff);border-color:var(--accent,var(--acc,#4f9cff))}
+.bsm{display:inline-block;margin-left:3px;padding:0 4px;border-radius:5px;font-size:10.5px;line-height:1.5;border:1px solid var(--line,#2c3644);color:var(--sub,#9aa6b4);vertical-align:1px;font-weight:500}
+#bsPop{position:fixed;z-index:9500;width:min(350px,calc(100vw - 20px));padding:14px;border-radius:14px;background:var(--panel,var(--card,#151b24));color:var(--text,var(--fg,#e9eef4));border:1px solid var(--line,#2c3644);box-shadow:0 12px 34px rgba(0,0,0,.45);font-size:13.5px;line-height:1.55}
+#bsPop h4{margin:0 0 6px;font-size:14px}#bsPop .r{display:flex;gap:6px;margin:0 0 4px}#bsPop .r button{flex:1;padding:8px 6px;border-radius:9px;border:1px solid var(--line,#2c3644);background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}#bsPop .r button.on{border-color:var(--accent,var(--acc,#4f9cff));box-shadow:inset 0 0 0 1px var(--accent,var(--acc,#4f9cff));font-weight:700}
+#bsPop p{margin:0 0 12px;font-size:12px;color:var(--sub,#9aa6b4)}#bsPop .f{display:flex;gap:6px;justify-content:flex-end}#bsPop .f button{padding:7px 14px;border-radius:9px;border:1px solid var(--line,#2c3644);background:transparent;color:inherit;font:inherit;cursor:pointer}#bsPop .f .go{background:var(--accent,var(--acc,#4f9cff));color:var(--on-accent,var(--acc-ink,#fff));border-color:transparent;font-weight:700}`;
+    document.head.appendChild(e);
+  }
+  let tmp = null;
+  function draw() {
+    const o = tmp, b = (k, v, t) => `<button type="button" data-k="${k}" data-v="${v}" class="${String(o[k]) === String(v) ? 'on' : ''}">${t}</button>`;
+    box.innerHTML = `<h4>최근 전세</h4><div class="r">${b('rent', 'n', '신규 계약만')}${b('rent', 'a', '갱신도 포함')}</div><p>갱신 계약은 시세보다 싸게 맺는 일이 많아요. 섞으면 투자금(매매−전세)이 실제보다 크게 나와요. 신규 계약이 1년 안에 없으면 갱신 값을 <b>갱신</b> 표시와 함께 보여 드려요.</p>
+      <h4>최근 매매</h4><div class="r">${b('low', 0, '모든 층')}${b('low', 1, '1~3층 빼기')}</div><p>마지막 거래가 저층이면 시세보다 낮아 보일 수 있어요. 전고점·전저점 계산은 바뀌지 않아요.</p>
+      <div class="f"><button type="button" data-x>닫기</button><button type="button" class="go" data-go>적용</button></div>`;
+  }
+  function close() { if (box) { box.remove(); box = null; } }
+  function open(anchor) {
+    if (box) return close(); css();
+    tmp = Object.assign({}, st()); box = document.createElement('div'); box.id = 'bsPop'; box.setAttribute('role', 'dialog'); draw(); document.body.appendChild(box);
+    const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 20, bottom: 60, top: 60 }, w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.min(Math.max(10, r.left), innerWidth - w - 10) + 'px'; box.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
+    box.onclick = (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.k) { tmp[b.dataset.k] = b.dataset.k === 'low' ? +b.dataset.v : b.dataset.v; draw(); return; }
+      if (b.dataset.x != null) return close();
+      if (b.dataset.go != null) {
+        if (tmp.rent === st().rent && !!tmp.low === !!st().low) return close();
+        mem = Object.assign({}, tmp); Store.set(K, mem); close(); U.toast('기준을 바꿨어요. 화면을 다시 계산합니다.'); setTimeout(() => location.reload(), 500);
+      }
+    };
+  }
+  document.addEventListener('click', (e) => {
+    const c = e.target.closest && e.target.closest('[data-basis]');
+    if (c) { e.preventDefault(); e.stopPropagation(); return open(c); }
+    if (box && !e.target.closest('#bsPop')) close();
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  if (document.head) css(); else document.addEventListener('DOMContentLoaded', css);
+  return { get: () => Object.assign({}, st()), set, newOnly, noLow, isLow, rent, sale, lastSale, lastRent, rents, rankRent, rankSale, useRent, rkText, rentMark, saleMark, text, chip, open, reload: () => { mem = null; }, KEY: K };
 })();

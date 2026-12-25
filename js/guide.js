@@ -8,52 +8,22 @@ const Guide = (() => {
   /* ── 글자 크기 ── */
   function applyFont() { document.documentElement.style.setProperty('--zoom', Store.get('apt.font', '1')); }
 
-  /* ── 점검 ── */
+  /* ── 점검: 위쪽 수집 상태 단추(js/health.js)와 같은 목록 + 이 기기에 관한 세 줄 ── */
   async function health() {
-    Data.refreshStatus();                            // 상태 파일만 새로 받음 (받아 둔 큰 자료는 그대로)
-    const [st, sig, ex, regs] = await Promise.all([Data.status(), Data.signals(), Data.extraStatus(), Data.regions()]);
-    const rows = [], add = (ok, name, text) => rows.push([ok, name, text]);
-    const days = (text) => { const d = new Date(String(text).replace(' ', 'T')); return isNaN(d) ? null : Math.floor((Date.now() - d.getTime()) / 864e5); };
-    if (!st) add('bad', '실거래 자동 수집', '상태 파일(data/status.json)이 없습니다. 아직 한 번도 수집되지 않았거나 Actions 가 실패했습니다.');
-    else {
-      const old = days(st.updatedAt), p = (k) => { const x = st.progress?.[k]; return x && x.total ? `${Math.floor(x.done / x.total * 100)}%` : '0%'; };
-      const pri = (k) => { const x = st.progress?.[k]; return x && x.priorityTotal ? `${Math.floor(x.priorityDone / x.priorityTotal * 100)}%` : '-'; };
-      add(old != null && old > 2 ? 'warn' : 'ok', '실거래 자동 수집', `마지막 갱신 ${U.esc(st.updatedAt)}${old != null && old > 2 ? ` — <b>${old}일 전</b>입니다. GitHub → Actions 에서 실행이 멈췄는지 확인하세요.` : ''}`);
-      add('ok', '수집률', `매매 ${p('sale')} / 전세 ${p('rent')} (전체 20년 기준) · 주요 지역 2020년 이후: 매매 ${pri('sale')} / 전세 ${pri('rent')}`);
-      const lr = st.lastRun || {};
-      add(String(lr.stop || '').startsWith('인증키') ? 'bad' : lr.failed ? 'warn' : 'ok', '마지막 실행', `호출 매매 ${lr.calls?.sale ?? 0} / 전세 ${lr.calls?.rent ?? 0}번 · 저장 ${lr.savedMonths ?? 0}달 · 실패 ${lr.failed ?? 0}건 · ${lr.minutes ?? 0}분` + (lr.stop ? ` · 멈춘 이유: ${U.esc(lr.stop)}` : ''));
-      if (st.emptyRegions?.length) add('warn', `자료 없는 지역 ${st.emptyRegions.length}곳`, `행정구역이 바뀌어 지역코드가 달라졌을 수 있습니다: ${U.esc(st.emptyRegions.join(', '))}`);
-      if (lr.warnings?.length) add('warn', `경고 ${lr.warnings.length}건`, lr.warnings.slice(0, 5).map(U.esc).join('<br>'));
-    }
-    if (!sig) add('warn', '시장 신호', '아직 없습니다. 새 수집기(collect.py · signals.py)가 한 번 돌면 생깁니다.');
-    else { const n = Object.keys(sig.regions).length, full = Object.values(sig.regions).filter(x => x.full).length; add(full < n ? 'warn' : 'ok', '시장 신호', `기준 ${sig.asOf} · ${n}개 지역 (2020년 이후 수집 완료 ${full}곳) · 신고가 ${sig.highs.length}건 / 급락 ${sig.drops.length}건`); }
-    if (!ex) add('warn', '단지 정보(세대수) · R-ONE', '아직 없습니다. 새 수집기(extra.py)가 한 번 돌면 생깁니다.');
-    else {
-      const k = ex.kapt || {}, r = ex.rone || {};
-      add(k.error || /오류|인증키|승인/.test(k.stop || '') ? 'bad' : (k.regionsDone || 0) < (k.regionsTotal || 0) ? 'warn' : 'ok', '단지 정보 (세대수)',
-        k.error ? U.esc(k.error) : `지역 ${k.regionsDone ?? 0}/${k.regionsTotal ?? 0} 완료 · 세대수 연결 ${(k.matched ?? 0).toLocaleString()}/${(k.complexes ?? 0).toLocaleString()}단지` + (k.stop ? ` · ${U.esc(k.stop)}` : '') + (k.warnings?.length ? `<br><small>${k.warnings.slice(0, 3).map(U.esc).join('<br>')}</small>` : ''));
-      add(r.error ? (/없어 건너뜀/.test(r.error) ? 'warn' : 'bad') : 'ok', 'R-ONE 통계', r.error ? U.esc(r.error) : `기준 ${U.esc(r.asOf || '-')} · ` + ['sale', 'rent'].map(x => (r.tables?.[x] ? `${x === 'sale' ? '매매' : '전세'}지수 ${r.tables[x].regions}개 지역 (${U.esc(r.tables[x].name || r.tables[x].id)})` : `${x === 'sale' ? '매매' : '전세'}지수 없음`)).join(' · '));
-    }
-    const kf = await Data.kaptFile();
-    if (!kf) add('warn', '세대수 (K-apt 엑셀)', '아직 없습니다. 위 🧰 정기 점검 칸의 ①(엑셀 받기) → ②(Releases 에 올리기) 순서로 올리면 세대수가 자동으로 채워집니다.');
-    else add(kf.matched ? 'ok' : 'warn', '세대수 (K-apt 엑셀)', `${U.esc(kf.file)} · ${U.esc(kf.updated)} · 엑셀 ${(kf.rows || 0).toLocaleString()}행 → 세대수 연결 ${(kf.matched || 0).toLocaleString()}단지 (${kf.regions || 0}개 지역)` + (kf.unmatched ? ` · 짝을 못 지은 ${kf.unmatched.toLocaleString()}행은 직접 적어 주세요` : ''));
-    const kbS = await Data.kbWeekly(), kbL = Store.get('apt.kbw.v1', null), ymd = (d) => d ? `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6, 8)}` : '';
-    if (!kbS && !kbL) add('warn', 'KB 주간 시계열', '아직 없습니다. 시장 신호 탭에서 KB 주간 엑셀을 올린 뒤 [저장소용 파일 받기]로 받은 kb_weekly.json 을 자료 저장소(apt-data)의 data 폴더에 올려 주세요.');
-    else {
-      const use = kbL && kbL.weeks && (!kbS || kbL.last > kbS.last) ? kbL : kbS, d = (() => { const s = String(use.last); return Math.floor((Date.now() - new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)).getTime()) / 864e5); })();
-      add(d > 14 ? 'warn' : 'ok', 'KB 주간 시계열', `기준 ${ymd(use.last)} · 지역 ${use.keys.length}개 · ${use === kbL ? '이 브라우저에 올린 자료' : '저장소 자료'}${d > 14 ? ` — <b>${d}일 전</b> 자료입니다. 새 주간 엑셀을 올려 주세요.` : ''}${use === kbL && !(kbS && kbS.last >= kbL.last) ? ' (다른 기기에서도 보려면 저장소용 파일을 올려 주세요)' : ''}`);
-    }
-    const nm = await Data.names();
-    add(nm ? 'ok' : 'warn', '전국 단지 이름 목록', nm ? `기준 ${U.esc(nm.asOf || '-')} · ${(nm.n || 0).toLocaleString()}단지` : '없음 — 전국 단지 검색이 제한됩니다.');
-    add(CONFIG.KAKAO_JS_KEY ? 'ok' : 'warn', '카카오 지도 키', CONFIG.KAKAO_JS_KEY ? '설정됨 (지도가 안 보이면 카카오디벨로퍼스의 사이트 도메인 등록을 확인)' : 'js/config.js 에 KAKAO_JS_KEY 가 비어 있습니다.');
-    const use = Store.usage(), bytes = use.bytes;
-    const recs = Tracking.allRecords(), bk = Store.get('apt.lastBackup', 0), bd = bk ? Math.floor((Date.now() - bk) / 864e5) : null;
-    add(!use.big && bytes > 4e6 ? 'warn' : 'ok', '내 기록', `시세트래킹 ${Tracking.all().length}개 · 전수조사 기록 ${recs.filter(x => !x.tracked).length}개 · 기록한 달 ${Tracking.getMonths().length}개 · 저장 공간 ${(bytes / 1048576).toFixed(2)}MB 사용 · ${use.big ? '큰 저장소(IndexedDB) 사용 중 — 용량 걱정 없이 쓸 수 있습니다' : '예전 저장소 사용 중 (한도 약 5MB)'}`);
-    add(bd == null || bd > 14 ? 'warn' : 'ok', '마지막 백업', bd == null ? '아직 백업한 적이 없습니다. 시세트래킹 → 관리에서 백업 파일을 받아 두세요.' : `${bd}일 전`);
-    add('ok', '지역 목록', `${regs.length}개 시군구`);
-    if (typeof Health !== 'undefined') { try { (await Health.guideRows()).forEach(r => rows.push(r)); } catch (e) { console.error(e); } }
-    const icon = { ok: '✅', warn: '⚠️', bad: '❌' };
-    $('hcTable').innerHTML = '<thead><tr><th class="c">상태</th><th class="l">항목</th><th class="l">내용</th></tr></thead><tbody>' + rows.map(([ok, n, t]) => `<tr><td class="c">${icon[ok]}</td><td class="l"><b>${n}</b></td><td class="l" style="white-space:normal">${t}</td></tr>`).join('') + '</tbody>';
+    if (typeof Health === 'undefined') return;
+    const box = $('hcTable'); if (!box.innerHTML) box.innerHTML = '<tbody><tr><td class="hint">확인 중…</td></tr></tbody>';
+    const items = await Health.recheck(), regs = await Data.regions();
+    const use = Store.usage(), bytes = use.bytes, recs = Tracking.allRecords(), bk = Store.get('apt.lastBackup', 0), bd = bk ? Math.floor((Date.now() - bk) / 864e5) : null;
+    const mine = [
+      [CONFIG.KAKAO_JS_KEY ? 'ok' : 'warn', '카카오 지도 키', CONFIG.KAKAO_JS_KEY ? '설정됨 (지도가 안 보이면 카카오디벨로퍼스의 사이트 도메인 등록을 확인)' : 'js/config.js 에 KAKAO_JS_KEY 가 비어 있습니다.'],
+      [!use.big && bytes > 4e6 ? 'warn' : 'ok', '내 기록', `시세트래킹 ${Tracking.all().length}개 · 전수조사 기록 ${recs.filter(x => !x.tracked).length}개 · 기록한 달 ${Tracking.getMonths().length}개 · 저장 공간 ${(bytes / 1048576).toFixed(2)}MB 사용 · ${use.big ? '큰 저장소(IndexedDB) 사용 중 — 용량 걱정 없이 쓸 수 있습니다' : '예전 저장소 사용 중 (한도 약 5MB)'} · 실거래 지역 ${regs.length}곳`],
+      [bd == null || bd > 14 ? 'warn' : 'ok', '마지막 백업', bd == null ? '아직 백업한 적이 없습니다. 이 탭의 [백업·옮기기]에서 백업 파일을 받아 두세요.' : `${bd}일 전`]];
+    const bad = items.filter(x => x.lv === 'bad').length, warn = items.filter(x => x.lv === 'warn').length, li = (t, a) => (a.length ? `<div class="hcm"><b>${t}</b> ${a.map(U.esc).join('<br>')}</div>` : '');
+    const tr = (ic, n, sub, t) => `<tr><td class="c">${ic}</td><td class="n"><b>${n}</b>${sub ? `<small>${sub}</small>` : ''}</td><td class="t">${t}</td></tr>`;
+    box.innerHTML = `<thead><tr><th class="c">상태</th><th>항목</th><th>내용</th></tr></thead><tbody>
+      <tr class="g"><td colspan="3">자동 수집 — ${bad ? `문제 ${bad}개` : ''}${bad && warn ? ' · ' : ''}${warn ? `확인 필요 ${warn}개` : ''}${bad || warn ? '' : '모두 정상'}</td></tr>` +
+      Health.sorted(items).map(x => tr(Health.ICON[x.lv], U.esc(x.name), U.esc(x.every), U.esc(x.sum) + li('문제', x.issues) + li('이렇게 하세요', x.fix) + li('참고', x.notes.slice(0, 3)))).join('') +
+      '<tr class="g"><td colspan="3">이 기기</td></tr>' + mine.map(([lv, n, t]) => tr(Health.ICON[lv], n, '', t)).join('') + '</tbody>';
   }
 
   /* ── 정기 점검: K-apt 세대수 엑셀 갱신 · 브이월드 키 · KB (자료 저장소의 data/reminders_status.json + kapt_file_status.json) ── */
@@ -116,7 +86,7 @@ const Guide = (() => {
       </div>
       <table style="width:100%;white-space:normal"><tbody>
         <tr><td class="l" style="width:170px"><b>🗺 브이월드 지도 키</b></td><td class="l">만료 ${U.esc(i.vexp)} · ${i.vleft != null ? (i.vleft > 0 ? `<b style="color:${i.vDue ? '#ff5d5d' : 'inherit'}">${i.vleft}일 남음</b>` : '<b style="color:#ff5d5d">만료됨</b>') : '-'} — 만료 30·7·1일 전에 텔레그램으로 알려요. 연장한 뒤에는 자료 저장소의 <code>config/reminders.json</code> 날짜를 바꿔 주세요. ${btn(i.rs?.vworld?.url || 'https://www.vworld.kr/dev/v4dv_2ddataguide2_s001.do', '브이월드 열기')}</td></tr>
-        <tr><td class="l"><b>📈 KB 주간 json</b></td><td class="l">${kb?.last ? `마지막 ${U.esc(kb.last)} 주 (${kb.ageDays}일 전)${kb.due ? ' — <b style="color:#ff5d5d">올릴 때예요</b>' : ''}` : '아직 정보 없음'} — 30일 넘게 안 올리면 한 달에 한 번 텔레그램으로 알려요.</td></tr>
+        <tr><td class="l"><b>📈 KB 주간 json</b></td><td class="l">${kb?.last ? `마지막 ${U.esc(kb.last)} 주 (${kb.ageDays}일 전)${kb.due && !kb.autoWeek ? ' — <b style="color:#ff5d5d">올릴 때예요</b>' : ''}` : '아직 정보 없음'}${kb?.autoWeek ? ' — 부동산원 주간 지수를 매주 저절로 받고 있어서 이제 꼭 올리지 않아도 돼요.' : ' — 30일 넘게 안 올리면 한 달에 한 번 텔레그램으로 알려요.'}</td></tr>
       </tbody></table>
       ${i.rs ? `<div class="hint" style="margin-top:6px">마지막 점검 ${U.esc(i.rs.at || '')} (매일 아침 8시 41분 자동)</div>` : '<div class="hint" style="margin-top:6px">아직 정기 점검이 한 번도 돌지 않았어요 — 자료 저장소 Actions 의 「정기 점검 알림」이 처음 돌면 채워져요.</div>'}`;
   }
@@ -215,7 +185,7 @@ const Guide = (() => {
     document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[href="#atlas-collector"]'); if (a) { e.preventDefault(); goCollector(); } });
     $('fontSel').value = Store.get('apt.font', '1');
     $('fontSel').onchange = () => { Store.set('apt.font', $('fontSel').value); applyFont(); };
-    $('btnHealth').onclick = () => health().then(() => U.toast('다시 확인했습니다.'));
+    $('btnHealthRe').onclick = () => health().then(() => U.toast('다시 확인했습니다.'));
     $('btnLogClear').onclick = () => { if (confirm('호가 수정 이력을 모두 지울까요? (적어 둔 호가는 그대로입니다)')) { QLog.clear(); logTable(); } };
   }
   function open() {

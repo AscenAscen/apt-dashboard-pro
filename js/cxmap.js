@@ -61,7 +61,7 @@ const CxMap = (() => {
     const rec = { state: 'loading', list: [] };
     rec.p = (async () => {
       const r = regs.get(code); if (!r) { rec.state = 'none'; return; }
-      const [idx, kp, , data] = await Promise.all([Data.index(code), Data.kapt(code), namesP, Data.loadYears(code, Math.floor(CONFIG.PEAK_FROM / 10000), NOW_Y)]);
+      const [idx, kp, , data] = await Promise.all([Data.index(code), Data.kapt(code), namesP, Data.loadYears(code, Math.floor(CONFIG.PEAK_FROM / 10000), NOW_Y), Nm.want([`${code}|`]).catch(() => {})]);
       const by = new Map();
       const get = (key) => {
         if (!by.has(key)) {
@@ -89,7 +89,7 @@ const CxMap = (() => {
         }
         for (const [pc, x] of Object.entries(cx.cls)) {
           x.sale.sort((a, b) => a.d - b.d); x.rent.sort((a, b) => a.d - b.d);
-          cx.cls[pc] = { pc, g: x.g, n: x.n, last: x.sale[x.sale.length - 1] || null, rentLast: x.rent[x.rent.length - 1] || null, ...Data.peakTrough(x.sale) };
+          cx.cls[pc] = { pc, g: x.g, n: x.n, last: Basis.lastSale(x.sale), rentLast: Basis.lastRent(x.rent), ...Data.peakTrough(x.sale, Basis.noLow()) };
         }
         cx.pcs = PYC.map(p => p[0]).filter(pc => cx.cls[pc]);
         cx.main = cx.pcs.slice().sort((a, b) => cx.cls[b].n - cx.cls[a].n)[0] || null;
@@ -104,6 +104,7 @@ const CxMap = (() => {
       for (const cx of by.values()) if ((cx.hh || 0) >= 200 && cx.ppa12) { const b = lead.get(cx.dong); if (!b || cx.ppa12 > b.ppa12) lead.set(cx.dong, cx); }
       for (const cx of lead.values()) cx.leader = true;
       rec.list = [...by.values()];
+      rec.list.forEach(cx => { cx.name = Nm.text(cx.id, cx.name); });      // 다른 탭과 같은 이름(네이버 이름)으로
       rec.list.forEach(cx => cxs.set(cx.id, cx));
       rec.state = 'ok';
     })().catch(e => { console.error(e); rec.state = 'err'; });
@@ -267,7 +268,7 @@ const CxMap = (() => {
   function renderTip() {
     const t = tipBox(); if (!tip) { t.hidden = true; return; }
     const { cx } = tip, sheet = isTouch();
-    const head = `<div class="cxt-h"><b>${U.esc(nameOf(cx))}</b>${cx.alias ? `<small>${U.esc(cx.name)}</small>` : ''}<span class="grow"></span>${tipPin ? '<button class="cxt-x" data-a="close" title="닫기 (Esc)">✕</button>' : ''}</div>
+    const head = `<div class="cxt-h"><b>${U.esc(nameOf(cx))}</b>${Rules.badge(cx.code)}${cx.alias ? `<small>${U.esc(cx.name)}</small>` : ''}<span class="grow"></span>${tipPin ? '<button class="cxt-x" data-a="close" title="닫기 (Esc)">✕</button>' : ''}</div>
       <div class="cxt-s">${[cx.year ? `${cx.year}년` : '', cx.hh ? `${cx.hh.toLocaleString()}세대${cx.ex && cx.ex.approx ? '(일반분양)' : ''}` : '세대수 모름', cx.year ? `${NOW_Y - cx.year}년차` : '', cx.ex ? (cx.ex.ym ? `🆕 ${String(cx.ex.ym).slice(2, 4)}.${String(cx.ex.ym).slice(4)} 입주${cx.ex.ym > NOW_YM ? ' 예정' : ''}` : '실거래 없음') : '', cx.vl ? `용적률 ${Math.round(cx.vl)}%` : '', cx.leader ? '👑 동 대장' : '', cx.isNew ? '🆕 신축' : '', tracked.has(cx.id) ? '⭐ 내 단지' : ''].filter(Boolean).join(' · ')}<br><small>${U.esc(cx.sgg)} ${U.esc(cx.dong)} ${U.esc(cx.jibun)}</small></div>`;
     let body = '';
     if (!cx.pcs.length) body = `<p class="cxt-none">${cx.ex ? '아직 실거래가 없는 단지입니다 (K-apt·청약홈 목록에서 보충).' : '2020년 이후 거래가 없습니다.'}</p>`;
@@ -599,7 +600,8 @@ const CxMap = (() => {
     document.addEventListener('click', (e) => { if (tipPin && tip && !e.target.closest('#cxTip') && !e.target.closest('.cxl')) hideTip(); });
     document.addEventListener('mousedown', (e) => { const p = $('cxmRegPop'); if (!p.hidden && !p.contains(e.target) && e.target.id !== 'cxmAddReg') p.hidden = true; });
     window.addEventListener('resize', () => { if (map && visible()) { map.relayout(); declutterSoon(); } });
-    if (window.innerWidth <= 760) $('cxmCond').open = false;
+    $('cxmCond').open = !!Fold.saved('cxmCond');                    // 처음엔 접어 지도를 넓게 · 편 상태는 기억
+    $('cxmCond').addEventListener('toggle', () => Fold.set('cxmCond', $('cxmCond').open));
     chips(); syncCtl();
     if (visible()) open();
   }

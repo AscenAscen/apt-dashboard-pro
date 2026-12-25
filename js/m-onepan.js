@@ -443,10 +443,10 @@
         res.innerHTML = hits.length ? hits.map((x, i) => `<button class="sr-item" data-h="${i}"><b>${esc(x.nvName || x.name)}</b>${S.items[x.nv] ? ' <span class="sr-tag">판에 있음</span>' : ''}<div class="m-sub">${esc([x.sido, x.sgg, x.dong].join(' '))}${x.hh ? ` · ${(+x.hh).toLocaleString()}세대` : ''}${x.nv ? '' : ' · 네이버 목록 없음'}</div></button>`).join('') : '<p class="m-empty">찾는 단지가 없어요.</p>';
       }, 180);
     });
-    res.addEventListener('click', (e) => {
+    res.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-h]'); if (!b) return; const x = hits[+b.dataset.h]; if (!x) return;
       if (!x.nv) return toast('네이버 단지 목록이 없는 지역의 단지예요. PC의 🔗 네이버 단지 연결에서 그 지역 목록을 먼저 올려 주세요.');
-      const had = S.items[x.nv], it = had || C.fromFinder(x);
+      const had = S.items[x.nv], it = had || await C.fromFinder(x);
       if (!Object.keys(it.ps || {}).length) return toast('이 단지의 평형 정보를 찾지 못했어요.');
       M.close(); setTimeout(() => pickPyeong(it, !had), 50);
     });

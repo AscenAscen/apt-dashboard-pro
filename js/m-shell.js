@@ -82,7 +82,8 @@ const M = (() => {
     bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'),
     cmp: svg('<path d="M3 20h18"/><path d="M4 16l5-6 4 3 7-8"/><path d="M4 12l5-2 4 1 7-4" stroke-dasharray="2 3"/>'),
   };
-  Object.assign(I, { nSearch: NI.search, nFlag: NI.flag, nChart: NI.chart, nDoc: NI.doc, nBell: NI.bell, nCmp: NI.cmp });
+  Object.assign(NI, { find: svg('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'), hold: svg('<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>') });
+  Object.assign(I, { nFind: NI.find, nHold: NI.hold, nSearch: NI.search, nFlag: NI.flag, nChart: NI.chart, nDoc: NI.doc, nBell: NI.bell, nCmp: NI.cmp });
   const POOL = [
     { id: 'onepan', name: '한판', full: '한판정리', ic: 'grid', sub: '급지 × 억대 판' },
     { id: 'map', name: '지도', full: '지도', ic: 'pin', sub: '단지 지도 · 임장 모드' },
@@ -93,12 +94,16 @@ const M = (() => {
     { id: 'survey', name: '전수조사', full: '전수조사 기록', ic: 'nDoc', act: true, sub: '지역 × 달별 호가' },
     { id: 'alerts', name: '알림', full: '알림', ic: 'nBell', act: true, owner: true, sub: '텔레그램 실거래 알림' },
     { id: 'cmp', name: '비교', full: '단지 그래프 비교', ic: 'nCmp', act: true, sub: '실거래 그래프 최대 4개' },
+    { id: 'find', name: '찾기', full: '조건으로 단지 찾기', ic: 'nFind', act: true, sub: '투자금 · 전세가율 · 전고점' },
+    { id: 'hold', name: '보유', full: '보유 단지 장부', ic: 'nHold', act: true, sub: '산 가격 · 전세 만기' },
   ];
   const DEF_SLOTS = ['onepan', 'map', 'search'];
   /** 창으로 열리는 메뉴 (공급·전수조사·알림은 m-more.js 가 채움) */
   const acts = {
     search: () => openSearch(),
     cmp: () => openCompare(),
+    find: () => openPane('조건으로 단지 찾기', '비운 칸은 보지 않아요', (el) => Find.open(el, { mobile: 1, onOpen: openById })),      // js/find.js
+    hold: () => openPane('보유 단지 장부', '산 가격과 전세 만기를 지금 시세와 견줘 드려요', (el) => Hold.open(el, { mobile: 1, onOpen: openById })),      // js/hold.js
     land: () => { Store.set('apt.m.rec', Object.assign({}, Store.get('apt.m.rec', null) || {}, { tab: 'land' })); go('record'); },
   };
   const poolOk = (p) => !p.owner || typeof Access === 'undefined' || Access.isOwner();
@@ -113,6 +118,9 @@ const M = (() => {
   }
   function setNavSlots(s) { setUi({ nav: { slots: s.slice(0, 3) } }); buildNav(); }
   const navList = () => [SCREENS[0], ...navSlots().map(poolItem), SCREENS[SCREENS.length - 1]];
+  /** 창 하나에 PC·휴대폰 공용 화면(조건 찾기·보유 장부)을 넣어 엶 */
+  function openPane(title, sub, fill) { const b = sheet(`<div class="cx-head"><div class="m-grow"><div class="cx-name">${esc(title)}</div><div class="m-sub">${esc(sub)}</div></div><button class="m-icon" data-x aria-label="닫기">${I.close}</button></div><div class="m-pane" style="margin-top:10px"></div>`); fill(b.querySelector('.m-pane')); return b; }
+  function openById(id) { const p = Kit.parseId(id), n = Finder.naver && Finder.naver(p.code, p.key); openComplex({ code: p.code, key: p.key, name: p.name, nvName: Nm.of(id) || undefined, dong: p.dong, jibun: p.jibun, g: +p.g, nv: n ? n.n : undefined }); Kit.regions().then(m => { const r = m.get(p.code), e = r && document.querySelector('.cx-head .m-sub'); if (e && !/[시군구]/.test(e.textContent.split(' ')[0])) e.textContent = `${r[1]} ${r[2]} ${e.textContent}`; }).catch(() => {}); }
   function runAct(id) { const f = acts[id]; if (f) { try { f(); } catch (e) { console.error(e); toast('열지 못했어요: ' + (e.message || e)); } } else toast('이 메뉴는 아직 준비 중이에요.'); }
   /** 하단 메뉴·더보기 어디서 눌러도 같은 동작: 화면이면 바꾸고, 창이면 엶 */
   function openItem(id) { const p = poolItem(id); if (p && p.act) runAct(id); else go(id); }
@@ -212,7 +220,7 @@ const M = (() => {
   const RKEY = 'apt.m.recent';
   const KIND = { A04: '재건축', B01: '분양권' };
   function fromTracking(it) {
-    return { code: it.code, key: it.key, name: it.name, sido: it.sido, sgg: it.sgg, dong: it.dong, jibun: it.jibun, g: it.g, nv: it.nv, yr: it.buildYear, hh: it.households };
+    return { code: it.code, key: it.key, name: it.name, nvName: Nm.of(`${it.code}|${it.key}`) || undefined, sido: it.sido, sgg: it.sgg, dong: it.dong, jibun: it.jibun, g: it.g, nv: it.nv, yr: it.buildYear, hh: it.households };
   }
   const keepOf = (x) => ({ code: x.code, key: x.key, name: x.name, nvName: x.nvName, sido: x.sido, sgg: x.sgg, dong: x.dong, jibun: x.jibun, yr: x.yr, hh: x.hh, nv: x.nv, kind: x.kind, g: x.g, nlat: x.nlat, nlng: x.nlng });
   /** 지도 화면으로 가서 그 단지를 가운데에 두고 요약 카드 띄우기 */
@@ -284,14 +292,14 @@ const M = (() => {
         const gs = {};
         for (const g of new Set([...o.s.keys(), ...o.r.keys()])) {
           const s = (o.s.get(g) || []).filter(t => !t.direct).sort((a, b) => a.d - b.d), r = (o.r.get(g) || []).sort((a, b) => a.d - b.d);
-          const ls = s[s.length - 1], lr = r[r.length - 1];
+          const ls = Basis.lastSale(s), lr = Basis.lastRent(r);
           gs[g] = { sale: ls && ls.d >= lim ? ls : null, rent: lr && lr.d >= lim ? lr : null, all: s };
         }
         const cand = Object.keys(gs).map(Number).filter(g => gs[g].sale || gs[g].rent);
         if (!cand.length) continue;
         const withSale = cand.filter(g => gs[g].sale), pool = withSale.length ? withSale : cand;
         const g = pool.sort((a, b) => Math.abs(a - 84) - Math.abs(b - 84) || b - a)[0];
-        const pt = Data.peakTrough(gs[g].all), drop = pt.recent && pt.peak ? (pt.recent.price / pt.peak.price - 1) * 100 : null;
+        const pt = Data.peakTrough(gs[g].all, Basis.noLow()), drop = pt.recent && pt.peak ? (pt.recent.price / pt.peak.price - 1) * 100 : null;
         Object.values(gs).forEach(v => { delete v.all; });
         out.set(k, { g, sale: gs[g].sale, rent: gs[g].rent, drop, hot: pt.hot, gs });
       }
@@ -436,11 +444,11 @@ const M = (() => {
         <div class="seg cx-tl-seg">${seg}</div>
         ${rows.length ? `<div class="cx-tl">${rows.slice(0, n).map((r, i) => {
           const t = r.t, on = st.hl && st.hl.t === t;
-          return `<button class="cx-tr${r.k === 'r' ? ' r' : ''}${on ? ' on' : ''}" data-tr="${i}"><span class="cx-trd">${U.date(t.d)}</span>${st.tk === 'a' ? `<span class="cx-trk">${r.k === 's' ? '매매' : '전세'}</span>` : ''}<span class="cx-trf">${t.floor ? t.floor + '층' : ''}</span><b>${won(t.price)}</b><span class="cx-trt">${r.hi ? '<i class="hot">🔥신고가</i>' : ''}${t.direct ? '<i>직거래</i>' : ''}</span></button>`;
+          return `<button class="cx-tr${r.k === 'r' ? ' r' : ''}${on ? ' on' : ''}" data-tr="${i}"><span class="cx-trd">${U.date(t.d)}</span>${st.tk === 'a' ? `<span class="cx-trk">${r.k === 's' ? '매매' : '전세'}</span>` : ''}<span class="cx-trf">${t.floor ? t.floor + '층' : ''}</span><b>${won(t.price)}</b><span class="cx-trt">${r.hi ? '<i class="hot">🔥신고가</i>' : ''}${CxExtra.mark(t, st.x, r.k === 's' ? '매매' : '전세')}</span></button>`;
         }).join('')}</div>` : `<p class="m-empty" style="padding:16px 0">최근 10년 동안 이 평형의 ${st.tk === 'r' ? '전세' : st.tk === 's' ? '매매' : ''} 거래가 없어요.</p>`}
         ${left > 0 ? `<button class="op-more" data-tmore>${left >= 10 ? '10건 더보기' : `나머지 ${left}건 보기`}</button>` : ''}
         ${n > 20 ? `<button class="op-more" data-ttop>↑ 맨 위로</button>` : ''}
-        <p class="m-note" style="margin:6px 0 0">줄을 누르면 위 그래프에 그 거래가 표시돼요. 해제(취소)된 거래와 월세는 수집할 때 이미 빠져 있어요.</p>`;
+        <p class="m-note" style="margin:6px 0 0">줄을 누르면 위 그래프에 그 거래가 표시돼요. 취소된 거래와 월세는 빠져 있어요.</p>`;
     }
     const paintList = () => { const el = body.querySelector('#cxTl'); if (el) el.innerHTML = listHtml(); };
     const paintChart = () => { const el = body.querySelector('[data-cxsvg]'); if (el && st.tr) el.innerHTML = chartSvg(st.tr.sale, st.tr.rent, st.yrs, st.s, st.hl ? { d: st.hl.t.d, price: st.hl.t.price, k: st.hl.k } : null); };
@@ -479,8 +487,8 @@ const M = (() => {
           <div class="cx-legend"><span class="m-gold">━ 매매</span><span class="m-down">━ 전세</span><span>● 전고점 · 전저점</span><span class="m-grow"></span></div>
           <div class="m-chips" style="margin-top:6px">${yrChips}</div></div>
         <div class="cx-stats">
-          <div class="cx-st"><div class="m-sub">최근 매매</div><b>${eok(s.last && s.last.price)}</b> ${when(s.last)}</div>
-          <div class="cx-st"><div class="m-sub">최근 전세</div><b>${eok(s.rentLast && s.rentLast.price)}</b> ${when(s.rentLast)}</div></div>
+          <div class="cx-st"><div class="m-sub">최근 매매</div><b>${eok(s.last && s.last.price)}</b>${Basis.saleMark(s.last)} ${when(s.last)}</div>
+          <div class="cx-st"><div class="m-sub">최근 전세${s.rentLast && s.rentLast.rk === 'n' ? ' · 신규' : ''}</div><b>${eok(s.rentLast && s.rentLast.price)}</b>${Basis.rentMark(s.rentLast)} ${when(s.rentLast)}</div></div>
         ${g ? qCard : ''}
         <div class="cx-stats">
           <div class="cx-st"><div class="m-sub">전고점 ${s.peak ? esc(U.ptd(s.peak)) : ''}</div><b>${eok(s.peak && s.peak.price)}</b> ${s.drop != null ? `<span class="m-sub">지금</span> <span class="${cls(s.drop)}" style="font-size:12px">${pct(s.drop)}</span>` : ''}</div>
@@ -498,8 +506,12 @@ const M = (() => {
           ${info.nv ? `<a class="m-btn" data-nvt="s" href="${esc(NvUrl.url(info.nv, { t: 's', pt: st.pt }))}" target="_blank" rel="noopener">네이버 매매 ${I.ext}</a><a class="m-btn" data-nvt="r" href="${esc(NvUrl.url(info.nv, { t: 'r', pt: st.pt }))}" target="_blank" rel="noopener">네이버 전세 ${I.ext}</a>`
             : `<a class="m-btn" style="grid-column:1 / -1" href="${esc(U.landLink(x.sgg, x.dong, name, info.nv))}" target="_blank" rel="noopener">네이버 부동산 ${I.ext}</a>`}
         </div>
+        <div id="cxX">${st.x && st.x.g === g ? extraHtml() : ''}</div>
         <div id="cxTl" class="cx-tlbox">${listHtml()}</div></div>`;
+      if (g && !(st.x && st.x.g === g)) Promise.all([CxExtra.load(x.code, x.key, g), Rules.load()]).then(([v]) => { if (tok !== st.tok || !body.isConnected) return; st.x = v; const e = body.querySelector('#cxX'); if (e) e.innerHTML = extraHtml(); paintList(); }).catch(e => console.warn(e));
     }
+    /** 하락장 성적표 · 층동별 차이 · 취소 거래 · 허가구역 (js/cxextra.js) */
+    function extraHtml() { const t = CxExtra.info(st.x), y5 = (thisYm() - 500) * 100; return `${Rules.line(x.code, st.s && st.s.last && st.s.last.price, st.g)}${t ? `<p class="m-sub" style="margin:6px 0 0">${esc(t)}</p>` : ''}${CxExtra.html(st.x, st.tr.sale.filter(v => v.d >= y5))}`; }
     body.addEventListener('click', async (e) => {
       const gb = e.target.closest('[data-g]'); if (gb) { st.g = +gb.dataset.g; st.tn = 10; return draw(); }
       const yb = e.target.closest('[data-y]'); if (yb) { st.yrs = +yb.dataset.y; Store.set('apt.m.cxYrs', st.yrs); body.querySelectorAll('[data-y]').forEach(b => b.classList.toggle('on', +b.dataset.y === st.yrs)); return paintChart(); }
@@ -537,6 +549,8 @@ const M = (() => {
       const inp = e.target.closest('[data-q]'); if (!inp) return;
       const id = `${x.code}|${x.key}#${st.g}`, raw = inp.value.trim(), v = raw ? toMan(raw) : null;
       if (raw && v == null) { toast('숫자로 적어 주세요. (예: 9.2)'); return; }
+      const rec0 = Tracking.rec(id) || {}, f0 = inp.dataset.q, o0 = ((rec0.quotes || {})[ym] || {})[f0];
+      if ((f0 === 's' || f0 === 'r') && v !== o0 && !Ask.ok(v, { id, f: f0, name: `${Nm.text(id, x.name)} ${st.g}㎡`, prev: Ask.prev(rec0, ym, f0), real: st.s ? (f0 === 's' ? st.s.last : st.s.rentLast)?.price : null })) { inp.value = o0 != null ? +(o0 / 10000).toFixed(4) : ''; return; }
       if (Tracking.setQuote(id, ym, { [inp.dataset.q]: v })) toast(v == null ? '지웠어요.' : `${inp.dataset.q === 's' ? '매매' : '전세'} ${eok(v)} 저장했어요.`);
     });
     draw();
@@ -754,7 +768,7 @@ const M = (() => {
           <div class="m-card hero"><div class="m-card-head"><h2>내 시세트래킹</h2><span class="m-sub" style="color:var(--hero-sub)">${items.length}개 · 이번 달 ${done}개 입력</span></div>
             ${items.length ? `<div class="m-list" style="margin-top:4px">${top.map((it, i) => {
               const q = (it.quotes && it.quotes[ym]) || {};
-              return `<button class="m-li" data-ti="${i}"><span class="m-grow"><span style="display:block;font-size:14px">${esc(it.name)} <span class="m-sub">${it.g}㎡</span></span><span class="m-sub">${esc(it.sgg || '')} ${esc(it.dong || '')}</span></span>
+              return `<button class="m-li" data-ti="${i}"><span class="m-grow"><span style="display:block;font-size:14px">${esc(Nm.n(it))} <span class="m-sub">${it.g}㎡</span></span><span class="m-sub">${esc(it.sgg || '')} ${esc(it.dong || '')}</span></span>
                 <b style="font-size:15px">${q.s != null ? eok(q.s) : '<span class="m-sub">이번 달 미입력</span>'}</b></button>`; }).join('')}</div>`
             : '<p class="m-sub" style="margin:8px 0 0">아직 담은 단지가 없어요. 위에서 단지를 검색해 [트래킹 담기]를 눌러 보세요.</p>'}</div>
           <div class="m-card"><div class="m-card-head"><h2>${I.shield} 동기화 · 안전 보관</h2><span data-syncpill>${pillHtml()}</span></div>

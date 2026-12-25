@@ -150,9 +150,8 @@ const SiseMap2 = (() => {
     return u === '억' && b - a === 1 && Number.isInteger(a) ? `${a}억대` : `${f(a)}~${f(b)}`;
   }
 
-  /* ── 네이버 단지 목록 읽기 (10분마다 새로 확인) ── */
-  const bust = () => Math.floor(Date.now() / 600000);
-  const getJson = (f) => fetch(`${CONFIG.DATA_URL}/naver/${f}?t=${bust()}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  /* ── 네이버 단지 목록 읽기 (바뀐 파일만 새로 받음 — js/data.js) ── */
+  const getJson = (f) => Data.naver(f);
   function index() {
     if (nvIdx) return Promise.resolve(nvIdx);
     return nvIdxP || (nvIdxP = getJson('index.json').then(d => { nvIdx = (d && d.r) || {}; return nvIdx; }));
@@ -453,10 +452,9 @@ const SiseMap2 = (() => {
 .sm2w.flash .bdx{animation:sm2fl .55s ease-in-out 4}
 @keyframes sm2fl{0%,100%{outline:3px solid rgba(255,59,48,0);outline-offset:2px}50%{outline:3px solid #ff3b30;outline-offset:4px}}
 @media (max-width:1100px){#tab-smap .sm2wrap.wl{display:block}#tab-smap .sm2list{margin-top:10px;max-height:60vh;min-height:0}}
-#tab-smap .sm2foldb{display:none}
+#tab-smap .sm2foldb{display:inline-flex}#tab-smap .sm2filt.fold{display:none}
+@media (min-width:701px){#tab-smap .sm2top{display:none}}
 @media (max-width:700px){#tab-smap .sm2map{height:calc(100vh - 300px);min-height:380px}
-  #tab-smap .sm2foldb{display:inline-flex}
-  #tab-smap .sm2filt.fold{display:none}
   #tab-smap .sm2pop{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:72vh;border-radius:14px 14px 0 0;z-index:200}
   #tab-smap .sm2pop input.e{width:54px}#tab-smap .sm2pop input.e.m{width:64px}
   #tab-smap .sm2gal{padding:0}#tab-smap .sm2gal .in{max-height:100vh;height:100vh;border-radius:0}#tab-smap .sm2gal .gr{grid-template-columns:repeat(2,minmax(0,1fr))}}`;
@@ -477,8 +475,11 @@ const SiseMap2 = (() => {
     <label title="라벨 디자인 (☆ 즐겨찾기한 것만 · 전체는 🎨 디자인 고르기)">디자인 <select id="sm2Ds"></select></label>
     <button id="sm2GalBtn" class="mini" title="39가지 디자인을 미리 보고 고르기">🎨 디자인 고르기</button>
     <button id="sm2ShBtn" class="mini" title="평형 표기 · 숫자 모양 · 보일 값 · 크기 · 글꼴 · 가격 색 · 라벨 위치">🏷 표시</button>
-    <button id="sm2FoldBtn" class="mini sm2foldb" title="필터 펴기·접기">필터 ▾</button>
   </div>
+  <div class="sm2bar sm2act"><button id="sm2FoldBtn" class="mini sm2foldb" title="필터 펴기·접기">필터 ▾</button><button id="sm2OpBtn" class="mini" title="한판정리에 넣어 둔 단지의 최근 호가를 빈 칸에 넣어요 (누르면 미리보기)">🔄 한판정리 호가 넣기</button>
+    <button id="sm2AddBtn" class="mini" title="검색에 없는 단지를 지도에 직접 추가">➕ 단지 추가</button><button id="sm2HidBtn" class="mini" hidden></button>
+    <span class="grow"></span><button id="sm2ListBtn" class="mini" title="지금 화면의 단지를 표로 보고 바로 입력">📋 목록 표</button>
+    <button id="sm2XlOut" class="mini" title="불러온 지역의 호가 기록을 엑셀로">⬇ 엑셀 받기</button><button id="sm2XlIn" class="mini" title="엑셀로 고친 호가를 올리기 (미리보기 후 반영)">⬆ 엑셀 올리기</button><input type="file" id="sm2XlFile" accept=".xlsx,.xls,.csv" hidden></div>
   <div class="sm2filt sm2bar" id="sm2Filt">
     <span class="grp"><b>평형</b>
       <select id="sm2Unit" title="평형을 전용면적(㎡) 또는 평(공급 기준)으로"><option value="m2">전용㎡</option><option value="py">평</option></select>
@@ -500,10 +501,6 @@ const SiseMap2 = (() => {
     <button id="sm2FReset" class="mini">필터 초기화</button>
   </div>
   <div class="sm2msg"><span id="sm2Msg"></span> <span class="sm2warn" id="sm2Warn" hidden></span></div>
-  <div class="sm2bar sm2act"><button id="sm2OpBtn" class="mini" title="한판정리에 넣어 둔 단지의 최근 호가를 빈 칸에 넣어요 (누르면 미리보기)">🔄 한판정리 호가 넣기</button>
-    <button id="sm2AddBtn" class="mini" title="검색에 없는 단지를 지도에 직접 추가">➕ 단지 추가</button><button id="sm2HidBtn" class="mini" hidden></button>
-    <span class="grow"></span><button id="sm2ListBtn" class="mini" title="지금 화면의 단지를 표로 보고 바로 입력">📋 목록 표</button>
-    <button id="sm2XlOut" class="mini" title="불러온 지역의 호가 기록을 엑셀로">⬇ 엑셀 받기</button><button id="sm2XlIn" class="mini" title="엑셀로 고친 호가를 올리기 (미리보기 후 반영)">⬆ 엑셀 올리기</button><input type="file" id="sm2XlFile" accept=".xlsx,.xls,.csv" hidden></div>
   <div class="sm2wrap" id="sm2Wrap"><div class="sm2box">
     <div class="sm2map" id="sm2Map"></div>
     <div class="sm2float"><button id="sm2Me" title="내 위치로">📍</button><button id="sm2Fit" title="불러온 지역 전체 보기">⤢</button><button id="sm2Fs" title="지도 크게 보기 (Esc = 돌아가기)">⛶</button><button id="sm2Cap" title="📷 캡처 모드 — 버튼을 숨기고 지도·라벨·범례만 (Esc = 끝내기)">📷</button><button id="sm2Big" title="🖼 크게 그려 PDF로 저장 — 구 전체처럼 단지가 많을 때, 화면보다 큰 그림에 라벨을 겹침 없이 다 놓아요">🖼</button><button id="sm2Arr" title="✨ 라벨 정렬 — 펼치기 · 줄 세우기 · 격자 · 가격순">✨</button><button id="sm2Rst" title="옮긴·정렬한 라벨을 모두 원위치로">↺</button></div>
@@ -579,6 +576,7 @@ const SiseMap2 = (() => {
   }
   /** 지역으로 이동: 불러온 뒤 그 지역 단지가 다 보이게 */
   async function goRegion(code) {
+    if (typeof RegSync !== 'undefined') RegSync.pick(code);          // 다른 탭도 이 지역으로 열리게
     $('sm2RegPop').hidden = true;
     const ok = await addRegion(code, { quiet: true });
     if (ok) { fitTo([code]); return; }
@@ -991,10 +989,19 @@ const SiseMap2 = (() => {
     });
     return bad;
   }
+  /** 앞서 적은 값과 너무 다르면 한 번 물어봄 (js/kit.js Ask) → true 면 저장해도 됨 */
+  function askOk(cx, g, ym, f, v) {
+    const h = (H(cx) || {})[g] || {}, old = h[ym]; if (v == null || (old && old[f] === v)) return true;
+    return Ask.ok(v, { id: `${cx.n}#${g}`, f, name: `${cx.nm} ${gText(cx, g)}`, prev: Ask.prev({ quotes: h }, ym, f) });
+  }
   function saveEd(silent) {
     const cx = cur; if (!cx || !ed) return false;
     if (markBad()) { U.toast('숫자가 아닌 칸이 있어요 (빨간 칸). 억 단위 숫자로 적어 주세요. 예: 7.5'); return false; }
     const k = String(cx.n), ym = ed.ym, at = today();
+    for (const tr of $('sm2Pop').querySelectorAll('tr[data-g]')) for (const f of ['s', 'r']) {          // [🔄 한판 호가]로 채운 칸은 묻지 않음
+      const inp = tr.querySelector(`[data-k="${f}"]`), v = toMan(inp.value.trim()), pd = ed.pend && ed.pend[tr.dataset.g];
+      if (!(pd && pd[f] && pd[f].v === v) && !askOk(cx, tr.dataset.g, ym, f, v)) { inp.classList.add('bad'); inp.focus(); return false; }
+    }
     const rec = data[k] || { nm: cx.nm, code: cx.code, h: {} };
     rec.nm = cx.nm; rec.code = cx.code; rec.h = rec.h || {};
     let n = 0;
@@ -1549,7 +1556,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     for (const [code, key] of links) {
       if (!rentCache.has(code)) rentCache.set(code, Data.loadYears(code, y - 1, y).catch(() => ({ rent: {} })));
       const d = await rentCache.get(code);
-      Data.eachTrade(d.rent || {}, k => k === key, (k, tr) => { if (tr.g === +g && tr.d >= cut && (!best || tr.d > best.d)) best = tr; });
+      Data.eachTrade(d.rent || {}, k => k === key, (k, tr) => { if (tr.g === +g && tr.d >= cut && Basis.rent(best, tr)) best = tr; });
     }
     return best;
   }
@@ -1726,6 +1733,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     const tr = inp.closest('tr'), id = tr.dataset.id, g = +tr.dataset.g, o = ovs.get(id), cx = o ? o.cx : allCx().find(c => c.id === id); if (!cx) return;
     const v = toMan(inp.value); if (inp.value.trim() && (v == null || isNaN(v))) { inp.classList.add('bad'); return U.toast('억 단위 숫자로 적어 주세요. 예: 7.5'); }
     inp.classList.remove('bad');
+    if ((inp.dataset.k === 's' || inp.dataset.k === 'r') && !askOk(cx, g, entryYm(), inp.dataset.k, v)) { inp.classList.add('bad'); return; }
     const k = String(cx.n), ym = entryYm(), rec = data[k] || (data[k] = { nm: cx.nm, code: cx.code, h: {} }); rec.h = rec.h || {};
     const old = (rec.h[g] || {})[ym] || {}, q = { s: old.s ?? null, r: old.r ?? null, ...old }, key = inp.dataset.k;
     if (q[key] === v) return;
@@ -1948,7 +1956,7 @@ body>*:not(#sm2PrintHost){display:none!important}
     inited = true;
     loadOpts(); loadData(); loadPos(); css(); html(); wire(); chips(); fillVm(); fillDs(); applyFont();
     if (typeof CxLabels !== 'undefined') CxLabels.onChange(() => { if (SS && !SS.LIST.some(d => d.id === st.sh.design)) { st.sh.design = 'S1'; save(); } fillDs(); refreshAll(); });   // 내 디자인을 고치거나 지우면 바로 반영
-    setFold(st.fold == null ? isNarrow() : !!st.fold && isNarrow(), false);          // 휴대폰은 처음에 필터를 접어 둠
+    setFold(st.fold == null ? true : !!st.fold, false);          // 처음엔 필터를 접어 지도를 넓게 (2026.12.24: PC 도) · 편 상태는 기억
     hidBtn();
     if (st.list == null ? window.innerWidth >= 1200 : st.list) setList(true, false);     // 넓은 화면은 처음에 목록 표를 열어 둠
     if (!KMap.ready()) { $('sm2Map').innerHTML = `<p class="empty" style="padding:20px">${KMap.needKeyHtml}</p>`; return; }

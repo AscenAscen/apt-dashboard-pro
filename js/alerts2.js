@@ -78,7 +78,7 @@ const Alerts2 = (() => {
       if (seen.has(id)) continue; seen.add(id);
       if (held.has(`${it.code}|${it.key}`)) { overlap++; continue; }
       if (items.length >= MAX_ITEMS) break;
-      items.push({ id, code: it.code, key: it.key, g, name: it.name || '', sgg: it.sgg || '', dong: it.dong || '', f, ask: lastAsk(it) });
+      items.push({ id, code: it.code, key: it.key, g, name: Nm.text(id, it.name) || '', sgg: it.sgg || '', dong: it.dong || '', f, ask: lastAsk(it) });
     }
     return { items, overlap };
   }

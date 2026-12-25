@@ -18,7 +18,7 @@ const NaverQuote = (() => {
   function naverMap(fresh) {
     if (mapP && !fresh) return mapP;
     mapP = (async () => {
-      const t = Date.now(), get = (p) => fetch(`${CONFIG.DATA_URL}/naver/${p}?t=${t}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      const get = Data.naver;
       const idx = await get('index.json'), m = new Map();
       const files = await Promise.all(Object.keys((idx && idx.r) || {}).map(c => get(`${c}.json`)));
       files.forEach(f => ((f && f.items) || []).forEach(it => (it.a || []).forEach(([c, k]) => m.set(c + '|' + k, it.n))));
