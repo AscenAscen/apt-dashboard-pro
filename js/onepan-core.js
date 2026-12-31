@@ -24,9 +24,9 @@ const OnePanCore = (() => {
   const GG = ['41290', '41135', '41465', '41173', '41131', '41463', '41133',   // 과천 분당 수지 동안 수정 기흥 중원
     '41310', '41410', '41192', '41194', '41196', '41461'];                     // 구리 군포 원미 소사 오정 처인
   const DEF_ORDER = [...SEOUL, ...GG];
-  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, ls: true, empty: false, rf: null, trk: false, trkF: '', cmp: false, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [],
-    vm: 0, cm: 'auto', axis: 'sale', ib: { w: 1, lo: 1, hi: 10, cuts: null }, sort: 'sd', invMax: 0, invNa: false, rfb: 'm3', keep: 24,
-    fav: [], notes: {}, tagList: ['관심', '학군', '역세권', '임장완료', '보류'], show: { star: true, tag: true, memo: true, surge: false, real: false, rateBar: false, chg: true, jit: true },
+  const DEF_OPTS = { v: 1, order: DEF_ORDER, band: { w: 1, lo: 3, hi: 30, cuts: null }, rent: true, ls: true, empty: false, rf: null, trk: false, trkF: '', cmp: true, cmpOnly: false, f: { hh: 300, hhNa: true, yr: 0, ps: [], gmin: 0, gmax: 0 }, log: [],
+    vm: 0, cm: 'd28', cmv: 1, axis: 'sale', ib: { w: 1, lo: 1, hi: 10, cuts: null }, sort: 'sd', invMax: 0, invNa: false, rfb: 'm3', keep: 24,
+    fav: [], notes: {}, tagList: ['관심', '학군', '역세권', '임장완료', '보류'], show: { star: true, tag: true, memo: true, surge: false, real: false, rateBar: false, chg: true, jit: true, flow: true },
     f2: { star: false, tag: '', surge: false }, colFold: [], colHide: [], remindOff: '',
     gv: { show: true, open: true, m: 's', rg: 12 }, rc: { show: true, open: true, k: 'sn', rg: 6, codes: null, fair: true },
     rper: 3,                                                                       // 2026.12 세로 기준 '실거래': 최근 몇 개월 안의 마지막 매매 실거래
@@ -43,6 +43,7 @@ const OnePanCore = (() => {
     S.items = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
     const o = Store.get(OKEY, null) || {};
     S.opts = { ...DEF_OPTS, ...o, band: { ...DEF_OPTS.band, ...(o.band || {}) }, ib: { ...DEF_OPTS.ib, ...(o.ib || {}) }, gv: { ...DEF_OPTS.gv, ...(o.gv || {}) }, show: { ...DEF_OPTS.show, ...(o.show || {}) }, f2: { ...DEF_OPTS.f2, ...(o.f2 || {}) }, rc: { ...DEF_OPTS.rc, ...(o.rc || {}) }, f: { ...DEF_OPTS.f, ...(o.f || {}) } };
+    if (o.cmp !== undefined && !o.cmv) { S.opts.cmv = 1; if (!o.cm || o.cm === 'auto') { S.opts.cm = 'd28'; S.opts.cmp = true; } else S.opts.cm = o.cm; }      // 2027.01 비교 기준: '바로 전 기록 달' → '4주 전' 으로 한 번 바꿈 (다시 고르면 그대로)
     if (!Array.isArray(S.opts.order) || !S.opts.order.length) S.opts.order = DEF_ORDER.slice();
     if (!Array.isArray(S.opts.fav)) S.opts.fav = [];
     ['colFold', 'colHide', 'tagList'].forEach(k => { if (!Array.isArray(S.opts[k])) S.opts[k] = DEF_OPTS[k].slice(); });
@@ -86,11 +87,72 @@ const OnePanCore = (() => {
   function pickView(map) { const ys = ymsOf(map); if (!ys.length) return 0; if (!S.opts.vm) return ys[0]; return map[S.opts.vm] ? S.opts.vm : 0; }
   /** 비교 달: auto = 바로 전 기록 · mN = N개월 전(없으면 그 전 기록) · YYYYMM = 그 달 */
   function pickCmp(map, base) {
-    const ys = ymsOf(map), cm = String(S.opts.cm || 'auto');
+    const ys = ymsOf(map); let cm = String(S.opts.cm || 'auto');
     if (!base) return 0;
+    if (FL.is(cm)) { if (FL.live()) return 0; cm = 'auto'; }                    // 1주·4주 전처럼 날짜 기준이면 시세 일지에서 (cards). 지난 달 판·시세트래킹 보기는 일지가 없어 바로 전 달
     if (cm === 'auto') return ys.find(y => y < base) || 0;
     if (/^m\d+$/.test(cm)) { const t = ymAdd(base, -+cm.slice(1)); return ys.find(y => y <= t) || 0; }
     const y = +cm; return y && y < base && map[y] ? y : 0;
+  }
+  /* ═════════ 시세 일지 (js/opflow.js) 와 잇기 (2027.01) ═════════
+     카드마다 1주·4주 전 값(c.f7 · c.f28)과 비교 기준이 날짜일 때의 비교값(q.prev)을 일지에서 가져옴.
+     일지는 따로 저장돼 있어 한 번 읽어 표(MAP)로 만들어 두고, 카드 수집일이나 일지가 바뀌었을 때만 다시 만듦 */
+  const FL = (() => {
+    const ok = typeof OpFlow !== 'undefined' && typeof indexedDB !== 'undefined';
+    let MAP = {}, key = '', run = null;
+    const is = (c) => (ok ? OpFlow.isBase(c) : /^d\d+$|^D\d{8}$/.test(String(c || '')));
+    const live = () => ok && !S.opts.trk && !S.opts.vm;
+    const cur = (it, g) => { const H = hist(it, g), y = ymsOf(H)[0]; return y ? { y, q: H[y] } : null; };
+    function sig() { let n = 0, m = '', x = 0; for (const it of Object.values(S.items)) for (const g of (it && it.sel) || []) { const at = ((it.q || {})[g] || {}).at; if (!at) continue; n++; if (at > m) m = at; x = (x * 31 + at.charCodeAt(8) * 100 + at.charCodeAt(9) * 10 + at.charCodeAt(at.length - 1) + (+it.n % 9973)) | 0; } return `${n}|${m}|${x}`; }
+    const bases = () => [...new Set(['d7', 'd28', ...(is(S.opts.cm) ? [String(S.opts.cm)] : [])])];
+    const rec = (it, g, q) => ({ code: String(it.code), n: it.n, g: +g, at: q.at, s: q.s ?? null, r: q.r ?? null, sn: q.sn ?? null, rn: q.rn ?? null });
+    /** 달별 기록 → 일지에 옮겨 적기: 처음 한 번은 남아 있는 모든 달, 그 뒤에는 최근 달만 (다른 기기에서 올린 값도 빠지지 않게) */
+    async function seed(sg) {
+      const old = await OpFlow.getM('seed'); if (old === sg) return;
+      const L = []; for (const it of Object.values(S.items)) { if (!it || !it.h) continue; for (const g in it.h) { const H = it.h[g] || {}, ys = ymsOf(H); for (const y of old ? ys.slice(0, 1) : ys) if (H[y].at) L.push(rec(it, g, H[y])); } }
+      await OpFlow.put(L); await OpFlow.setM('seed', sg);
+    }
+    /** 표 준비. 바뀐 게 있어 새로 만들었으면 cb() */
+    function ensure(cb) {
+      if (!live()) return Promise.resolve(false);
+      const sg = sig(), k = `${sg}|${OpFlow.stamp()}|${bases()}`; if (k === key) return Promise.resolve(false);
+      if (run) return run.then(() => ensure(cb));
+      let bad = 0; run = (async () => {
+        await seed(sg);
+        const L = []; for (const it of Object.values(S.items)) for (const g of (it && it.sel) || []) { const c = cur(it, g); if (c && c.q.at) L.push({ code: String(it.code), n: it.n, g, at: c.q.at }); }
+        const bs = bases(), st = OpFlow.stamp(); MAP = await OpFlow.refs(L, bs); key = `${sg}|${st}|${bs}`;
+      })().catch(e => { console.warn('[onepan] 시세 일지', e); bad = 1; key = `${sg}|${OpFlow.stamp()}|${bases()}`; }).finally(() => { run = null; });
+      return run.then(() => { if (bad) return false; if (cb) cb(); OpFlow.fresh().then(() => { if (`${sig()}|${OpFlow.stamp()}|${bases()}` !== key) ensure(cb); }); return true; });
+    }
+    const get = (b, n, g) => { const m = MAP[b]; return (m && m.get(`${n}#${g}`)) || null; };
+    /** 올리기 계획(planMany) → 일지 */
+    const record = (pm) => (ok ? OpFlow.put(pm.plans.flatMap(p => p.P.pl.map(x => rec(x.it, x.x.g, { ...x.x, at: x.x.at || p.at })))) : Promise.resolve(0));
+    const md = (d) => `${Math.floor(d / 100) % 100}/${d % 100}`;
+    const prev = (n, g) => { const v = get(String(S.opts.cm), n, g); return v ? { s: v.s, r: v.r, sn: v.sn, rn: v.rn, at: md(v.d), ym: 0 } : null; };
+    return { is, live, ensure, get, record, prev, md, rec, ok };
+  })();
+  /** 1주·4주 변화: 지금 값 v, 지난 값 p → { d(만원), pc(%) } */
+  const flD = (v, p) => (v == null || p == null || !(p > 0) ? null : { d: v - p, pc: (v / p - 1) * 100 });
+  /** 카드의 1주(f7)·4주(f28) 변화 — 세로 기준이 투자금이면 투자금 */
+  function flowOf(c) {
+    if (!FL.live() || c.it.trk || c.sR || S.opts.axis === 'real') return null;
+    const inv = S.opts.axis === 'inv', f = (b) => { const p = FL.get(b, c.it.n, c.g); if (!p) return null; if (!inv) return flD(c.s, p.s); return c.q.r == null || c.s == null || p.s == null || p.r == null ? null : { d: (c.s - c.q.r) - (p.s - p.r), pc: ((c.s - c.q.r) / Math.max(1, p.s - p.r) - 1) * 100 }; };
+    const a = f('d7'), b = f('d28'); return a || b ? { a, b } : null;
+  }
+  /** 지역 흐름: 지금 필터에 맞는 모든 카드(권역·가격대 거르기 전)를 묶음마다 — groupOf(지역코드) → [묶음 이름, …]
+      변화 = 두 때 모두 매매 호가가 있는 같은 카드끼리 % 의 평균 (50% 넘게 다른 값은 잘못 모은 것으로 보고 뺌) · 오름·내림 = 1% 넘게 바뀐 카드 */
+  function flowGroups(groupOf) {
+    const o = S.opts, keep = { trk: o.trk, vm: o.vm, axis: o.axis }; o.trk = false; o.vm = 0; o.axis = 'sale';
+    try {
+      const G = new Map();
+      for (const c of cards().list) {
+        if (c.s == null || c.sR) continue; const ks = groupOf(String(c.it.code)); if (!ks || !ks.length) continue;
+        const v = ['d7', 'd28'].map(b => { const x = flD(c.s, (FL.get(b, c.it.n, c.g) || {}).s); return x && Math.abs(x.pc) < 50 ? x.pc : null; });
+        for (const k of ks) { let g = G.get(k); if (!g) G.set(k, g = { k, n: 0, n7: 0, n28: 0, s7: 0, s28: 0, up: 0, dn: 0, up7: 0, dn7: 0 }); g.n++;
+          if (v[0] != null) { g.n7++; g.s7 += v[0]; if (v[0] >= 1) g.up7++; else if (v[0] <= -1) g.dn7++; } if (v[1] != null) { g.n28++; g.s28 += v[1]; if (v[1] >= 1) g.up++; else if (v[1] <= -1) g.dn++; } }
+      }
+      return [...G.values()].map(g => ({ ...g, p7: g.n7 ? g.s7 / g.n7 : null, p28: g.n28 ? g.s28 / g.n28 : null }));
+    } finally { Object.assign(o, keep); }
   }
   /** 전세 호가가 없을 때 최근 N개월(rfb: 3·6·12) 안의 지난 전세 호가로 대신 */
   function rentAlt(map, base) {
@@ -248,7 +310,7 @@ const OnePanCore = (() => {
   }
   function cards() {
     if (S.opts.trk) return trkCards();
-    const out = []; let hid = 0;
+    const out = [], byDay = FL.live() && FL.is(S.opts.cm); let hid = 0;
     for (const it of Object.values(S.items)) {
       if (!it || !Array.isArray(it.sel)) continue;
       for (const g of it.sel) {
@@ -257,9 +319,10 @@ const OnePanCore = (() => {
         let q;
         if (Object.keys(H).length) q = viewQ(H).q;
         else q = S.opts.vm ? {} : { ...((it.q || {})[g] || {}) };                   // 기록이 없는 카드 (예전 형식)
+        if (byDay && q.ym) { const p = FL.prev(it.n, g); if (p) q.prev = p; else delete q.prev; }
         const c = enrich({ it, g, s: q.s ?? null, q });
         if (!passInv(c) || !passNote(c)) { hid++; continue; }
-        out.push(c);
+        c.fl = flowOf(c); out.push(c);
       }
     }
     return { list: out, hid };
@@ -275,7 +338,7 @@ const OnePanCore = (() => {
     else Object.values(S.items).forEach(it => Object.values(it.h || {}).forEach(H => Object.keys(H || {}).forEach(y => set.add(+y))));
     return [...set].filter(Boolean).sort((a, b) => b - a);
   }
-  const cmpName = () => { const c = String(S.opts.cm || 'auto'); return c === 'auto' ? '바로 전 기록' : /^m\d+$/.test(c) ? (c === 'm12' ? '1년 전' : `${c.slice(1)}개월 전`) : ymLabel(+c); };
+  const cmpName = () => { let c = String(S.opts.cm || 'auto'); if (FL.is(c)) { if (FL.live()) return OpFlow.baseName(c); c = 'auto'; } return c === 'auto' ? '바로 전 기록' : /^m\d+$/.test(c) ? (c === 'm12' ? '1년 전' : `${c.slice(1)}개월 전`) : ymLabel(+c); };
   /** 비교 달과 비교: { d(만원), kind: up|dn|same|new|gone|none, prev, moved } — 투자금 기준이면 투자금 변동 */
   function cmpOf(c, bs) {
     if (S.opts.axis === 'real') return { kind: 'none' };                       // 실거래 판은 호가 비교 대신 직전 거래 대비(c.rlD)
@@ -285,7 +348,7 @@ const OnePanCore = (() => {
     if (!p || pv == null) return { kind: cv != null && p ? 'new' : 'none' };
     if (cv == null) return { kind: 'gone', prev: p, pv };
     const d = cv - pv, bi = bandIdx(bs, cv), pi = bandIdx(bs, pv);
-    return { d, kind: d > 0 ? 'up' : d < 0 ? 'dn' : 'same', prev: p, pv, moved: bi !== pi ? (bi < pi ? 'up' : 'dn') : '' };
+    return { d, kind: d > 0 ? 'up' : d < 0 ? 'dn' : 'same', tiny: d !== 0 && Math.abs(d) < Math.abs(pv) * 0.01, prev: p, pv, moved: bi !== pi ? (bi < pi ? 'up' : 'dn') : '' };
   }
   /* 칸 안 정렬 */
   const SORTS = { sd: ['매매 높은 순', c => c.s, -1], sa: ['매매 낮은 순', c => c.s, 1], inv: ['투자금 적은 순', c => c.inv, 1], rate: ['전세가율 높은 순', c => c.rate, -1],
@@ -618,6 +681,7 @@ const OnePanCore = (() => {
   const nowStr = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
   /** 올리기: 달별 기록 · 올린 기록 · 수집 실패 표시 · 변동 기록 */
   function applyMany(rd, pm) {
+    FL.record(pm).catch(e => console.warn('[onepan] 시세 일지', e));                      // 카드마다 바뀐 값 (js/opflow.js)
     try { OpDay.record(pm); } catch (e) { console.warn('[onepan] 하루 한 줄', e); }      // 지역별 그날 평균 호가·매물 수 (달 기록을 덮어쓰기 전에 앞 값과 견줌)
     for (const x of pm.plans) applyRows(x.P.pl, x.ym, x.at, '', true);
     const okInfo = rd.info.filter(f => f.n != null && !f.dup && !f.err);
@@ -651,7 +715,7 @@ const OnePanCore = (() => {
   }
 
   return { KO, Real, srcOf, dShort, dFull, saveFill, FILL_PER, RFB_PER, DEF_FILL, FKEY, S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
-    SIDO, SIDO_ORDER, sidoCode, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr, readRegion };
+    SIDO, SIDO_ORDER, sidoCode, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr, readRegion, fromRegion, FL, flowOf, flowGroups };
 })();
 
 /* ─────────────────────────────────────────────────────────

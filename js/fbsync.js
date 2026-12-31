@@ -194,6 +194,18 @@ const FbSync = (() => {
   /** 다시 새 방식으로 (다음 동기화 때 옮김) */
   const on2 = (u) => wrap(async () => { const r = col(u).doc('m2'), s = await r.get(); if (s.exists && s.data().off) await r.delete(); });
 
+  /* ── 시세 일지 (js/opflow.js) — 같은 autosync 폴더 안: flx(목차 { ver, y:{연도: 버전} }) · flx2027(그해 조각 목록) · fl…(조각, putParts2 로 올림) ── */
+  const flRoot = (u) => wrap(async () => { const s = await col(u).doc('flx').get({ source: 'server' }); return s.exists ? s.data() : null; });
+  const flYears = (u, list) => wrap(() => Promise.all(list.map(async ([y, v]) => { const s = await col(u).doc('flx' + y).get({ source: 'server' }); if (!s.exists || s.data().v !== v) throw busyErr(); return s.data().t; })));
+  const flCommit = (u, expVer, years) => wrap(() => db.runTransaction(async (tx) => {
+    const r = col(u).doc('flx'), s = await tx.get(r), m = s.exists ? s.data() : null;
+    if ((m ? m.ver : null) !== (expVer == null ? null : expVer)) throw conflictErr();
+    const ver = (m ? m.ver : 0) + 1, y = { ...((m && m.y) || {}) }, mine = {};
+    Object.entries(years).forEach(([k, t]) => { y[k] = mine[k] = ver; tx.set(col(u).doc('flx' + k), { v: ver, t }); });
+    tx.set(r, { ver, y, savedAt: new Date().toISOString() });
+    return { ver, y: mine };
+  }));
+
   /* ── 일별 보관함 (js/safety.js) — 같은 autosync 폴더 안: bkindex(목록 1개) + bk{날짜}c{번호}(조각 문서) ── */
   const bkId = (day, i) => `bk${day}c${i}`;
   const bkN = (len) => Math.max(1, Math.ceil((len || 0) / CHUNK));
@@ -221,5 +233,5 @@ const FbSync = (() => {
   }
 
   const listen = (fn) => { if (typeof fn === 'function') extra.push(fn); };
-  return { configured, load, user, current, signIn, signOut, head, get, put, info2, main2, index2, parts2, putParts2, nParts, delParts2, commit2, off2, on2, setOnChange, listen, sleep, bkList, bkGet, bkPut };
+  return { configured, load, user, current, signIn, signOut, head, get, put, info2, main2, index2, parts2, putParts2, nParts, delParts2, commit2, off2, on2, setOnChange, listen, sleep, bkList, bkGet, bkPut, flRoot, flYears, flCommit };
 })();

@@ -84,14 +84,16 @@ const Vault = (() => {
     const store = {};
     Store.keys().filter(k => !FULL_SKIP.has(k)).forEach(k => { const v = Store.get(k, undefined); if (v !== undefined) store[k] = v; });
     let saves = null; try { saves = await Saves.exportAll(); } catch (e) { console.error(e); }
-    return { type: 'apt-full', v: 1, savedAt: new Date().toISOString(), count: Object.keys(store).length, store, saves };
+    return { type: 'apt-full', v: 1, savedAt: new Date().toISOString(), count: Object.keys(store).length, store, saves, flow: await flowPack() };
   }
+  /** 시세 일지(js/opflow.js) — 별도 저장소라 따로 담음 (압축) */
+  const flowPack = async () => { try { return typeof OpFlow !== 'undefined' ? await OpFlow.exportAll() : null; } catch (e) { console.warn('시세 일지 백업', e); return null; } };
   /** 전체 백업 파일 (packFull 과 같은 모양) — 저장된 글자를 풀지 않고 이어 붙이고, 화면과 따로 만듦 (2026.12.25) → { n, saves, blob } */
   async function packBlob() {
     if (typeof Safety === 'undefined' || !Safety._pack) { const o = await packFull(); return { n: o.count, saves: o.saves, blob: new Blob([JSON.stringify(o)], { type: 'application/json' }) }; }
     let saves = null; try { saves = await Saves.exportAll(); } catch (e) { console.error(e); }
     const n = Object.keys(Safety._texts()).length;
-    return { n, saves, blob: (await Safety._pack('blob', `{"type":"apt-full","v":1,"savedAt":"${new Date().toISOString()}","count":${n},"store":`, `,"saves":${JSON.stringify(saves)}}`)).blob };
+    return { n, saves, blob: (await Safety._pack('blob', `{"type":"apt-full","v":1,"savedAt":"${new Date().toISOString()}","count":${n},"store":`, `,"saves":${JSON.stringify(saves)},"flow":${JSON.stringify(await flowPack())}}`)).blob };
   }
   const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
   /** 합치기: 같은 id 의 항목은 가져온 값, 목록은 합집합, 칸이 있는 표는 칸 단위로 */
@@ -112,6 +114,7 @@ const Vault = (() => {
     if (!merge) Store.keys().filter(k => !FULL_SKIP.has(k)).forEach(k => Store.remove(k));
     for (const k of Object.keys(obj.store)) { const cur = merge ? Store.get(k, null) : null; Store.set(k, cur != null ? mergeVal(k, cur, obj.store[k]) : obj.store[k]); }
     if (obj.saves) await Saves.importAll(obj.saves, merge);
+    if (obj.flow && typeof OpFlow !== 'undefined') try { await OpFlow.importAll(obj.flow); } catch (e) { console.warn('시세 일지 되돌리기', e); }      // 늘 합침 (지우지 않음)
     return Object.keys(obj.store).length;
   }
   async function fullBackup() {

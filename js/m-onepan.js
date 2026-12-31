@@ -55,6 +55,7 @@
     const inOrder = new Set(order); for (const code of byCode.keys()) if (!inOrder.has(code)) order.push(code);
     const sgs = [...bySg.keys()].sort((a, b) => sgRank(a) - sgRank(b));
     BC = { bs, list, hid: got.hid, byCode, bySg, order, sgs, secs: new Map() };
+    C.FL.ensure(() => { dirty(); draw(); });                       // 2027.01 비교 기준(4주 전 등)이 시세 일지 기준일 때
     if (C.Real.on()) C.Real.load((S.opts.trk && typeof Tracking !== 'undefined' ? Tracking.all() : Object.values(S.items)).map(it => it.code), () => { dirty(); draw(); });
     return BC;
   }

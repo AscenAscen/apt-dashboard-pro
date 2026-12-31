@@ -800,5 +800,5 @@ const AutoSync = (() => {
     if (cfg.mode === 'google' && fbOn()) FbSync.load().then(() => show()).catch((e) => { err = e.message || String(e); show(); });   // 로그인 상태 미리 확인
     if (connected() && cfg.on) setTimeout(sync, 1500);
   }
-  return { init, sync, applyVals, open: openModal, state: () => ({ on: connected() && !!cfg.on, busy, last: cfg.last || 0, err, applied: nApplied }), _m3: m3, _t: { parts, partsCore, stable, print, same, join, m3op, sameOp, dirty, sameFast, tagNow, switchV2, v2: () => v2state }, _snaps: snaps, _restore: restore };   // state: 수집 도우미 자동 반영이 첫 동기화를 기다릴 때 씀 (js/extlink.js)
+  return { init, sync, applyVals, open: openModal, state: () => ({ on: connected() && !!cfg.on, mode: mode(), busy, last: cfg.last || 0, err, applied: nApplied }), _m3: m3, _t: { parts, partsCore, stable, print, same, join, m3op, sameOp, dirty, sameFast, tagNow, switchV2, v2: () => v2state }, _snaps: snaps, _restore: restore };   // state: 수집 도우미 자동 반영이 첫 동기화를 기다릴 때 씀 (js/extlink.js)
 })();
