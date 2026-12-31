@@ -30,7 +30,7 @@ const TabGroups = (() => {
   /* 메뉴 그룹 (PC [더보기] · 휴대폰 ☰) — 아직 합치지 않은 탭도 들어 있음 (2·3단계에서 합치면 빠짐) */
   const MENU = [
     ['🗺 지도', ['today', 'start', 'cxmap', 'smap', 'map', 'imjangmap', 'sat']],
-    ['📒 내 시세 기록', ['yardmap', 'yard', 'tracking', 'onepan', 'land', 'survey', 'grouping']],
+    ['📒 내 시세 기록', ['yardmap', 'yard', 'tracking', 'onepan', 'sisexcel', 'land', 'survey', 'grouping']],
     ['📊 실거래·시장', ['search', 'find', 'home', 'market', 'trends', 'invest', 'supply']],
     ['⚖️ 비교·보고서', ['cmp2', 'compare', 'eval', 'infra', 'my', 'hold', 'onepage']],
     ['🔔 관리', ['alerts', 'guide']],

@@ -58,6 +58,7 @@
     <button data-tab="yard">1등뽑기</button>
     <button data-tab="tracking">시세트래킹 <span class="badge" id="trackCount">0</span></button>
     <button data-tab="onepan">한판정리</button>
+    <button data-tab="sisexcel">시세엑셀</button>
     <button data-tab="smap">시세지도</button>
     <button data-tab="land">랜드마크</button>
     <button data-tab="survey">전수조사</button>
@@ -482,6 +483,8 @@
 
 <!-- ═══════════════ 한판정리 (지역 × 억대 판) — 화면은 js/onepan.js 가 만듭니다 ═══════════════ -->
 <main id="tab-onepan" class="tab" hidden></main>
+<!-- ═══════════════ 시세엑셀 (지역 → 시세 엑셀 양식) — 화면은 js/sisexcel.js 가 만듭니다 ═══════════════ -->
+<main id="tab-sisexcel" class="tab" hidden></main>
 <main id="tab-smap" class="tab" hidden></main>
 <!-- ═══════════════ 임장지도 (현장용 지도: 단지·학교·마트 표시, 선 그리기, GPX) — 화면은 js/imjangmap.js 가 만듭니다 ═══════════════ -->
 <main id="tab-imjangmap" class="tab" hidden></main>
@@ -1603,10 +1606,10 @@
    · 지금: 모든 파일을 "동시에" 받기 시작하고, 실행은 목록 순서대로 (async=false)
    · 엑셀 라이브러리(lib/xlsx.full.min.js)는 엑셀 버튼을 누를 때 needXLSX() 로 불러옵니다 */
 (function () {
-  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/cxlabels2.js', 'js/cxlabels.js', 'js/labfree.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/vbox.js', 'js/undo.js', 'js/rulesdata.js', 'js/rules.js', 'js/common.js', 'js/tabgroups.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/cxextra.js', 'js/hold.js', 'js/find.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landbase.js', 'js/landboard.js', 'js/land.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/access.js', 'js/people.js', 'js/alerts.js', 'js/alerts2.js', 'js/alerts3.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/naverlink.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/onepan.js', 'js/extlink.js', 'js/welcome.js', 'js/smapstyles.js', 'js/smapauto.js', 'js/sisemap2.js', 'js/app.js'];
+  var FILES = ['lib/chart.umd.js', 'js/safety.js', 'js/cxlabels2.js', 'js/cxlabels.js', 'js/labfree.js', 'js/labelkit.js', 'js/kakao.js', 'js/kit.js', 'js/vbox.js', 'js/undo.js', 'js/rulesdata.js', 'js/rules.js', 'js/common.js', 'js/tabgroups.js', 'js/regfix.js', 'js/home.js', 'js/trades.js', 'js/search.js', 'js/schoolkit.js', 'js/locinfo.js', 'js/compare.js', 'js/infra.js', 'js/colfilter.js', 'js/supply.js', 'js/supplymap.js', 'js/supplycmp.js', 'js/migration.js', 'js/health.js', 'js/cmdk.js', 'js/cxmap.js', 'js/tracking.js', 'js/survey.js', 'js/vault.js', 'js/grouping.js', 'js/trends.js', 'js/invest.js', 'js/chartkit.js', 'js/cxextra.js', 'js/hold.js', 'js/find.js', 'js/trkplus.js', 'js/snap.js', 'js/pmarea.js', 'js/monthly.js', 'js/sync.js', 'js/cxview.js', 'js/market.js', 'js/my.js', 'js/landbase.js', 'js/landboard.js', 'js/land.js', 'js/guide.js', 'js/maplabel.js', 'js/pricemap.js', 'js/settings.js', 'js/eval.js', 'js/view3d.js', 'js/satview.js', 'js/count.js', 'js/yard.js', 'js/yardmap.js', 'js/start.js', 'js/fbconfig.js', 'js/fbsync.js', 'js/autosync.js', 'js/access.js', 'js/people.js', 'js/alerts.js', 'js/alerts2.js', 'js/alerts3.js', 'js/onepage.js', 'js/compare2.js', 'js/imjangmap.js', 'js/naverlink.js', 'js/naverquote.js', 'js/onepan-core.js', 'js/onepan.js', 'js/sisexcel.js', 'js/extlink.js', 'js/welcome.js', 'js/smapstyles.js', 'js/smapauto.js', 'js/sisemap2.js', 'js/app.js'];
   /* 자주 안 여는 큰 탭은 묶음에서 빼서 "그 탭을 처음 열 때" 받습니다 (scripts/build_bundle.py 가 js/lazy-탭이름.js 로 만듦).
      ?raw=1 로 열면 위 FILES 목록대로 전부 바로 읽으므로 이 표는 쓰지 않습니다. */
-  window.LAZY_JS = { find: ['js/find.js'], smap: ['js/smapstyles.js', 'js/smapauto.js', 'js/sisemap2.js'], onepan: ['js/onepan-core.js', 'js/onepan.js'], onepage: ['js/onepage.js'], imjangmap: ['js/imjangmap.js'], yardmap: ['js/yardmap.js'], yard: ['js/yard.js'], cmp2: ['js/compare2.js'] };
+  window.LAZY_JS = { find: ['js/find.js'], smap: ['js/smapstyles.js', 'js/smapauto.js', 'js/sisemap2.js'], onepan: ['js/onepan-core.js', 'js/onepan.js'], sisexcel: ['js/sisexcel.js'], onepage: ['js/onepage.js'], imjangmap: ['js/imjangmap.js'], yardmap: ['js/yardmap.js'], yard: ['js/yard.js'], cmp2: ['js/compare2.js'] };
   window.LAZY_RAW = RAW;
   var RAWJS = FILES.filter(function (f) { return f.indexOf('js/') === 0; });
   var LIBS = FILES.filter(function (f) { return f.indexOf('js/') !== 0; });
