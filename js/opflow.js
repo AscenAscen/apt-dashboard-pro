@@ -138,6 +138,35 @@ const OpFlow = (() => {
     for (const [x, T, yms] of L) { const id = `${x.n}#${x.g}`, rows = rowsOf(P, x.code, yms, id); if (rows.length) for (const [b, t, tol] of T) { const v = valAt(rows, t, tol); if (v) out[b].set(id, v); } }
     return out;
   }
+  /** 최근 days 일 동안의 가장 싼·비싼 매매 호가 (급매 후보용) → Map('번호#평형' → { lo, hi, n: 처음 확인한 날부터 며칠 }) · 지금 값은 빼고 셈 */
+  async function range(list, days) {
+    const L = list.map(x => [x, atOf(x.at)]).filter(z => z[1]), need = new Set(), out = new Map();
+    L.forEach(z => { const e = z[1].ym; let y = Math.floor(ymdOf(z[1].day - days) / 100); z[2] = []; while (y <= e) { z[2].push(y); need.add(`${z[0].code}|${y}`); y = ymAdd(y, 1); } });
+    await ensureParts([...need]); const P = await parts([...need]);
+    for (const [x, a, yms] of L) {
+      const id = `${x.n}#${x.g}`, R = rowsOf(P, x.code, yms, id).filter(r => r.s != null && r.d1 >= a.day - days && r.d0 < a.day); if (!R.length) continue;
+      out.set(id, { lo: Math.min(...R.map(r => r.s)), hi: Math.max(...R.map(r => r.s)), n: a.day - Math.max(R[0].d0, a.day - days) });
+    }
+    return out;
+  }
+  /** 묶음끼리 겹쳐 보기: groups = [{ k, cards: [{ code, n, g }] }] · back = 며칠 전부터 (0 = 전체)
+      모든 묶음에 값이 있는 첫날을 100 으로 두고, 그날과 견줄 수 있는 같은 카드끼리 비율의 평균. 10일 넘게 확인하지 않은 값은 쓰지 않음
+      → { base: 기준일, days: [날짜], series: [{ k, n: 견준 카드 수, v: [지수|null] }] } */
+  async function index(groups, back) {
+    const now = new Date(), T = dn(now.getFullYear(), now.getMonth() + 1, now.getDate()), db = await open();
+    const S0 = ((await rq(db.transaction('m').objectStore('m').get('sync'))) || {}).idx || {}, ks = new Set([...(await rq(db.transaction('p').objectStore('p').getAllKeys())), ...Object.values(S0).flatMap(o => Object.keys(o))]);
+    const lo = back ? Math.floor(ymdOf(T - back - 10) / 100) : 0, codes = new Set(groups.flatMap(g => g.cards.map(c => c.code))), byC = new Map();
+    ks.forEach(k => { const [c, y] = k.split('|'); if (codes.has(c) && +y >= lo) { let a = byC.get(c); if (!a) byC.set(c, a = []); a.push(+y); } }); byC.forEach(a => a.sort((x, y) => x - y));
+    const need = [...byC].flatMap(([c, a]) => a.map(y => `${c}|${y}`)); if (!need.length) return null;
+    await ensureParts(need); const P = await parts(need); let d0 = Infinity, d1 = 0;
+    const G = groups.map(g => ({ k: g.k, R: g.cards.map(c => rowsOf(P, c.code, byC.get(c.code) || [], `${c.n}#${c.g}`)).filter(r => r.length) }));
+    G.forEach(g => g.R.forEach(r => { d0 = Math.min(d0, r[0].d0); d1 = Math.max(d1, r[r.length - 1].d1); })); if (!d1) return null;
+    if (back) d0 = Math.max(d0, d1 - back); const step = d1 - d0 > 120 ? 7 : 1, D = []; for (let d = d1; d >= d0; d -= step) D.unshift(d);
+    const W = G.map(g => g.R.map(r => { let i = -1; return D.map(d => { while (i + 1 < r.length && r[i + 1].d0 <= d) i++; const x = r[i]; return x && x.s > 0 && d - Math.min(x.d1, d) <= 10 ? x.s : null; }); }));
+    const live = W.map(w => w.length > 0); let b = D.findIndex((_, i) => W.every((w, j) => !live[j] || w.filter(v => v[i] != null).length >= w.length / 2)); if (b < 0) return null;
+    return { base: ymdOf(D[b]), days: D.slice(b).map(ymdOf), series: G.map((g, j) => {
+      const w = W[j].filter(v => v[b] != null); return { k: g.k, n: w.length, v: D.slice(b).map((_, i) => { let s = 0, n = 0; for (const v of w) { const x = v[b + i]; if (x == null) continue; const q = x / v[b]; if (Math.abs(q - 1) < .5) { s += q; n++; } } return n && n >= w.length / 2 ? Math.round(s / n * 10000) / 100 : null; }) }; }) };
+  }
   /** 한 카드의 모든 줄 (그래프·표) */
   async function series(code, n, g) {
     const db = await open(), idx = ((await rq(db.transaction('m').objectStore('m').get('sync'))) || {}).idx || {};
@@ -258,5 +287,5 @@ const OpFlow = (() => {
   /* 지난번에 올리기 전에 창을 닫았으면 이어서 올림 */
   if (typeof document !== 'undefined') setTimeout(() => { if (canSync()) getM('dirty').then(D => { if (D && Object.keys(D).length) sync(); }).catch(() => {}); }, 25000);
 
-  return { put, refs, series, info, sync, fresh, exportAll, importAll, atOf, isBase, baseName, getM, setM, stamp: () => stamp, dayNo, ymdOf, _t: { add, merge, valAt, text, print } };
+  return { put, refs, series, range, index, info, sync, fresh, exportAll, importAll, atOf, isBase, baseName, getM, setM, stamp: () => stamp, dayNo, ymdOf, _t: { add, merge, valAt, text, print } };
 })();

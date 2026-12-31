@@ -348,7 +348,10 @@ const OnePan = (() => {
 #tab-onepan .opseg button.on{background:var(--accent,#58a6ff);border-color:var(--accent,#58a6ff);color:var(--on-accent,#fff);font-weight:700}
 #tab-onepan .opcard .lx{display:block;font-size:10.5px;color:#d97706;opacity:.9}
 #tab-onepan .opcard .fw{display:block;font-size:10.5px;color:var(--sub,#8b949e);white-space:nowrap}#tab-onepan .opcard .fw b{font-size:10.5px;font-weight:400}#tab-onepan .opcard .fw b.up{color:#e5484d;font-weight:700}#tab-onepan .opcard .fw b.dn{color:#3e8bff;font-weight:700}#tab-onepan .opcard .fw b.jit{opacity:.6;font-weight:400}
-#opModal .opfw{width:100%;border-collapse:collapse;font-size:13px}#opModal .opfw th,#opModal .opfw td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line,#30363d)}#opModal .opfw tr[data-go]{cursor:pointer}#opModal .opfw tr[data-go]:hover td{background:rgba(88,166,255,.08)}#opModal .opfw tr.tot td{font-weight:700}#opModal .opfw tr.few td{color:var(--sub,#8b949e)}#opModal .opfw .nx{color:var(--sub,#8b949e)}
+#opModal .opfw{width:100%;border-collapse:collapse;font-size:13px}#opModal .opfw th,#opModal .opfw td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line,#30363d)}#opModal .opfw tr[data-go]{cursor:pointer}#opModal .opfw tr[data-go]:hover td{background:rgba(88,166,255,.08)}#opModal .opfw tr.tot td{font-weight:700}#opModal .opfw tr.few td{color:var(--sub,#8b949e)}#opModal .gchips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}#opModal .gchips span{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 10px;font-size:13px}#opModal .gchips span i{width:10px;height:10px;border-radius:50%}#opModal .gchips span button{border:0;background:none;padding:2px 6px;margin:0;color:var(--sub);cursor:pointer}
+#opModal .opfw td br+small{margin-left:0}#opModal .oprow+div .gchips{margin-top:8px}
+#opModal .opfw small{color:var(--sub,#8b949e);font-size:11.5px}#opModal .opfw tr[data-pn]{cursor:pointer}#opModal .opfw tr[data-pn]:hover td{background:rgba(88,166,255,.08)}#opModal .opfw .ovd{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}#opModal .oprow .opseg{margin-right:4px}
+#opModal .opfw .nx{color:var(--sub,#8b949e)}
 #opModal .opseg{display:inline-flex}#opModal .opseg button{border-radius:0;margin:0;padding:4px 12px}#opModal .opseg button:first-child{border-radius:8px 0 0 8px}#opModal .opseg button:last-child{border-radius:0 8px 8px 0}#opModal .opseg button.on{background:var(--accent,#58a6ff);border-color:var(--accent,#58a6ff);color:var(--on-accent,#fff);font-weight:700}
 #tab-onepan .opcard.noq{border-left-color:var(--sub,#8b949e);opacity:.85}
 #tab-onepan .opcard.old{opacity:.55}
@@ -1557,7 +1560,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
       <button id="opMDel">단지 통째로 빼기</button></div>`;
     m.hidden = false;
     document.getElementById('opMPs').onclick = () => pickPyeong(it, false);
-    document.getElementById('opMGr').onclick = () => G.cardDlg(n, g);
+    document.getElementById('opMGr').onclick = () => { FBACK = null; G.cardDlg(n, g); };
     noteBind(m, n);
     document.getElementById('opMFav').onclick = () => { m.hidden = true; G.toggleFav(n, g); };
     let nvPt = ''; NvUrl.pt(it.n, it.code, g).then(pt => { nvPt = pt; });                       // 평형 번호 (보통 바로 찾음)
@@ -2190,27 +2193,79 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
   /* ═════════ 📈 시세 흐름 (2027.01) — 지역 흐름(1주·4주 변화) · 날짜별 평균 · 지난 결과로 채우기 ═════════
      값은 시세 일지(js/opflow.js)에서 · 계산은 js/onepan-core.js flowGroups · 날짜별 평균은 OpDay(하루 한 줄) */
   let dayCh = null, dayCode = '';
-  const FW = { tab: 'reg', grp: 'gu', sk: 'p28', sd: 1 };
+  const FW = { tab: 'reg', grp: 'gu', sk: 'p28', sd: 1, pk: 'dn', per: 'd28', rg: 91 };
+  let FBACK = null;                    // 그래프 창의 [← 목록으로] (단지 찾기에서 열었을 때)
   const ymdT = (d) => new Date(Math.floor(d / 10000), Math.floor(d / 100) % 100 - 1, d % 100).getTime();
   const ymdS = (d) => `${Math.floor(d / 10000)}.${Math.floor(d / 100) % 100}.${d % 100}`;
   const pcT = (v) => { if (v == null) return '<span class="nx">-</span>'; const x = Math.abs(v) < .05 ? 0 : v; return `<span class="${x > 0 ? 'up' : x < 0 ? 'dn' : ''}">${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(1)}%</span>`; };
   function dayKill() { if (dayCh) { dayCh.destroy(); dayCh = null; } }
   function flowDlg(tab) {
     if (tab) FW.tab = tab;
-    const m = modal(); m.hidden = false; dayKill();
+    const m = modal(); m.hidden = false; dayKill(); FBACK = null; pkTok++;
     const seg = (k, L) => `<span class="opseg" data-seg="${k}">${L.map(([v, t]) => `<button type="button" data-v="${v}" class="${FW[k] === v ? 'on' : ''}">${t}</button>`).join('')}</span>`;
     m.innerHTML = `<div class="modalbox" style="width:min(820px,100%);max-height:92vh;overflow:auto"><div class="bar"><strong>📈 시세 흐름</strong><span class="grow"></span><button type="button" id="opFwFill">⏪ 지난 결과로 채우기</button> <button data-close>닫기</button></div>
-      <div class="oprow">${seg('tab', [['reg', '지역 흐름'], ['day', '날짜별 평균']])}${FW.tab === 'reg' ? seg('grp', [['gu', '구'], ['rg', '권역'], ['yd', '앞마당']]) : ''}</div><div id="opFwB"></div></div>`;
+      <div class="oprow">${seg('tab', [['reg', '지역 흐름'], ['pick', '단지 찾기'], ['over', '겹쳐 보기'], ['day', '날짜별 평균']])}${FW.tab === 'reg' ? seg('grp', [['gu', '구'], ['rg', '권역'], ['yd', '앞마당']]) : FW.tab === 'pick' ? seg('pk', Object.entries(PK)) + (FW.pk === 'lo' ? '' : seg('per', [['d7', '1주'], ['d28', '4주']])) : FW.tab === 'over' ? seg('rg', [[30, '1개월'], [91, '3개월'], [365, '1년'], [0, '전체']]) : ''}</div><div id="opFwB"></div></div>`;
     m.onclick = (e) => { if (e.target === m || e.target.closest('[data-close]')) { m.hidden = true; dayKill(); m.onclick = (x) => { if (x.target === m || x.target.closest('[data-close]')) m.hidden = true; }; } };
-    m.querySelectorAll('[data-seg]').forEach(x => { x.onclick = (e) => { const b = e.target.closest('button[data-v]'); if (!b) return; FW[x.dataset.seg] = b.dataset.v; flowDlg(); }; });
+    m.querySelectorAll('[data-seg]').forEach(x => { x.onclick = (e) => { const b = e.target.closest('button[data-v]'); if (!b) return; FW[x.dataset.seg] = x.dataset.seg === 'rg' ? +b.dataset.v : b.dataset.v; flowDlg(); }; });
     m.querySelector('#opFwFill').onclick = () => { dayKill(); fillDlg(); };
-    if (FW.tab === 'day') flowDay(m.querySelector('#opFwB')); else flowReg(m.querySelector('#opFwB'));
+    const B0 = m.querySelector('#opFwB'); if (FW.tab === 'day') flowDay(B0); else if (FW.tab === 'pick') flowPickDraw(B0); else if (FW.tab === 'over') flowOver(B0); else flowReg(m.querySelector('#opFwB'));
+  }
+  /* ── 단지 찾기 (2027.01 2차) ── 지금 판에 보이는 카드에서 고름 (권역·앞마당·지역·가격대·평형 필터를 따름) */
+  const PK = { up: '많이 오른', dn: '많이 내린', inv: '투자금 줄어든', lo: '급매 후보' };
+  let pkTok = 0;
+  async function flowPickDraw(B) {
+    if (!C.FL.ok) { B.innerHTML = '<p class="empty">이 브라우저에서는 시세 일지를 쓸 수 없어요.</p>'; return; }
+    const tok = ++pkTok, k = FW.pk, lo = k === 'lo', alive = () => tok === pkTok && B.isConnected, ok = (c) => F.passView(c);
+    B.innerHTML = `<p class="hint">${lo ? '실거래와 견주는 중… 지역이 많으면 조금 걸려요.' : '계산하는 중…'}</p>`;
+    let L; try { await C.flowReady(() => { if (root.hidden) DRAWN = null; else render(); }); if (!alive()) return; ydRead(); L = lo ? await C.flowCheap(ok) : C.flowPick(k, FW.per, ok); }
+    catch (e) { console.warn('[onepan] 단지 찾기', e); if (alive()) B.innerHTML = '<p class="empty">계산하지 못했어요. 창을 닫고 다시 열어 주세요.</p>'; return; }
+    if (!alive()) return; let n = 50;
+    const D = (d) => `<span class="${d > 0 ? 'up' : d < 0 ? 'dn' : ''}">${C.amtD(d)}</span>`, pct = (p) => `<small>(${p > 0 ? '+' : '−'}${Math.abs(p).toFixed(1)}%)</small>`;
+    const sn = (x) => { const s = C.snK(x); return x.sn1 == null ? '-' : `${x.sn0 != null ? x.sn0 + ' → ' : ''}${x.sn1}${s === 'up' ? ' <small>늘어남</small>' : s === 'dn' ? ' <small>줄어듦</small>' : ''}`; };
+    const t = FW.per === 'd7' ? '1주' : '4주', head = { up: ['매매', `${t} 변화`, '전세 변화', '매물'], dn: ['매매', `${t} 변화`, '전세 변화', '매물'], inv: ['투자금', `${t} 변화`, '매매', '전세', '매물'], lo: ['매매 호가', '최근 실거래', '실거래보다', '4주 중 최고', '매물'] }[k];
+    const cells = (x) => (k === 'inv' ? [`<b>${eok(x.inv)}</b>`, D(x.d), `${C.eok2(x.s)} ${D(x.ds)}`, `${C.eok2(x.r)} ${D(x.dr)}`, sn(x)] : lo ? [`<b>${eok(x.s)}</b>`, `${eok(x.t.price)} <small>${dFull(x.t.d).slice(2).replace(/-/g, '.')} · ${x.t.floor}층</small>`, `${D(x.d)} ${pct(x.pc)}`, eok(x.hi), sn(x)] : [`<b>${eok(x.s)}</b>`, `${D(x.d)} ${pct(x.pc)}`, x.dr == null ? '-' : D(x.dr), sn(x)]);
+    const why = { up: '매매 호가가 1% 넘게 오른 단지예요. 싼 매물 하나가 빠져도 오른 것으로 보이니 매물 수를 같이 보세요.', dn: '매매 호가가 1% 넘게 내린 단지예요.', inv: '투자금 = 매매 호가 − 전세 호가. 매매가 내려서 줄었는지, 전세가 올라서 줄었는지 같이 보여요. 매매·전세 호가가 둘 다 있는 단지만 나와요.', lo: '최근 4주 가운데 가장 싼 호가이면서, 최근 3개월 안의 마지막 실거래(직거래 제외)보다 싼 단지예요. 실거래보다 30% 넘게 싼 값은 잘못 모은 것으로 보고 뺐어요. 층과 매물 상태는 꼭 확인하세요.' }[k];
+    const draw = () => {
+      B.innerHTML = `<p class="hint" style="margin:4px 0 8px"><b>${L.length.toLocaleString()}곳</b> · 지금 판에 보이는 카드에서 찾아요${rgLabel() ? ` (${esc(rgLabel())})` : ''}. ${why}</p>` + (!L.length ? '<p class="empty">조건에 맞는 단지가 없어요. 지난 기록이 적으면 <b>⏪ 지난 결과로 채우기</b>를 먼저 해 주세요.</p>'
+        : `<div class="tablewrap" style="max-height:56vh;overflow:auto"><table class="opfw"><thead><tr><th>#</th><th>단지</th>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${L.slice(0, n).map((x, i) => `<tr data-pn="${esc(String(x.c.it.n))}" data-pg="${x.c.g}" title="눌러서 그래프 보기"><td class="nx">${i + 1}</td><td><b>${esc(x.c.it.nm)}</b> ${x.c.g}㎡<br><small>${esc(regName(x.c.it.code))}${x.c.it.yr ? ` · ’${String(x.c.it.yr).slice(2)}` : ''}${x.c.it.hh ? ` · ${(+x.c.it.hh).toLocaleString()}세대` : ''}</small></td>${cells(x).map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${L.length > n ? `<div class="oprow"><button type="button" data-pmore="1">50곳 더 보기</button></div>` : ''}`);
+    };
+    draw();
+    B.onclick = (e) => { if (e.target.closest('[data-pmore]')) { n += 50; return draw(); } const r = e.target.closest('tr[data-pn]'); if (r) { FBACK = () => flowDlg('pick'); G.cardDlg(r.dataset.pn, +r.dataset.pg); } };
+  }
+
+  /* ── 지역 겹쳐 보기 (2027.01 2차): 고른 지역을 같은 날 100 으로 맞춰 한 그래프에 ── 고른 지역은 이 기기에 기억 */
+  const OVK = 'apt.opFlowSel.v1', OVMAX = 8, OVC = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'], OVD = [[], [8, 4], [2, 3], [10, 3, 2, 3], [], [8, 4], [2, 3], [10, 3, 2, 3]];
+  const ovName = (k) => (k === 'all' ? '전체' : k === 'metro' ? '수도권' : k === 'yd' ? '앞마당 전체' : RGN_NAME[k] || regName(k));
+  const ovIn = (k) => (k === 'all' ? () => true : k === 'metro' ? (c) => RGN_METRO.includes(rgOf(c)) : k === 'yd' ? (c) => YSET.has(c) : RGN_NAME[k] ? (c) => rgOf(c) === k : (c) => c === k);
+  async function flowOver(B) {
+    if (!C.FL.ok) { B.innerHTML = '<p class="empty">이 브라우저에서는 시세 일지를 쓸 수 없어요.</p>'; return; }
+    ydRead(); const has = new Set(Object.values(S.items).filter(it => it && (it.sel || []).length).map(it => String(it.code))), regs = columns().map(String).filter(c => has.has(c));
+    const grp = [...(YSET.size ? ['yd'] : []), 'all', 'metro', ...RGN.map(r => r[0])].filter(k => regs.some(ovIn(k)));
+    let sel = Store.get(OVK, null); sel = (Array.isArray(sel) ? sel : []).filter(k => regs.includes(k) || grp.includes(k)).slice(0, OVMAX);
+    if (!sel.length) { const y = regs.filter(c => YSET.has(c)); sel = (y.length > 1 ? y : regs).slice(0, 4); }
+    const tok = ++pkTok, alive = () => tok === pkTok && B.isConnected, col0 = (i) => OVC[i % OVC.length];
+    B.innerHTML = `<div class="gchips">${sel.map((k, i) => `<span><i style="background:${col0(i)}"></i>${esc(ovName(k))}<button type="button" data-ovx="${k}" title="빼기" aria-label="${esc(ovName(k))} 빼기">✕</button></span>`).join('')}${sel.length < OVMAX ? `<select id="opOvAdd" aria-label="지역 더하기"><option value="">＋ 지역 더하기</option><optgroup label="묶음">${grp.filter(k => !sel.includes(k)).map(k => `<option value="${k}">${esc(ovName(k))}</option>`).join('')}</optgroup><optgroup label="구·시">${regs.filter(k => !sel.includes(k)).sort((a, b) => regName(a).localeCompare(regName(b), 'ko')).map(k => `<option value="${k}">${esc(regName(k))}</option>`).join('')}</optgroup></select>` : ''}</div><div id="opOvB"><p class="hint">계산하는 중…</p></div>`;
+    const save1 = (a) => { Store.set(OVK, a); flowDlg('over'); };
+    B.onclick = (e) => { const x = e.target.closest('[data-ovx]'); if (!x) return; if (sel.length < 2) return U.toast('한 곳은 남겨 주세요.'); save1(sel.filter(k => k !== x.dataset.ovx)); };
+    const add = B.querySelector('#opOvAdd'); if (add) add.onchange = () => { if (add.value) save1([...sel, add.value]); };
+    let X = null, T = new Map();
+    try { await C.flowReady(() => { if (root.hidden) DRAWN = null; else render(); }); if (!alive()) return;
+      X = await OpFlow.index(sel.map(k => ({ k, cards: C.flowCards(ovIn(k)) })), FW.rg); T = new Map(C.flowGroups((c) => sel.filter(k => ovIn(k)(c))).map(g => [g.k, g])); }
+    catch (e) { console.warn('[onepan] 겹쳐 보기', e); }
+    if (!alive()) return; const O = B.querySelector('#opOvB');
+    if (!X || X.days.length < 2) { O.innerHTML = '<p class="empty">겹쳐 볼 기록이 아직 부족해요. <b>⏪ 지난 결과로 채우기</b>로 지난 파일을 넣거나, 며칠 더 수집하면 보여요.</p>'; return; }
+    const last = (v) => { for (let i = v.length - 1; i >= 0; i--) if (v[i] != null) return v[i]; return null; }, rows = X.series.map((s, i) => ({ ...s, i, e: last(s.v), g: T.get(s.k) || {} })).sort((a, b) => (b.e ?? -1) - (a.e ?? -1));
+    O.innerHTML = `<p class="hint" style="margin:8px 0 4px"><b>${ymdS(X.base)} = 100</b>. 101이면 그날보다 평균 1% 오른 거예요. 위에 있을수록 먼저 오른 곳, 100 근처면 아직 안 움직인 곳이에요.</p><div class="chartbox" style="height:300px"><canvas id="opOvC" role="img" aria-label="${rows.map(r => `${esc(ovName(r.k))} ${r.e ?? '기록 없음'}`).join(', ')}"></canvas></div>
+      <div class="tablewrap"><table class="opfw"><thead><tr><th>지역</th><th>지금</th><th>1주</th><th>4주</th><th>견준 카드</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.n < 10 ? 'few' : ''}"><td><i class="ovd" style="background:${col0(r.i)}"></i>${esc(ovName(r.k))}${r.n < 10 ? ' <span class="tg">참고용</span>' : ''}</td><td><b>${r.e == null ? '-' : r.e.toFixed(1)}</b></td><td>${pcT(r.g.p7 ?? null)}</td><td>${pcT(r.g.p28 ?? null)}</td><td>${r.n.toLocaleString()}</td></tr>`).join('')}</tbody></table></div>
+      <p class="hint" style="margin:8px 0 0">기준일은 고른 지역 모두에 기록이 있는 첫날이에요. 기준일과 견줄 수 있는 같은 단지·평형끼리만 셈하고, 켜 둔 평형·세대수·연식 필터를 따라요.</p>`;
+    if (typeof Chart === 'undefined') return; const css = getComputedStyle(document.documentElement), col = (k) => css.getPropertyValue(k).trim();
+    dayKill(); dayCh = new Chart(document.getElementById('opOvC'), { type: 'line', data: { datasets: X.series.map((s, i) => ({ label: ovName(s.k), data: X.days.map((d, j) => ({ x: ymdT(d), y: s.v[j] })).filter(p => p.y != null), borderColor: col0(i), backgroundColor: col0(i), borderDash: OVD[i % OVD.length], borderWidth: 2.2, pointRadius: 0, pointHoverRadius: 4, tension: .15 })) },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, scales: { x: dayAxis(col), y: { grace: '8%', ticks: { color: col('--sub'), callback: (v) => +v.toFixed(1) }, grid: { color: (c) => (c.tick && c.tick.value === 100 ? col('--sub') : col('--line')) } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { title: dayTip, label: (c) => `${c.dataset.label} ${c.parsed.y.toFixed(1)}` } } } } });
   }
   async function flowReg(B) {
     if (!C.FL.ok) { B.innerHTML = '<p class="empty">이 브라우저에서는 시세 일지를 쓸 수 없어요.</p>'; return; }
     B.innerHTML = '<p class="hint">계산하는 중…</p>';
-    const o = S.opts, keep = { trk: o.trk, vm: o.vm }; let p; o.trk = false; o.vm = 0; try { p = C.FL.ensure(() => { if (root.hidden) DRAWN = null; else render(); }); } finally { Object.assign(o, keep); }
-    await p; if (!B.isConnected) return; ydRead();
+    await C.flowReady(() => { if (root.hidden) DRAWN = null; else render(); }); if (!B.isConnected) return; ydRead();
     const inf = await OpFlow.info().catch(() => null); if (!B.isConnected) return;
     const G = FW.grp, all = 'all', L = C.flowGroups(G === 'gu' ? (c) => [c] : G === 'rg' ? (c) => { const k = rgOf(c); return RGN_METRO.includes(k) ? [all, 'metro', k] : [all, k]; } : (c) => (YSET.has(c) ? [all, c] : []));
     const nm = (k) => (k === all ? (G === 'yd' ? '앞마당 전체' : '전체') : k === 'metro' ? '수도권' : G === 'rg' ? RGN_NAME[k] || k : regName(k)), top = (k) => (k === all ? 0 : k === 'metro' && G === 'rg' ? 1 : 2);
@@ -2791,7 +2846,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
       const m = modal(), end = rows[rows.length - 1], now = (it.q || {})[g] || {}, nowS = now.s ?? null;
       const dt = (v) => (v > 0 ? `<b class="up">▲${eokD(v).slice(1)}</b>` : v < 0 ? `<b class="dn">▼${eokD(v).slice(1)}</b>` : '그대로');
       const ref = (b, t) => { const p = C.FL.get(b, it.n, g); return p && p.s != null && nowS != null ? ` · ${t} ${dt(nowS - p.s)}` : ''; };
-      m.innerHTML = `<div class="modalbox" style="width:min(860px,100%);max-height:94vh;overflow:auto"><div class="bar"><strong>📈 ${esc(it.nm)} ${g}㎡</strong><span class="grow"></span>
+      const back = FBACK; m.innerHTML = `<div class="modalbox" style="width:min(860px,100%);max-height:94vh;overflow:auto"><div class="bar">${back ? '<button type="button" id="opGBack">← 목록으로</button> ' : ''}<strong>📈 ${esc(it.nm)} ${g}㎡</strong><span class="grow"></span>
         <button type="button" id="opGMon" title="달마다 마지막 값으로 보기 (세낀 최저·투자금·전세가율 포함)">달별로 보기</button> <button type="button" id="opGPng">🖼 그래프 저장</button> <button data-close>닫기</button></div>
         <p style="margin:4px 0 8px"><b style="font-size:17px">${nowS != null ? '매매 ' + eok(nowS) : '매매 호가 없음'}</b>${now.r != null ? ` · 전세 ${eok(now.r)}` : ''}${ref('d7', '1주')}${ref('d28', '4주')} <span class="hint" style="margin:0">${ymdS(end.d1)} 수집</span></p>
         <span class="seg" data-rgk="day">${[[1, '1개월'], [3, '3개월'], [12, '1년'], [0, '전체']].map(([v, t]) => `<button type="button" data-rg="${v}" class="${dayRg === v ? 'on' : ''}">${t}</button>`).join('')}</span> <span class="seg" data-dk="1">${[['s', '매매'], ['r', '전세'], ['b', '함께']].map(([v, t]) => `<button type="button" data-k="${v}" class="${dayK === v ? 'on' : ''}">${t}</button>`).join('')}</span>
@@ -2805,7 +2860,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
         const tr = dayK === 'r' ? [] : (Real.list(it, g) || []).filter(x => ymdT(x.d) >= (dayRg ? t0 : first)).map(x => ({ x: ymdT(x.d), y: toE(x.price), f: x.floor })), xMin = Math.min(first, ...tr.map(x => x.x)), xMax = Math.max(t1, ...tr.map(x => x.x));
         document.getElementById('opGRl').innerHTML = `선 = 네이버 호가 (값이 바뀐 날에 꺾여요)${dayK === 'r' ? '' : ` · 노란 점 = 국토부 매매 실거래${Real.ready(it.code, it.key) ? (tr.length ? ` ${tr.length}건` : ' (이 기간에는 없어요)') : ' 불러오는 중…'}`}`;
         const all = rows.map((x, i) => { let j = i - 1; const p = rows[j]; return { x, ds: p && p.s != null && x.s != null ? x.s - p.s : null, dr: p && p.r != null && x.r != null ? x.r - p.r : null, first: !p, chg: !p || p.s !== x.s || p.r !== x.r }; });
-        const ch = all.filter(a => a.chg && ymdT(a.x.d1) >= t0).reverse(), ck = (v, d) => (v == null ? '<span class="nx">없음</span>' : eok(v)) + (d ? ` ${dt(d)}` : '');
+        const ch = all.filter(a => a.chg && ymdT(a.x.d1) >= t0).reverse(), ck = (v, d) => (v == null ? '<span class="nx">없음</span>' : C.eok2(v)) + (d ? ` ${dt(d)}` : '');
         document.getElementById('opGT').innerHTML = `<table class="opfw"><tr><th>바뀐 날</th><th>매매</th><th>전세</th><th>매물 (매매/전세)</th></tr>${ch.map(a => `<tr><td>${ymdS(a.x.d0)}${a.first ? ' <span class="hint" style="margin:0">첫 기록</span>' : ''}</td><td>${ck(a.x.s, a.ds)}</td><td>${ck(a.x.r, a.dr)}</td><td>${a.x.sn ?? '-'} / ${a.x.rn ?? '-'}</td></tr>`).join('')}</table>`;
         if (!okChart()) return;
         const css = getComputedStyle(document.documentElement), col = (k) => css.getPropertyValue(k).trim(), one = V.length === 1 && V[0].d0 === V[0].d1;
@@ -2818,6 +2873,7 @@ body.opmvgo,body.opmvgo *{cursor:grabbing!important;user-select:none!important}
       Real.load([it.code], () => { if (!m.hidden && document.getElementById('opGRl')) draw1(); }, y0);
       m.querySelector('[data-rgk="day"]').onclick = (e) => { const b = e.target.closest('button[data-rg]'); if (!b) return; dayRg = +b.dataset.rg; m.querySelectorAll('[data-rgk="day"] button').forEach(x => x.classList.toggle('on', x === b)); draw1(); };
       m.querySelector('[data-dk]').onclick = (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; dayK = b.dataset.k; m.querySelectorAll('[data-dk] button').forEach(x => x.classList.toggle('on', x === b)); draw1(); };
+      if (back) document.getElementById('opGBack').onclick = () => { kill('card'); back(); };
       document.getElementById('opGMon').onclick = () => { kill('card'); monthDlg(it.n, g, true); };
       document.getElementById('opGPng').onclick = () => savePng(charts.card, fname(`${it.nm}_${g}`));
       const obs = new MutationObserver(() => { if (m.hidden) { kill('card'); obs.disconnect(); } }); obs.observe(m, { attributes: true, attributeFilter: ['hidden'] });

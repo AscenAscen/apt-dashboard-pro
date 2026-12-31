@@ -154,6 +154,37 @@ const OnePanCore = (() => {
       return [...G.values()].map(g => ({ ...g, p7: g.n7 ? g.s7 / g.n7 : null, p28: g.n28 ? g.s28 / g.n28 : null }));
     } finally { Object.assign(o, keep); }
   }
+  /** 잠깐 "한판 단지 · 최신" 으로 바꿔 계산 (시세트래킹 보기·지난 달 판이어도 시세 흐름은 늘 지금 한판 기준) */
+  function flowNow(fn, sale) { const o = S.opts, keep = { trk: o.trk, vm: o.vm, axis: o.axis }; o.trk = false; o.vm = 0; if (sale || o.axis === 'real') o.axis = 'sale'; try { return fn(); } finally { Object.assign(o, keep); } }
+  const flowReady = (cb) => flowNow(() => FL.ensure(cb));
+  /** 단지 찾기 표 (2027.01 2차): kind = up 많이 오른 · dn 많이 내린 · inv 투자금 줄어든 · lo 급매 후보 / base = 'd7'|'d28' / ok(카드) = 지금 판에 보이는 카드인지
+      → [{ c, s, r, d, pc, ds, dr, inv, sn0, sn1, sp, t }]  (d·pc = 정렬에 쓴 변화 만원·%, ds/dr = 매매/전세 변화, sp = 매물 증감 %, t = 견준 실거래)
+      50% 넘게 다른 값은 잘못 모은 것으로 보고 뺌. 매물은 10% 넘게 바뀌면 늘거나 줄어든 것으로 봄 (snK) */
+  function flowPick(kind, base, ok) {
+    const L = flowNow(() => cards().list.filter(c => c.s != null && !c.sR && (!ok || ok(c))).map(c => ({ c, p: FL.get(base, c.it.n, c.g) }))), out = [];
+    for (const { c, p } of L) {
+      if (!p || !(p.s > 0)) continue; const q = c.q || {}, ds = c.s - p.s, ps = ds / p.s * 100; if (Math.abs(ps) >= 50) continue;
+      const x = { c, s: c.s, r: q.r ?? null, ds, dr: q.r != null && p.r != null ? q.r - p.r : null, sn0: p.sn, sn1: q.sn ?? null, d: ds, pc: ps, day: p.d };
+      x.sp = p.sn > 0 && x.sn1 != null ? (x.sn1 - p.sn) / p.sn * 100 : null;
+      if (kind === 'up' && ps >= 1) out.push(x); else if (kind === 'dn' && ps <= -1) out.push(x);
+      else if (kind === 'inv' && x.dr != null) { x.inv = c.s - q.r; x.d = x.ds - x.dr; x.pc = null; if (x.d <= -100 && Math.abs(x.dr) < p.r * .5) out.push(x); }
+    }
+    return out.sort((a, b) => (kind === 'up' ? b.pc - a.pc : kind === 'dn' ? a.pc - b.pc : a.d - b.d) || b.s - a.s);
+  }
+  /** 급매 후보: 4주 안에서 가장 싼 값이면서(그사이 더 비쌌던 적이 있고) 최근 3개월 실거래보다 싼 카드. 실거래는 후보가 있는 지역 것만 받음 */
+  async function flowCheap(ok) {
+    const L = flowNow(() => cards().list.filter(c => c.s != null && !c.sR && (c.q || {}).at && (!ok || ok(c))));
+    const M = await OpFlow.range(L.map(c => ({ code: String(c.it.code), n: c.it.n, g: c.g, at: c.q.at })), 28);
+    const A = L.filter(c => { const m = M.get(`${c.it.n}#${c.g}`); return m && m.n >= 7 && c.s <= m.lo && c.s < m.hi; }); if (!A.length) return [];
+    const nb = nowYm(), z = new Date(), d92 = OpFlow.ymdOf(OpFlow.dayNo(z.getFullYear() * 10000 + (z.getMonth() + 1) * 100 + z.getDate()) - 92); await flowNow(() => Real.load(A.map(c => c.it.code), null, Math.floor(ymAdd(nb, -3) / 100)));
+    return A.map(c => { const t = Real.latest(c.it, c.g, 'sale', nb, 3), m = M.get(`${c.it.n}#${c.g}`), p = FL.get('d28', c.it.n, c.g) || {}, sn1 = c.q.sn ?? null; return t && { c, s: c.s, r: c.q.r ?? null, t, d: c.s - t.price, pc: (c.s / t.price - 1) * 100, hi: m.hi, sn0: p.sn ?? null, sn1, sp: p.sn > 0 && sn1 != null ? (sn1 - p.sn) / p.sn * 100 : null }; })
+      .filter(x => x && x.t.d >= d92 && x.pc < 0 && x.pc > -30).sort((a, b) => a.pc - b.pc);
+  }
+  const snK = (x) => (x.sp == null ? '' : x.sp >= 10 ? 'up' : x.sp <= -10 ? 'dn' : 'same');
+  /** 겹쳐 보기에 넣을 카드 (지금 평형·세대수·연식 필터) */
+  const flowCards = (inG) => flowNow(() => cards().list.filter(c => inG(String(c.it.code))).map(c => ({ code: String(c.it.code), n: c.it.n, g: c.g })), true);
+  /** 변화 금액 글자: ▲3,000만 · ▼1.2억 · 그대로 */
+  const amtD = (d) => (!d ? '그대로' : `${d > 0 ? '▲' : '▼'}${Math.abs(d) >= 10000 ? (Math.abs(d) / 10000).toFixed(2).replace(/\.?0+$/, '') + '억' : Math.abs(d).toLocaleString() + '만'}`);
   /** 전세 호가가 없을 때 최근 N개월(rfb: 3·6·12) 안의 지난 전세 호가로 대신 */
   function rentAlt(map, base) {
     const n = RFB_PER[S.opts.rfb]; if (!n || !base) return null;
@@ -250,6 +281,8 @@ const OnePanCore = (() => {
 
   /* ── 평형 묶음 (수집 버튼과 같은 기준: 59 = 58~60.9㎡, 74 = 72~76.9㎡, 84 = 83~85.9㎡) ── */
   const binOf = (a) => { a = +a; return a >= 58 && a < 61 ? 59 : a >= 72 && a < 77 ? 74 : a >= 83 && a < 86 ? 84 : Math.floor(a); };
+  /** 만원 → 억 (늘 소수 2자리까지 — 바뀐 날 표처럼 100만 원 단위 차이가 보여야 할 때) */
+  const eok2 = (man) => (man == null ? '' : (man / 10000).toFixed(2).replace(/\.?0+$/, '') + '억');
   const eok = (man) => (man == null ? '' : (man / 10000).toFixed(man >= 100000 ? 1 : 2).replace(/\.0+$|(\.\d*?)0+$/, '$1') + '억');
   const KIND = { A04: '재건축', B01: '분양권' };
   const nvLink = (n, g, t) => (typeof NvUrl !== 'undefined' ? NvUrl.url(n, { t: t || 's' }) : `https://fin.land.naver.com/complexes/${n}`);   // 2026.12 매매만 · 낮은 가격순 (평형은 NvChip 이 붙임)
@@ -715,7 +748,7 @@ const OnePanCore = (() => {
   }
 
   return { KO, Real, srcOf, dShort, dFull, saveFill, FILL_PER, RFB_PER, DEF_FILL, FKEY, S, KEY, SEOUL, GG, DEF_ORDER, DEF_OPTS, load, ymOfAt, ymAdd, ymShort, hist, ymsOf, recOf, migrate, syncQ, pickView, pickCmp, rentAlt, viewQ, enrich, noteOf, setNote, passNote, passInv, save, saveOpts, bands, fmt, columns, binOf, eok, KIND, nvLink, pyeongsOf, fromFinder, passItem, passG, trkCards, cards, bandIdx, rowOf, monthsAll, cmpName, cmpOf, SORTS, sortCards, ymLabel, nowYm, rowId, regName, readResult, fromNaver, plan, applyRows, OKEY,
-    SIDO, SIDO_ORDER, sidoCode, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr, readRegion, fromRegion, FL, flowOf, flowGroups };
+    SIDO, SIDO_ORDER, sidoCode, sidoKey, sidoOf, regRaw, regDup, jitOf, readMany, planMany, applyMany, chgLatest, nowStr, readRegion, fromRegion, FL, flowOf, flowGroups, flowReady, flowPick, flowCheap, snK, flowCards, amtD, eok2 };
 })();
 
 /* ─────────────────────────────────────────────────────────
