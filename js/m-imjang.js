@@ -5,6 +5,8 @@
        - 주변: 내 위치(30분 안에 누른 것) 또는 지도 가운데에서 가까운 단지 — 거리 · 최근 매매 실거래 · 내 호가 · 거리순/가격순
        - 비교: 단지 창에서 [비교 담기]로 모은 최대 4개 단지의 실거래 그래프 비교 (js/m-shell.js 의 M.openCompare)
        - 도구: GPX 그리기 · 거리 재기 · GPX 불러오기/내보내기 · 선 전체 보기 · 선 지우기 · 지도 종류 · 임장 모드 끝내기
+   · 오른쪽 [단지 끄기] (2027.01.02): 지도 위 단지(트래킹·내 호가·공급 포함)를 한 번에 모두 숨기고, 다시 누르면 그대로 켜짐. 그리기·거리 재기 중에도 됨
+       임장 모드를 켜 둔 동안만 기억 · 끝내면 단지가 다시 보임 (평소 지도에는 영향 없음)
    · GPX 그리기(draw): 예전 메뉴 그대로 — [되돌리기] [다시] [＋ 여기 찍기] [내 위치 찍기] [선 전체] + 위쪽 [✓ 완료]
        점 찍기: 화면 가운데 십자(+)를 원하는 곳에 맞추고 [여기 찍기] (설정에서 "지도를 눌러 찍기"를 켜면 누른 곳에 바로)
        점을 누르면: 이 점 옮기기 · 이 점 지우기 · 총거리 · 거리 번호 원 · 구간 거리
@@ -18,7 +20,7 @@
   const $ = (s, r = document) => r.querySelector(s);
   const toast = (t) => U.toast(t);
   const SK = 'apt.imjangMap.v1', MK = 'apt.m.imj', MAX_PTS = 2000;
-  const DEF = { open: 0, km: '1', seg: 0, tap: 0, mt: 'road' };
+  const DEF = { open: 0, km: '1', seg: 0, tap: 0, mt: 'road', hc: 0 };
   let o = null, api = null, map = null, bar = null, cross = null, tapFn = null, moving = -1, mode = 'browse';
   let ln = { pl: null, dots: [], segs: [], kms: [] };
   const hist = { u: [], r: [] };
@@ -407,6 +409,21 @@
   }
   const onCmp = (e) => { const b = bar && $('[data-cmpn]', bar); if (!b) return; const n = (e && e.detail) ?? (M.cmpList ? M.cmpList().length : 0); b.textContent = n; b.hidden = !n; };
 
+  /* ── 단지 모두 끄기·켜기 (오른쪽 버튼) ── */
+  const EYE = '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+  let hideBtn = null;
+  function paintHide() {
+    if (!hideBtn) return;
+    hideBtn.classList.toggle('off', !!o.hc);
+    hideBtn.setAttribute('aria-label', o.hc ? '단지 모두 켜기' : '단지 모두 끄기');
+    hideBtn.innerHTML = `${SV(EYE + (o.hc ? '<path d="M4 4l16 16"/>' : ''))}<span>${o.hc ? '단지<br>켜기' : '단지<br>끄기'}</span>`;
+  }
+  function setHide(v) {
+    if (!api) return;
+    o.hc = v ? 1 : 0; saveO(); paintHide(); api.setHideCx(v);
+    toast(v ? '단지를 모두 껐어요. 다시 누르면 켜져요.' : '단지를 다시 켰어요.');
+  }
+
   /* ── 켜기·끄기 ── */
   function open(fromReady) {
     api = M.mapApi(); if (!api) return;
@@ -418,6 +435,10 @@
     cross = document.createElement('div'); cross.className = 'ij-cross'; cross.innerHTML = '<i></i><b></b>';
     bar = document.createElement('div'); bar.className = 'ij-ui';
     root.querySelector('.map-wrap').append(cross, bar);
+    hideBtn = document.createElement('button'); hideBtn.className = 'map-tool ij-hide';
+    hideBtn.addEventListener('click', () => setHide(!o.hc));
+    root.querySelector('.map-tools').append(hideBtn);
+    paintHide(); api.setHideCx(o.hc);                                         // 꺼 둔 채로 다른 화면에 다녀왔으면 그대로 꺼 둠
     bar.addEventListener('click', (e) => {
       const t = e.target;
       if (t.closest('[data-end]')) return close();
@@ -457,16 +478,17 @@
     ms.fn = null; msClear(); ms.pts = [];
     document.removeEventListener('atlas:cmp', onCmp);
     tapFn = null; clear();
-    if (bar) bar.remove(); if (cross) cross.remove(); bar = cross = null;
+    if (bar) bar.remove(); if (cross) cross.remove(); if (hideBtn) hideBtn.remove(); bar = cross = hideBtn = null;
     if (api && api.root) api.root.classList.remove('imj-on', 'imj-browse', 'imj-draw');
     document.body.classList.remove('m-imj');
     try { if (map && o.mt !== 'road') map.setMapTypeId(kakao.maps.MapTypeId.ROADMAP); } catch (e) { /* 무시 */ }
     moving = -1; mode = 'browse'; map = null; api = null;
   }
-  function close() { const a = api; teardown(); loadO(); o.open = 0; saveO(); if (a && a.relabel) a.relabel(); }
+  function close() { const a = api; teardown(); loadO(); o.open = 0; o.hc = 0; saveO(); if (a) a.setHideCx(false); if (a && a.relabel) a.relabel(); }
 
   M.openImjang = () => open(false);
   M.imjMapReady = () => { loadO(); if (o.open) open(true); };                  // 지도 화면에 다시 들어오면 켜져 있던 임장 모드를 이어서
+  M.imjShowCx = () => setHide(false);                                          // 단지를 꺼 둔 채 위쪽 단지 칩을 눌렀을 때 (js/m-map.js)
   M.imjLeave = () => teardown();                                               // 다른 화면으로 갈 때 (켜짐 상태는 기억)
   M.imjRefresh = () => { if (bar) render(); };
   window.ImjangMap = { reload: () => { if (bar) render(); } };              // 구글 동기화로 선이 바뀌었을 때 (autosync.js 가 부름)

@@ -276,6 +276,8 @@ body.m-imj #toast { bottom: calc(var(--safe-b) + 200px); }
 /* ── 임장 모드 하단 개편 (2026.12.21) — 평소: 검색·주변·내 위치·비교·도구 / 그리기: ✓ 완료 / 거리 재기 ── */
 .imj-on.imj-browse .map-tools [data-filt] { display: flex; }          /* 평소엔 필터 버튼 보이기 (주변 단지도 필터를 따름) */
 .imj-on.imj-browse .map-tools [data-me] { display: none; }            /* 내 위치는 하단 가운데 큰 버튼으로 */
+.map-tool.ij-hide { min-height: 62px; line-height: 1.15; font-family: inherit; }          /* 단지 모두 끄기·켜기 (2027.01.02) */
+.map-tool.ij-hide.off { background: var(--gold); border-color: var(--gold); color: #1a1406; }
 .ij-top.slim { border-color: var(--line2); padding: 2px 4px; }
 .ij-top.slim .ij-tot { font-size: 13.5px; font-weight: 700; color: var(--text); }
 .ij-top.slim .ij-tot small { font-weight: 400; }
