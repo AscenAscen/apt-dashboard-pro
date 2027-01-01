@@ -10,6 +10,7 @@
    · 라벨을 누르면 아래 요약 카드(2026.12.21 3차) → 위로 올리면 단지 상세 창 (실거래 그래프·전고점·내 호가 입력)
    · [가격] 칩: 확대했을 때 라벨에 최근 매매·전세 실거래 + 전고점 대비 % · 필터에 매매가(1억 단위) 범위
    · 임장 모드의 [단지 끄기] (2027.01.02): 단지 라벨·공급을 겹 설정과 상관없이 한 번에 모두 숨김 (임장 모드를 끝내면 다시 보임)
+   · 임장 모드의 [가격 끄기] (2027.01.02): 라벨에서 실거래·호가만 숨기고 이름·연식·세대수는 남김 (어떤 단지가 보이는지는 그대로)
    저장: apt.m.map (지도 위치·겹·필터 — 이 기기)
    ───────────────────────────────────────────────────────── */
 (() => {
@@ -32,6 +33,7 @@
   const geoPos = new Map();       // 네이버 좌표 없는 트래킹 단지의 위치 (이번 접속 동안만)
   const lyOvs = { sup: new Map(), sch: new Map(), mart: new Map() };
   let hideCx = false;                                                   // 임장 모드 [단지 끄기] — 겹 설정(st.ly)은 그대로 두고 잠시 숨기기만 함
+  let hidePr = false; const PR_LY = ['pr', 'my'];                       // 임장 모드 [가격 끄기] — 라벨에서 가격만 숨김
   const CX_LY = ['cx', 'pr', 'my', 'trk', 'sup'];                       // [단지 끄기]에 함께 숨는 겹 (학교·마트는 남음)
   let supItems = null; const supPos = new Map(); const prDone = new Set();   // 가격을 받아 둔 지역
 
@@ -99,16 +101,16 @@
   }
   function labelHtml(x, id) {
     if (clOn()) return clLabel(x, id);
-    const my = st.ly.my ? mine.get(id) : null, trk = st.ly.trk && trkSet.has(id);
+    const my = st.ly.my && !hidePr ? mine.get(id) : null, trk = st.ly.trk && trkSet.has(id);
     const yy = x.yr ? `'${String(x.yr).slice(2)}` : '', hh = x.hh ? (+x.hh).toLocaleString() : '';
-    const pr = st.ly.pr && map && map.getLevel() <= PR_LV ? M.priceNow(x.code, x.key) : null;
+    const pr = st.ly.pr && !hidePr && map && map.getLevel() <= PR_LV ? M.priceNow(x.code, x.key) : null;
     const pl = pr && (pr.sale || pr.rent) ? `<em class="mk-p">${pr.sale ? `<b class="s">매 ${eokS(pr.sale.price)}</b>` : ''}${pr.rent ? `<b class="r">전 ${eokS(pr.rent.price)}</b>` : ''}</em>${pr.drop != null && pr.sale ? `<em class="mk-d ${pr.drop >= 0.05 ? 'up' : pr.drop <= -0.05 ? 'dn' : ''}">전고 ${pr.drop > 0 ? '+' : ''}${pr.drop.toFixed(0)}%</em>` : ''}` : '';
     return `<div class="mk${trk ? ' trk' : ''}${my ? ' my' : ''}${pl ? ' hasp' : ''}"><b>${trk ? '★ ' : ''}${esc(x.nvName || x.name)}</b><span>${[yy, hh].filter(Boolean).join(' · ')}${KIND[x.kind] ? ` · ${KIND[x.kind]}` : ''}</span>${pl}${my ? `<i>${eok(my.s)}<small> ${my.ym % 100}월 호가</small></i>` : ''}</div>`;
   }
   const freeOn = () => !!CL && typeof LabFree !== 'undefined' && !!CL.cfg('m').fr;       // 라벨을 숨기지 않고 빈자리로 펼치기 (js/labfree.js)
   let free = null, allC = [];
   function clLabel(x, id) {
-    const o = CL.cfg('m'), trk = st.ly.trk && trkSet.has(id), q = CL.pack({ nm: x.nvName || x.name, star: trk, yr: x.yr, hh: x.hh, kt: KIND[x.kind] }, clRows(x), o.max);
+    const o = CL.cfg('m'), trk = st.ly.trk && trkSet.has(id), q = CL.pack({ nm: x.nvName || x.name, star: trk, yr: x.yr, hh: x.hh, kt: KIND[x.kind] }, hidePr ? [] : clRows(x), o.max);
     const near = freeOn() || (map && map.getLevel() <= PR_LV);          // 멀리서는 이름만, 확대하면 평형별 호가까지 (모두 펼치기일 땐 자리에 맞춰 js/labfree.js 가 고름)
     if (freeOn()) return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q, o.ds)};--clz:${o.sz}"><div class="cl-fu">${CL.render(o.ds, q, o)}</div><div class="cl-on">${CL.short(o.ds, q, o)}</div><div class="cl-nm">${CL.nameOnly(o.ds, q)}</div></div>`;
     return `<div class="clw${trk ? ' trk' : ''}" style="--clc:${CL.tone(q, o.ds)};--clz:${o.sz}">${near ? CL.render(o.ds, q, o) : CL.nameOnly(o.ds, q)}</div>`;
@@ -179,7 +181,7 @@
       }
       putHtml(o.el, labelHtml(w.x, id));
     }
-    if ((cl ? clc.rent || clc.inv : st.ly.pr) && lv <= (cl && freeOn() ? 5 : PR_LV) && ids.length) {                       // 라벨 가격: 이 화면의 지역 실거래를 한 번에 받아 라벨을 다시 그림
+    if (!hidePr && (cl ? clc.rent || clc.inv : st.ly.pr) && lv <= (cl && freeOn() ? 5 : PR_LV) && ids.length) {                       // 라벨 가격: 이 화면의 지역 실거래를 한 번에 받아 라벨을 다시 그림
       const src = cl ? ids.filter(id => ovs.get(id) && clRows(ovs.get(id).x).some(r => r.need)) : ids;   // 새 라벨은 전세 호가가 없는 평형이 있을 때만 실거래를 받음
       const codes = [...new Set(src.map(id => ovs.get(id) && ovs.get(id).x.code).filter(Boolean))].filter(c => !prDone.has(c));
       if (codes.length) Promise.all(codes.map(c => M.regionPrices(c).then(() => prDone.add(c)).catch(() => {}))).then(() => {
@@ -339,7 +341,7 @@
   function paintTop() {
     const c = $('#mMapLy'); if (!c) return;
     const cl = clOn();                                                    // 새 라벨: [가격]·[내 호가] 칩 대신 [한판 호가만]
-    c.innerHTML = (cl ? `<button class="m-chip${CL.cfg('m').only && !hideCx ? ' on' : ''}" data-clonly>한판 호가만</button>` : '') + LAYERS.filter(([k]) => !cl || (k !== 'pr' && k !== 'my')).map(([k, n]) => `<button class="m-chip${st.ly[k] && !(hideCx && CX_LY.includes(k)) ? ' on' : ''}" data-ly="${k}">${n}</button>`).join('');
+    c.innerHTML = (cl ? `<button class="m-chip${CL.cfg('m').only && !hideCx ? ' on' : ''}" data-clonly>한판 호가만</button>` : '') + LAYERS.filter(([k]) => !cl || (k !== 'pr' && k !== 'my')).map(([k, n]) => `<button class="m-chip${st.ly[k] && !(hideCx && CX_LY.includes(k)) && !(hidePr && PR_LY.includes(k)) ? ' on' : ''}" data-ly="${k}">${n}</button>`).join('');
     const f = st.f, n = (f.hh ? 1 : 0) + (f.age ? 1 : 0) + (f.kinds.length < 3 ? 1 : 0) + (cl ? (CL.cfg('m').pcs.length ? 1 : 0) + (CL.cfg('m').pmin || CL.cfg('m').pmax ? 1 : 0) : f.pmin || f.pmax ? 1 : 0), fb = $('#mMapFilt');
     if (fb) { fb.classList.toggle('on', !!n); fb.dataset.n = n || ''; }
   }
@@ -350,6 +352,12 @@
     hideCx = v; paintTop();
     if (v && M.closePeek) M.closePeek();
     if (map) { drawCx(); drawLayers(); }
+  }
+  /** 임장 모드 [가격 끄기]·[가격 켜기] */
+  function setHidePr(v) {
+    v = !!v; if (hidePr === v) return;
+    hidePr = v; paintTop();
+    if (map && !hideCx) drawCx();
   }
 
   M.register('map', {
@@ -368,6 +376,7 @@
         const t = e.target; let b;
         if (t.closest('[data-find]')) return openFind();
         if (hideCx && (b = t.closest('[data-ly],[data-clonly]')) && (!b.dataset.ly || CX_LY.includes(b.dataset.ly))) { if (M.imjShowCx) M.imjShowCx(); return; }      // 단지를 꺼 둔 동안 단지 쪽 칩을 누르면: 설정은 그대로 두고 다시 켜기
+        if (hidePr && (b = t.closest('[data-ly]')) && PR_LY.includes(b.dataset.ly)) { if (M.imjShowPr) M.imjShowPr(); return; }      // 가격을 꺼 둔 동안 [가격]·[내 호가] 칩: 다시 켜기
         if ((b = t.closest('[data-ly]'))) { const k = b.dataset.ly; st.ly[k] = st.ly[k] ? 0 : 1; save(); paintTop(); if (map) { drawCx(); drawLayers(); if ((k === 'sch' || k === 'mart') && st.ly[k] && map.getLevel() > POI_LV) toast('학교·마트는 더 확대하면 보여요'); if (k === 'pr' && st.ly.pr && map.getLevel() > PR_LV) toast('가격은 지도를 조금 더 확대하면 라벨에 보여요'); } return; }
         if (t.closest('[data-me]')) return map ? myLocation() : null;
         if (t.closest('[data-filt]')) return openFilter();
@@ -388,11 +397,11 @@
       Object.keys(lyOvs).forEach(k => lyClear(k));
       if (M.Loc) M.Loc.detach();
       if (M.closePeek) M.closePeek();
-      map = null; root = null; hideCx = false; seq++;
+      map = null; root = null; hideCx = hidePr = false; seq++;
     },
   });
   function onResize() { if (map) { map.relayout(); declutter(); } }
-  M.mapApi = () => (map ? { map, root, myLocation, openCx, hint, openFind, openFilter, focus, setHideCx, priceRange: pRange,
+  M.mapApi = () => (map ? { map, root, myLocation, openCx, hint, openFind, openFilter, focus, setHideCx, setHidePr, priceRange: pRange,
     relabel: () => declutterSoon(60),                                                // 임장 모드 막대가 생기거나 없어지면 라벨을 막대 밖으로 다시 놓기
     filterOk: (x) => passes(x, `${x.code}|${x.key}`),                              // 지도 필터(세대수·연식·종류)에 맞는지 — 주변 단지 목록이 씀
     mineMap: () => { refreshMine(); return mine; },                                  // 단지별 내 호가(트래킹·한판 최근 매매 호가) — "코드|키" → { s, ym, g, src }
